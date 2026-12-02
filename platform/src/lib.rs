@@ -16,6 +16,7 @@ mod handles;
 pub mod sdl;
 
 pub mod null;
+pub mod png;
 pub mod tilt;
 
 pub use rc_hw::keypad;

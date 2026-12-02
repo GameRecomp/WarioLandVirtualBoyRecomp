@@ -23,6 +23,8 @@ path = "src/main.rs"
 rc-vb.workspace = true
 rc-manifest.workspace = true
 rc-colorpack.workspace = true
+rc-hw.workspace = true
+rc-runtime.workspace = true
 rc-render.workspace = true
 rc-platform.workspace = true
 

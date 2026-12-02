@@ -2,8 +2,9 @@
 //! `vbwarioland`: finds the player's cartridge image and colour pack, checks them against the
 //! manifest and runs the game.
 //!
-//! Until the runtime exists (docs/PLAN.md, M1) the window shows the renderer's test scene: layers
-//! at several depths, in every view (V switches), tilted by the right mouse button or a gyro.
+//! The game runs on the interpreter (docs/PLAN.md, M1) until the lifted code exists; each display
+//! frame its layers go to the window (V switches the view; the right mouse button or a gyro
+//! tilts). `--demo` shows the renderer's test scene instead.
 
 use rc_manifest::{Catalog, Hit};
 use rc_platform::{Options, View};
@@ -32,7 +33,12 @@ OPTIONS:
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
     --colorpack FILE  the colour pack (.vbcp)
     --no-colorpack    the original red
-    --check           identify the ROM and the colour pack and stop";
+    --check           identify the ROM and the colour pack and stop
+    --demo            the renderer's test scene instead of the game
+
+Scripted runs (headless): RC_INPUT=N:keys:frames,... holds keys from frame N (u d l r: left pad,
+U D L R: right pad, a b, q w: L and R, s: start, e: select); RC_SCREENSHOT=file.png@N,... saves
+the left eye at frame N.";
 
 struct Args {
     rom: Option<PathBuf>,
@@ -41,6 +47,7 @@ struct Args {
     headless: bool,
     frames: u64,
     check: bool,
+    demo: bool,
     options: Options,
 }
 
@@ -55,6 +62,7 @@ fn parse_args() -> Result<Args, String> {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0),
         check: false,
+        demo: false,
         options: Options::default(),
     };
     let mut it = std::env::args().skip(1);
@@ -81,6 +89,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--no-colorpack" => a.no_colorpack = true,
             "--check" => a.check = true,
+            "--demo" => a.demo = true,
             s if s.starts_with('-') => return Err(format!("unknown option {s}\n\n{USAGE}")),
             s => a.rom = Some(s.into()),
         }
@@ -190,20 +199,180 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    eprintln!(
-        "the runtime is not written yet (docs/PLAN.md, M1): showing the renderer's test scene"
-    );
     let mut host = rc_platform::open(&args.options, args.headless)?;
-    let mut demo = rc_render::demo::Demo::new();
+    if args.demo {
+        let mut demo = rc_render::demo::Demo::new();
+        let mut frame = 0u64;
+        while !host.frame(&demo.scene(frame)).quit && (args.frames == 0 || frame + 1 < args.frames)
+        {
+            frame += 1;
+        }
+        return Ok(());
+    }
+
+    let mut machine = rc_runtime::Machine::new(rom);
+    if let Some(bytes) = &colorpack {
+        let pack = rc_colorpack::Pack::parse(bytes)?;
+        machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
+    }
+    let save = rc_platform::user_dir().join(format!("{}.sav", hit.game.game.stem));
+    let saving = !args.headless || std::env::var_os("RC_USER_DIR").is_some();
+    if let Ok(b) = std::fs::read(&save) {
+        let n = b.len().min(machine.sram.len());
+        machine.sram[..n].copy_from_slice(&b[..n]);
+        eprintln!("save: {}", save.display());
+    }
+    let script = Script::from_env()?;
+    let trace = |t: &str| std::env::var("RC_TRACE").is_ok_and(|v| v.split(',').any(|x| x == t));
+    let trace_state = trace("state");
+    if trace("pc") {
+        machine.pc_counts = Some(Default::default());
+    }
+    let mut scene = rc_hw::scene::Scene::default();
+    let started = std::time::Instant::now();
     let mut frame = 0u64;
+    let mut held = 0u16;
+    let mut written_at = None;
     loop {
-        let input = host.frame(&demo.scene(frame));
+        machine.set_keys(held | script.keys(frame));
+        machine.run_frame();
+        if machine.fatal {
+            return Err(format!(
+                "the CPU stopped (fatal exception) at frame {frame}"
+            ));
+        }
+        machine.scene(&mut scene);
+        if trace_state && frame.is_multiple_of(50) {
+            let c = &machine.cpu;
+            eprintln!(
+                "frame {frame}: pc={:08x} psw={:08x} halted={} {}",
+                c.pc,
+                c.psw,
+                machine.halted,
+                machine.vip.status()
+            );
+        }
+        if let Some(path) = script.shot(frame) {
+            let px = rc_hw::scene::compose(&scene, rc_hw::scene::Eye::Left);
+            let png = rc_platform::png::encode_rgba(rc_hw::scene::EYE_W, rc_hw::scene::EYE_H, &px);
+            std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))?;
+        }
+        let input = host.frame(&scene);
+        held = input.keys;
         frame += 1;
+        // Cartridge RAM: saved a second after the game last wrote it, and at the end.
+        if machine.sram_dirty {
+            machine.sram_dirty = false;
+            written_at = Some(frame);
+        }
+        if saving && written_at.is_some_and(|f| frame >= f + 50) {
+            written_at = None;
+            write_save(&save, &machine.sram);
+        }
         if input.quit || (args.frames != 0 && frame >= args.frames) {
             break;
         }
     }
+    if saving && written_at.is_some() {
+        write_save(&save, &machine.sram);
+    }
+    if let Some(counts) = &machine.pc_counts {
+        let mut v: Vec<_> = counts.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (pc, n) in v.iter().take(24) {
+            eprintln!("  {pc:08x} {n}");
+        }
+    }
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!(
+        "{frame} frames in {secs:.2} s ({:.0} frames/s), {} instructions",
+        frame as f64 / secs,
+        machine.instructions
+    );
     Ok(())
+}
+
+fn write_save(path: &Path, sram: &[u8]) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(path, sram) {
+        eprintln!("save: {}: {e}", path.display());
+    }
+}
+
+/// Scripted input and screenshots for headless runs (`RC_INPUT`, `RC_SCREENSHOT`).
+#[derive(Default)]
+struct Script {
+    /// (first frame, frames, keys)
+    holds: Vec<(u64, u64, u16)>,
+    shots: Vec<(u64, String)>,
+}
+
+impl Script {
+    fn from_env() -> Result<Script, String> {
+        use rc_runtime::keypad as k;
+        let mut s = Script::default();
+        if let Ok(v) = std::env::var("RC_INPUT") {
+            for item in v.split(',').filter(|i| !i.is_empty()) {
+                let parts: Vec<&str> = item.split(':').collect();
+                let [at, keys, n] = parts[..] else {
+                    return Err(format!("RC_INPUT: {item:?} is not frame:keys:frames"));
+                };
+                let mut bits = 0;
+                for c in keys.chars() {
+                    bits |= match c {
+                        'u' => k::LEFT_UP,
+                        'd' => k::LEFT_DOWN,
+                        'l' => k::LEFT_LEFT,
+                        'r' => k::LEFT_RIGHT,
+                        'U' => k::RIGHT_UP,
+                        'D' => k::RIGHT_DOWN,
+                        'L' => k::RIGHT_LEFT,
+                        'R' => k::RIGHT_RIGHT,
+                        'a' => k::A,
+                        'b' => k::B,
+                        'q' => k::L,
+                        'w' => k::R,
+                        's' => k::START,
+                        'e' => k::SELECT,
+                        _ => return Err(format!("RC_INPUT: unknown key {c:?}")),
+                    };
+                }
+                let num = |x: &str| {
+                    x.parse::<u64>()
+                        .map_err(|e| format!("RC_INPUT: {x:?}: {e}"))
+                };
+                s.holds.push((num(at)?, num(n)?, bits));
+            }
+        }
+        if let Ok(v) = std::env::var("RC_SCREENSHOT") {
+            for item in v.split(',').filter(|i| !i.is_empty()) {
+                let (path, n) = item
+                    .rsplit_once('@')
+                    .ok_or("RC_SCREENSHOT: file.png@frame")?;
+                s.shots.push((
+                    n.parse().map_err(|e| format!("RC_SCREENSHOT: {e}"))?,
+                    path.into(),
+                ));
+            }
+        }
+        Ok(s)
+    }
+
+    fn keys(&self, frame: u64) -> u16 {
+        self.holds
+            .iter()
+            .filter(|(at, n, _)| (*at..at + n).contains(&frame))
+            .fold(0, |k, h| k | h.2)
+    }
+
+    fn shot(&self, frame: u64) -> Option<&str> {
+        self.shots
+            .iter()
+            .find(|s| s.0 == frame)
+            .map(|s| s.1.as_str())
+    }
 }
 
 fn main() -> ExitCode {
