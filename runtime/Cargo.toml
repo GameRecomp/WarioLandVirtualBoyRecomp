@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 rc-abi.workspace = true
 rc-hw.workspace = true
+rc-v810.workspace = true
 
 [lints]
 workspace = true

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! What lifted code links against (docs/ARCHITECTURE.md, "Runtime model"): the CPU's state with
 //! fixed offsets, which the code-generating back ends (Cranelift, WebAssembly) address directly.
-//! The operations shared by the interpreter and the lifted code come with M1 and M3.
+//! [`ops`] holds the operations the interpreter and (from M3) the lifted code share, so the two
+//! cannot differ.
+
+pub mod ops;
 
 /// The V810's state, `repr(C)` with the offsets in [`offset`].
 #[repr(C)]
@@ -20,12 +23,73 @@ pub struct Cpu {
     pub chcw: u32,
     pub tkcw: u32,
     pub pir: u32,
+    /// System register 29 (read and write).
+    pub sr29: u32,
+    /// System register 31 (reads back the absolute value written).
+    pub sr31: u32,
     pub _reserved: u32,
     /// CPU cycles since the start (20 MHz).
     pub cycles: u64,
     /// The cycle at which the next hardware event or interrupt is due: lifted code enters the
     /// runtime when `cycles` reaches it.
     pub deadline: u64,
+}
+
+/// PSW bits.
+pub mod psw {
+    pub const Z: u32 = 1 << 0;
+    pub const S: u32 = 1 << 1;
+    pub const OV: u32 = 1 << 2;
+    pub const CY: u32 = 1 << 3;
+    pub const FPR: u32 = 1 << 4;
+    pub const FUD: u32 = 1 << 5;
+    pub const FOV: u32 = 1 << 6;
+    pub const FZD: u32 = 1 << 7;
+    pub const FIV: u32 = 1 << 8;
+    pub const FRO: u32 = 1 << 9;
+    pub const ID: u32 = 1 << 12;
+    pub const AE: u32 = 1 << 13;
+    pub const EP: u32 = 1 << 14;
+    pub const NP: u32 = 1 << 15;
+    /// The interrupt level mask, bits 16–19.
+    pub const I_SHIFT: u32 = 16;
+    pub const I_MASK: u32 = 0xf << I_SHIFT;
+    /// The bits that exist (the rest reads 0).
+    pub const WRITABLE: u32 = 0x000f_f3ff;
+}
+
+impl Cpu {
+    /// The state after reset (registers other than these are undefined; we clear them).
+    pub fn reset() -> Cpu {
+        Cpu {
+            pc: 0xffff_fff0,
+            psw: psw::NP,
+            ecr: 0x0000_fff0,
+            pir: 0x0000_5346,
+            tkcw: 0x0000_00e0,
+            ..Cpu::default()
+        }
+    }
+
+    /// The condition of `Bcond` and `SETF` (0–15).
+    pub fn cond(&self, c: u8) -> bool {
+        let p = self.psw;
+        let z = p & psw::Z != 0;
+        let s = p & psw::S != 0;
+        let ov = p & psw::OV != 0;
+        let cy = p & psw::CY != 0;
+        let t = match c & 7 {
+            0 => ov,
+            1 => cy,
+            2 => z,
+            3 => cy || z,
+            4 => s,
+            5 => true,
+            6 => ov != s,
+            _ => (ov != s) || z,
+        };
+        t != (c & 8 != 0)
+    }
 }
 
 /// The system register numbers of `LDSR`/`STSR`.
@@ -47,9 +111,9 @@ pub mod offset {
     pub const R: usize = 0;
     pub const PC: usize = 128;
     pub const PSW: usize = 132;
-    pub const CYCLES: usize = 176;
-    pub const DEADLINE: usize = 184;
-    pub const SIZE: usize = 192;
+    pub const CYCLES: usize = 184;
+    pub const DEADLINE: usize = 192;
+    pub const SIZE: usize = 200;
 }
 
 #[cfg(test)]

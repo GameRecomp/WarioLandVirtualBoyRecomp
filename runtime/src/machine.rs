@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: MIT
+//! The machine: the CPU's state, the memory map, the hardware, and the scheduler that catches
+//! the hardware up by CPU cycles (docs/ARCHITECTURE.md, "Runtime model").
+//!
+//! The bus decodes 27 bits: VIP (`0x00`), VSU (`0x01`), the hardware control registers (`0x02`),
+//! unmapped (`0x03`), cartridge expansion (`0x04`), WRAM (`0x05`, 64 KiB), cartridge RAM
+//! (`0x06`), cartridge ROM (`0x07`); everything mirrors. The bus is 16 bits wide: a word access
+//! is two halfword accesses.
+
+use rc_abi::{psw, Cpu};
+use rc_hw::pad::Pad;
+use rc_hw::scene::Scene;
+use rc_hw::timer::{Timer, TICK_CYCLES};
+use rc_hw::vip::Vip;
+use rc_hw::vsu::Vsu;
+
+pub const WRAM_SIZE: usize = 0x1_0000;
+/// Cartridge RAM kept (and saved) **(open: the game's real size and width)**.
+pub const SRAM_SIZE: usize = 0x1_0000;
+
+pub struct Machine {
+    pub cpu: Cpu,
+    pub rom: Vec<u8>,
+    rom_mask: usize,
+    pub wram: Vec<u8>,
+    pub sram: Vec<u8>,
+    /// Cartridge RAM written since this was last cleared (the shell saves it).
+    pub sram_dirty: bool,
+    pub vip: Vip,
+    pub vsu: Vsu,
+    pub timer: Timer,
+    pub pad: Pad,
+    wcr: u8,
+    ccr: u8,
+    ccsr: u8,
+    cdtr: u8,
+    pub halted: bool,
+    /// A fatal exception stopped the CPU until reset.
+    pub fatal: bool,
+    /// The cycle the hardware has been caught up to.
+    synced: u64,
+    /// The next 20 µs tick.
+    tick_at: u64,
+    /// The cycle at which the hardware needs attention next.
+    pub next_event: u64,
+    /// The previous instruction was a load / how many stores in a row (load and store timing).
+    pub(crate) last_load: bool,
+    pub(crate) stores: u8,
+    pub instructions: u64,
+    /// `RC_TRACE=pc`: how often each address ran.
+    pub pc_counts: Option<std::collections::HashMap<u32, u64>>,
+}
+
+impl Machine {
+    /// A machine with this cartridge, just after reset.
+    pub fn new(rom: Vec<u8>) -> Machine {
+        assert!(
+            rom.len().is_power_of_two(),
+            "the ROM's size is a power of two"
+        );
+        let rom_mask = rom.len() - 1;
+        let mut m = Machine {
+            cpu: Cpu::reset(),
+            rom,
+            rom_mask,
+            wram: vec![0; WRAM_SIZE],
+            sram: vec![0; SRAM_SIZE],
+            sram_dirty: false,
+            vip: Vip::default(),
+            vsu: Vsu::default(),
+            timer: Timer::default(),
+            pad: Pad::default(),
+            wcr: 0,
+            ccr: 0,
+            ccsr: 0xff,
+            cdtr: 0,
+            halted: false,
+            fatal: false,
+            synced: 0,
+            tick_at: TICK_CYCLES,
+            next_event: 0,
+            last_load: false,
+            stores: 0,
+            instructions: 0,
+            pc_counts: None,
+        };
+        m.schedule();
+        m
+    }
+
+    // ---- memory ----
+
+    pub fn read16(&mut self, a: u32) -> u16 {
+        let a = a & 0x07ff_fffe;
+        match a >> 24 {
+            0 => self.vip.read16(a),
+            2 => u16::from(self.misc_read(a)),
+            5 => {
+                let o = a as usize & (WRAM_SIZE - 1);
+                u16::from_le_bytes([self.wram[o], self.wram[o + 1]])
+            }
+            6 => {
+                let o = a as usize & (SRAM_SIZE - 1);
+                u16::from_le_bytes([self.sram[o], self.sram[o + 1]])
+            }
+            7 => {
+                let o = a as usize & self.rom_mask;
+                u16::from_le_bytes([self.rom[o], self.rom[o + 1]])
+            }
+            _ => 0,
+        }
+    }
+
+    pub fn read8(&mut self, a: u32) -> u8 {
+        let a = a & 0x07ff_ffff;
+        match a >> 24 {
+            0 => self.vip.read8(a),
+            2 => self.misc_read(a),
+            5 => self.wram[a as usize & (WRAM_SIZE - 1)],
+            6 => self.sram[a as usize & (SRAM_SIZE - 1)],
+            7 => self.rom[a as usize & self.rom_mask],
+            _ => 0,
+        }
+    }
+
+    pub fn read32(&mut self, a: u32) -> u32 {
+        let a = a & !3;
+        u32::from(self.read16(a)) | u32::from(self.read16(a + 2)) << 16
+    }
+
+    pub fn write8(&mut self, a: u32, v: u8) {
+        let a = a & 0x07ff_ffff;
+        match a >> 24 {
+            0 => self.vip.write8(a, v),
+            1 => self.vsu.write8(a, v),
+            2 => self.misc_write(a, v),
+            5 => self.wram[a as usize & (WRAM_SIZE - 1)] = v,
+            6 => {
+                self.sram[a as usize & (SRAM_SIZE - 1)] = v;
+                self.sram_dirty = true;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn write16(&mut self, a: u32, v: u16) {
+        let a = a & 0x07ff_fffe;
+        match a >> 24 {
+            0 => self.vip.write16(a, v),
+            // The VSU and the control registers take bytes; a wider write gives them its low one.
+            1 | 2 => self.write8(a, v as u8),
+            5 | 6 => {
+                let [lo, hi] = v.to_le_bytes();
+                self.write8(a, lo);
+                self.write8(a + 1, hi);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn write32(&mut self, a: u32, v: u32) {
+        let a = a & !3;
+        self.write16(a, v as u16);
+        self.write16(a + 2, (v >> 16) as u16);
+    }
+
+    /// The hardware control registers, 4 bytes apart, mirrored every 0x40.
+    fn misc_read(&mut self, a: u32) -> u8 {
+        let r = a & 0x3f;
+        if r & 3 != 0 {
+            return 0;
+        }
+        self.sync();
+        match r {
+            0x00 => self.ccr | 0x6d,
+            0x04 => self.ccsr | 0x60,
+            0x08 => self.cdtr,
+            0x0c => 0,
+            0x10 | 0x14 | 0x28 => self.pad.read(r),
+            0x18 | 0x1c | 0x20 => self.timer.read(r),
+            0x24 => self.wcr | 0xfc,
+            _ => 0,
+        }
+    }
+
+    fn misc_write(&mut self, a: u32, v: u8) {
+        let r = a & 0x3f;
+        if r & 3 != 0 {
+            return;
+        }
+        self.sync();
+        match r {
+            0x00 => self.ccr = v & 0x90,
+            0x04 => self.ccsr = (self.ccsr & 0x05) | (v & 0x9a),
+            0x08 => self.cdtr = v,
+            0x18 | 0x1c | 0x20 => self.timer.write(r, v),
+            0x24 => self.wcr = v & 3,
+            0x28 => self.pad.write(r, v, self.cpu.cycles),
+            _ => {}
+        }
+        self.schedule();
+    }
+
+    // ---- time ----
+
+    /// Catches the hardware up to the CPU's cycle count.
+    pub fn sync(&mut self) {
+        let now = self.cpu.cycles;
+        if now > self.synced {
+            let mut left = now - self.synced;
+            while left > 0 {
+                let step = left.min(u64::from(u32::MAX));
+                self.vip.advance(step as u32);
+                left -= step;
+            }
+            while self.tick_at <= now {
+                self.timer.tick();
+                self.tick_at += TICK_CYCLES;
+            }
+            if self.pad.busy_until.is_some_and(|t| t <= now) {
+                self.pad.complete();
+            }
+            self.synced = now;
+        }
+        self.schedule();
+    }
+
+    fn schedule(&mut self) {
+        let now = self.synced;
+        let mut next = now + u64::from(self.vip.until_event());
+        if self.timer.running() {
+            next = next.min(self.tick_at);
+        }
+        if let Some(t) = self.pad.busy_until {
+            next = next.min(t);
+        }
+        self.next_event = next;
+    }
+
+    /// The highest interrupt level requested, if any.
+    pub fn irq_level(&self) -> Option<u8> {
+        if self.vip.irq() {
+            Some(4)
+        } else if self.timer.irq() {
+            Some(1)
+        } else if self.pad.irq() {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// Takes a requested interrupt when the CPU accepts it.
+    pub(crate) fn interrupts(&mut self) {
+        let Some(level) = self.irq_level() else {
+            return;
+        };
+        let p = self.cpu.psw;
+        if p & (psw::ID | psw::EP | psw::NP) != 0
+            || (p & psw::I_MASK) >> psw::I_SHIFT > u32::from(level)
+        {
+            return;
+        }
+        let code = 0xfe00 + u16::from(level) * 0x10;
+        let restore = self.cpu.pc;
+        self.exception(code, 0xffff_fe00 + u32::from(level) * 0x10, restore);
+        let p = &mut self.cpu.psw;
+        *p = (*p & !psw::I_MASK) | (u32::from(level + 1).min(15) << psw::I_SHIFT);
+        *p |= psw::ID;
+        *p &= !psw::AE;
+        self.halted = false;
+    }
+
+    /// Exception processing: regular, duplexed (during another), or fatal (during a duplexed one).
+    pub(crate) fn exception(&mut self, code: u16, handler: u32, restore: u32) {
+        let c = &mut self.cpu;
+        if c.psw & psw::NP != 0 {
+            let (p, pc) = (c.psw, c.pc);
+            self.write32(0x0000_0000, 0xffff_0000 | u32::from(code));
+            self.write32(0x0000_0004, p);
+            self.write32(0x0000_0008, pc);
+            self.fatal = true;
+            return;
+        }
+        if c.psw & psw::EP != 0 {
+            c.ecr = (c.ecr & 0xffff) | u32::from(code) << 16;
+            c.fepsw = c.psw;
+            c.fepc = restore;
+            c.psw |= psw::NP;
+            c.pc = 0xffff_ffd0;
+        } else {
+            c.ecr = (c.ecr & 0xffff_0000) | u32::from(code);
+            c.eipsw = c.psw;
+            c.eipc = restore;
+            c.psw |= psw::EP;
+            c.pc = handler;
+        }
+    }
+
+    /// Runs until the VIP finishes a display frame (or the CPU stops for good).
+    pub fn run_frame(&mut self) {
+        while !self.vip.frame_done && !self.fatal {
+            if self.halted {
+                self.cpu.cycles = self.cpu.cycles.max(self.next_event);
+                self.sync();
+                self.interrupts();
+                continue;
+            }
+            self.step();
+            if self.cpu.cycles >= self.next_event {
+                self.sync();
+            }
+            self.interrupts();
+        }
+    }
+
+    /// The frame on display, as layers.
+    pub fn scene(&mut self, out: &mut Scene) {
+        self.vip.scene(out);
+    }
+
+    /// The buttons held now ([`rc_hw::keypad`] bits).
+    pub fn set_keys(&mut self, keys: u16) {
+        self.pad.held = keys;
+    }
+}
