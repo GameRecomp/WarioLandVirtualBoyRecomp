@@ -16,6 +16,7 @@ path = "src/main.rs"
 rc-vb.workspace = true
 rc-manifest.workspace = true
 rc-colorpack.workspace = true
+rc-v810.workspace = true
 
 [lints]
 workspace = true

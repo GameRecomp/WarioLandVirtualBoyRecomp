@@ -731,6 +731,7 @@ version = "0.1.0"
 dependencies = [
  "rc-colorpack",
  "rc-manifest",
+ "rc-v810",
  "rc-vb",
 ]
 
@@ -761,6 +762,9 @@ version = "0.1.0"
 [[package]]
 name = "rc-hw"
 version = "0.1.0"
+dependencies = [
+ "rc-colorpack",
+]
 
 [[package]]
 name = "rc-ir"
@@ -804,6 +808,7 @@ version = "0.1.0"
 dependencies = [
  "rc-abi",
  "rc-hw",
+ "rc-v810",
 ]
 
 [[package]]
@@ -1093,9 +1098,11 @@ name = "vbwarioland"
 version = "0.1.0"
 dependencies = [
  "rc-colorpack",
+ "rc-hw",
  "rc-manifest",
  "rc-platform",
  "rc-render",
+ "rc-runtime",
  "rc-vb",
 ]
 

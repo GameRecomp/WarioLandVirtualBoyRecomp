@@ -21,7 +21,9 @@ USAGE:
     recomp colorpack fetch [--dest DIR] [GAME]
                                        download the colour pack the manifest pins (curl), checked
                                        by SHA-256 (default destination: orig/)
-    recomp colorpack info PACK         what a .vbcp holds";
+    recomp colorpack info PACK         what a .vbcp holds
+    recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
+                                       commit, paste or upload it (CONTRIBUTING.md)";
 
 fn catalog() -> Result<Catalog, String> {
     match Catalog::load_dir(Path::new("games")) {
@@ -190,12 +192,36 @@ fn colorpack(args: &[String]) -> Result<(), String> {
     }
 }
 
+fn disasm(rom: &str, addr: &str, count: Option<&String>) -> Result<(), String> {
+    let b = read(Path::new(rom))?;
+    let rom = rc_vb::Rom::new(&b)?;
+    let mut pc = u32::from_str_radix(addr.trim_start_matches("0x"), 16)
+        .map_err(|e| format!("{addr}: {e}"))?;
+    let n: usize = count
+        .map_or(Ok(20), |c| c.parse())
+        .map_err(|e| format!("count: {e}"))?;
+    for _ in 0..n {
+        let h0 = rom.read_u16(pc);
+        let h1 = rom.read_u16(pc.wrapping_add(2));
+        let i = rc_v810::decode(h0, h1);
+        let raw = if i.len == 4 {
+            format!("{h0:04x} {h1:04x}")
+        } else {
+            format!("{h0:04x}     ")
+        };
+        println!("{pc:08x}  {raw}  {}", i.disasm(pc));
+        pc = pc.wrapping_add(i.len);
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("identify") if args.len() > 1 => identify(&args[1..]),
         Some("info") if args.len() == 2 => info(&args[1]),
         Some("colorpack") => colorpack(&args[1..]),
+        Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");
             return ExitCode::from(if args.is_empty() { 0 } else { 2 });
