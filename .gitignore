@@ -1,0 +1,32 @@
+# Your cartridge dump, the colour pack and everything derived from them: supplied by each user,
+# never committed.
+/orig/
+# Lifted Rust produced by the recompiler. Derived from copyrighted code: never commit.
+/generated/
+# Run traces (addresses the game executed, with your inputs): local only.
+/traces/
+# Build output
+/target/
+/build/
+/out/
+/web/pkg/
+# Editors / OS
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+.cache/
+# Game files that must never end up in the tree, wherever they are copied to
+*.vb
+*.VB
+*.vboy
+*.vbcp
+*.tiles
+*.sav
+*.srm
+*.zip
+*.7z
