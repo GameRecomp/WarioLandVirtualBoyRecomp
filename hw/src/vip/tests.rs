@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+//! The VIP's layers against its own frame buffers: every world type, parallax, objects in front.
+
+use super::*;
+use crate::scene::{compose, Eye};
+
+fn w16(v: &mut Vip, a: usize, x: u16) {
+    v.vram[a..a + 2].copy_from_slice(&x.to_le_bytes());
+}
+
+/// A VIP with characters, a background map, palettes and brightness set up (our own patterns).
+fn setup() -> Vip {
+    let mut v = Vip::default();
+    // Characters 1–3: stripes, a checker, a diagonal, all four values.
+    for ch in 1..4u16 {
+        for y in 0..8 {
+            let mut row = 0u16;
+            for x in 0..8 {
+                let p = match ch {
+                    1 => (x % 4) as u16,
+                    2 => ((x + y) % 2 * 3) as u16,
+                    _ => u16::from(x == y) * 2 + 1,
+                };
+                row |= p << (x * 2);
+            }
+            w16(&mut v, chr_addr(ch) + y * 2, row);
+        }
+    }
+    // Map 0: cells cycle through the characters with flips and palettes.
+    for i in 0..4096usize {
+        let cell = (1 + (i % 3)) as u16 | ((i % 4) as u16) << 14 | ((i % 5 == 0) as u16) << 13;
+        w16(&mut v, 0x2_0000 + i * 2, cell);
+    }
+    v.gplt = [0b11_10_01_00, 0b01_10_11_00, 0b10_11_01_00, 0b11_11_11_00];
+    v.jplt = [0b11_10_01_00; 4];
+    v.brt = [20, 40, 30];
+    v.bkcol = 1;
+    v.disp = true;
+    v.synce = true;
+    v.xpen = true;
+    v
+}
+
+fn world(v: &mut Vip, w: usize, f: [u16; 11]) {
+    for (i, x) in f.iter().enumerate() {
+        w16(v, 0x3_d800 + w * 32 + i * 2, *x);
+    }
+}
+
+fn check(v: &mut Vip) {
+    v.advance(FRAME_CYCLES - v.pos); // the frame starts: drawn into one pair
+    v.advance(FRAME_CYCLES); // the next: that pair is shown
+    while !v.frame_done {
+        v.advance(1000);
+    }
+    let mut scene = Scene::default();
+    v.scene(&mut scene);
+    for (eye, right) in [(Eye::Left, false), (Eye::Right, true)] {
+        let fb = v.frame_buffer(right);
+        let want: Vec<u32> = fb.iter().map(|&p| v.red(p)).collect();
+        let got = compose(&scene, eye);
+        let diff = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 0, "{eye:?}: {diff} pixels differ");
+    }
+    assert!(scene.quads.len() > 2, "{} quads", scene.quads.len());
+    assert_ne!(
+        compose(&scene, Eye::Left),
+        compose(&scene, Eye::Right),
+        "the eyes must differ"
+    );
+    assert_ne!(
+        v.frame_buffer(false),
+        vec![v.bkcol; EYE_W * EYE_H],
+        "something drawn"
+    );
+}
+
+#[test]
+fn normal_worlds_with_parallax_equal_the_frame_buffer() {
+    let mut v = setup();
+    let neg = |x: i32| x as u16;
+    // World 31: the whole screen behind, parallax 4, source parallax 1.
+    world(&mut v, 31, [0xc000, neg(-8), 4, 0, 3, 1, 5, 399, 223, 0, 0]);
+    // World 30: a window in front (negative parallax), partly off the left edge.
+    world(
+        &mut v,
+        30,
+        [0xc000, neg(-20), neg(-3), 50, 100, 0, 7, 120, 60, 0, 0],
+    );
+    // World 29: left eye only.
+    world(&mut v, 29, [0x8000, 200, 0, 120, 0, 0, 0, 63, 31, 0, 0]);
+    world(&mut v, 28, [0x0040, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    check(&mut v);
+}
+
+#[test]
+fn hbias_affine_and_objects_equal_the_frame_buffer() {
+    let mut v = setup();
+    // H-bias parameters at 0x2_8000 (param base 0x4000): each row its own offsets per eye.
+    for j in 0..64usize {
+        w16(&mut v, 0x2_8000 + j * 4, (j as u16 * 3) & 0x1fff);
+        w16(&mut v, 0x2_8000 + j * 4 + 2, (j as u16 * 5) & 0x1fff);
+    }
+    // Affine parameters at 0x2_c000 (param base 0x6000): a rotation-like step per row.
+    for j in 0..80usize {
+        let e = 0x2_c000 + j * 16;
+        w16(&mut v, e, ((j as i32 * 4) << 3) as u16); // MX 13.3
+        w16(&mut v, e + 2, (j as i16 % 7 - 3) as u16); // MP
+        w16(&mut v, e + 4, ((j as i32) << 3) as u16); // MY
+        w16(&mut v, e + 6, 0x0180); // DX 7.9 = 0.75
+        w16(&mut v, e + 8, 0xff80); // DY = -0.25
+    }
+    world(&mut v, 31, [0xd000, 10, 2, 10, 0, 0, 0, 300, 63, 0x4000, 0]);
+    world(&mut v, 30, [0xe080, 40, 1, 90, 0, 0, 0, 200, 79, 0x6000, 0]);
+    world(&mut v, 29, [0xf000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    world(&mut v, 28, [0x0040, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // Objects 0..=9 in group 3 (SPT3 = 9, the others empty below it).
+    v.spt = [0, 0, 0, 9];
+    for i in 0..10usize {
+        let a = 0x3_e000 + i * 8;
+        w16(&mut v, a, (i * 37) as u16 & 0x3ff);
+        w16(&mut v, a + 2, 0xc000 | ((i as i16 - 5) as u16 & 0x3ff));
+        w16(&mut v, a + 4, (i * 20) as u16);
+        w16(
+            &mut v,
+            a + 6,
+            (1 + i % 3) as u16 | ((i % 2) as u16) << 13 | ((i % 4) as u16) << 14,
+        );
+    }
+    check(&mut v);
+}
+
+#[test]
+fn registers_and_timeline() {
+    let mut v = setup();
+    v.write16(0x5_f802, int::XPEND | int::FRAMESTART);
+    v.advance(FRAME_CYCLES); // frame start
+    assert!(v.irq());
+    assert_ne!(v.read16(0x5_f840) & 0x000c, 0, "drawing");
+    v.write16(0x5_f804, int::FRAMESTART);
+    v.advance(DRAW_CYCLES);
+    assert_eq!(v.read16(0x5_f840) & 0x000c, 0, "drawn");
+    assert_ne!(v.read16(0x5_f800) & int::XPEND, 0);
+    // Byte write to an odd register address: shifted into the high byte.
+    v.write8(0x5_f849, 0x01);
+    assert_eq!(v.read16(0x5_f848), 0x0100);
+    assert_eq!(v.read16(0x5_f844), 2);
+}

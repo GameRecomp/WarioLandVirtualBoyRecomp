@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! The Virtual Boy's hardware (docs/ARCHITECTURE.md, "Hardware").
 //!
-//! So far the parts other crates are built against: the keypad's bits and the [`scene`] the VIP
-//! hands to the renderer. The VIP, the VSU, the timer and the link port come with M1.
+//! The VIP draws the worlds into the frame buffers and hands the renderer the same worlds as
+//! layers ([`scene`]); the VSU makes the sound; the timer, the pad's serial interface and the
+//! link port (no partner) are the rest. The runtime owns them and catches them up by CPU cycles.
 
+pub mod colors;
+pub mod pad;
 pub mod scene;
+pub mod timer;
+pub mod vip;
+pub mod vsu;
 
 /// The keypad as the hardware reports it (`SDHR`:`SDLR`), one bit per button.
 pub mod keypad {

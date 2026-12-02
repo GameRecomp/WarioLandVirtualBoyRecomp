@@ -1,0 +1,955 @@
+// SPDX-License-Identifier: MIT
+//! The VIP (docs/RESEARCH.md, "The VIP"; docs/RENDERING.md).
+//!
+//! **Drawing**: at the start of a game frame the VIP draws worlds 31 down to 0 into the frame
+//! buffer pair not on display: normal, H-bias and affine backgrounds and the object groups. Here
+//! each world (per eye) is first drawn into an image of its own, which is both composited into the
+//! frame buffer (the hardware's picture, the reference) and kept as a layer of the frame's
+//! [`Scene`] with its parallax. One code path makes both, so they always agree.
+//!
+//! **Display**: a display frame lasts 20 ms: frame clock high at 0 ms, the left picture from 3 to
+//! 8 ms, the clock low at 10 ms, the right picture from 13 to 18 ms. After the right picture the
+//! frame is handed to the host ([`Vip::frame_done`]). A game frame lasts `FRMCYC + 1` display
+//! frames. The drawing's 28 row groups are spread over 2.8 ms (the time an empty frame takes)
+//! **(open: the time drawing really takes for the game's content)**.
+//!
+//! Layer pixels are kept as *tags* (shade, character, texel) and turned into colours when the
+//! frame is shown, so brightness changes and colour packs apply to what is on display.
+
+use crate::colors::Colors;
+use crate::scene::{eyes, Quad, Scene, ATLAS, EYE_H, EYE_W};
+use std::sync::Arc;
+
+/// CPU cycles (20 MHz) per display frame (20 ms).
+pub const FRAME_CYCLES: u32 = 400_000;
+const MS: u32 = 20_000;
+/// One row group of the drawing (100 µs).
+const GROUP_CYCLES: u32 = 2_000;
+const DRAW_CYCLES: u32 = 28 * GROUP_CYCLES;
+
+/// VRAM: frame buffers, characters, background maps, world attributes, column tables, objects.
+pub const VRAM_SIZE: usize = 0x4_0000;
+
+pub mod int {
+    pub const TIMEERR: u16 = 0x8000;
+    pub const XPEND: u16 = 0x4000;
+    pub const SBHIT: u16 = 0x2000;
+    pub const FRAMESTART: u16 = 0x0010;
+    pub const GAMESTART: u16 = 0x0008;
+    pub const RFBEND: u16 = 0x0004;
+    pub const LFBEND: u16 = 0x0002;
+    pub const SCANERR: u16 = 0x0001;
+}
+
+/// A layer pixel: bit 31 set when the pixel is drawn (not transparent), bits 0–1 the frame buffer
+/// value, bit 30 set when it comes from a character, then the character (bits 2–12) and the
+/// texel in it after flipping (bits 13–18).
+pub mod tag {
+    pub const OPAQUE: u32 = 1 << 31;
+    pub const CHAR: u32 = 1 << 30;
+    pub fn new(shade: u8, ch: u16, texel: u8) -> u32 {
+        OPAQUE
+            | CHAR
+            | u32::from(shade & 3)
+            | u32::from(ch & 0x7ff) << 2
+            | u32::from(texel & 63) << 13
+    }
+    pub fn plain(shade: u8) -> u32 {
+        OPAQUE | u32::from(shade & 3)
+    }
+    pub fn shade(t: u32) -> u8 {
+        (t & 3) as u8
+    }
+    pub fn ch(t: u32) -> Option<(u16, u8)> {
+        (t & CHAR != 0).then_some((((t >> 2) & 0x7ff) as u16, ((t >> 13) & 63) as u8))
+    }
+}
+
+/// The layers of one frame buffer pair: tag images packed in shelves, and the quads.
+#[derive(Debug, Clone, Default)]
+pub struct Layers {
+    tags: Vec<u32>,
+    rows: usize,
+    quads: Vec<Quad>,
+    shelf_x: usize,
+    shelf_y: usize,
+    shelf_h: usize,
+    /// The atlas ran out of room: the frame buffers are shown instead.
+    overflow: bool,
+    /// Drawn by the VIP (else the frame buffers are shown).
+    drawn: bool,
+}
+
+impl Layers {
+    fn clear(&mut self) {
+        self.rows = 0;
+        self.quads.clear();
+        self.shelf_x = 0;
+        self.shelf_y = 0;
+        self.shelf_h = 0;
+        self.overflow = false;
+    }
+
+    /// Room for a `w × h` image: its top left corner in the atlas.
+    fn place(&mut self, w: usize, h: usize) -> Option<(usize, usize)> {
+        if w > ATLAS {
+            return None;
+        }
+        if self.shelf_x + w > ATLAS {
+            self.shelf_y += self.shelf_h;
+            self.shelf_x = 0;
+            self.shelf_h = 0;
+        }
+        if self.shelf_y + h > ATLAS {
+            self.overflow = true;
+            return None;
+        }
+        let at = (self.shelf_x, self.shelf_y);
+        self.shelf_x += w;
+        self.shelf_h = self.shelf_h.max(h);
+        let rows = self.shelf_y + self.shelf_h;
+        if rows > self.rows {
+            self.rows = rows;
+            if self.tags.len() < rows * ATLAS {
+                self.tags.resize(rows * ATLAS, 0);
+            }
+        }
+        Some(at)
+    }
+
+    /// Adds an image (row by row, `w × h` tags) as a quad.
+    fn add(&mut self, img: &[u32], w: usize, h: usize, mut q: Quad) {
+        if w == 0 || h == 0 || self.overflow {
+            return;
+        }
+        let Some((u, v)) = self.place(w, h) else {
+            return;
+        };
+        for row in 0..h {
+            let o = (v + row) * ATLAS + u;
+            self.tags[o..o + w].copy_from_slice(&img[row * w..(row + 1) * w]);
+        }
+        q.u = u as u16;
+        q.v = v as u16;
+        q.w = w as u16;
+        q.h = h as u16;
+        self.quads.push(q);
+    }
+}
+
+/// One eye.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    fn sign(self) -> i32 {
+        if self == Side::Left {
+            -1
+        } else {
+            1
+        }
+    }
+    fn mask(self) -> u8 {
+        if self == Side::Left {
+            eyes::LEFT
+        } else {
+            eyes::RIGHT
+        }
+    }
+}
+
+fn sext(v: u16, bits: u32) -> i32 {
+    let s = 32 - bits;
+    ((u32::from(v) << s) as i32) >> s
+}
+
+pub struct Vip {
+    pub vram: Vec<u8>,
+    intpnd: u16,
+    intenb: u16,
+    disp: bool,
+    re: bool,
+    synce: bool,
+    lock: bool,
+    pub brt: [u8; 3],
+    rest: u8,
+    frmcyc: u8,
+    xpen: bool,
+    sbcmp: u8,
+    spt: [u16; 4],
+    gplt: [u8; 4],
+    jplt: [u8; 4],
+    bkcol: u8,
+    /// Cycles into the display frame.
+    pos: u32,
+    game_count: u8,
+    /// The pair drawn last (or being drawn).
+    draw_buf: usize,
+    drawing: bool,
+    sbcount: u8,
+    /// The pair on display.
+    disp_buf: usize,
+    fclk: bool,
+    dpbsy: u8,
+    layers: [Layers; 2],
+    /// The CPU wrote into a frame buffer pair since the VIP last drew it.
+    cpu_wrote: [bool; 2],
+    /// A display frame ended: the host shows it.
+    pub frame_done: bool,
+    pub colors: Colors,
+    /// Characters written since the colour cache last saw them.
+    chr_written: Vec<bool>,
+    /// The brightest level each shade was shown at (colour packs are painted at full brightness).
+    peak: [u32; 4],
+    world_img: Vec<u32>,
+}
+
+impl Default for Vip {
+    fn default() -> Vip {
+        Vip {
+            vram: vec![0; VRAM_SIZE],
+            intpnd: 0,
+            intenb: 0,
+            disp: false,
+            re: false,
+            synce: false,
+            lock: false,
+            brt: [0; 3],
+            rest: 0,
+            frmcyc: 0,
+            xpen: false,
+            sbcmp: 0,
+            spt: [0; 4],
+            gplt: [0; 4],
+            jplt: [0; 4],
+            bkcol: 0,
+            pos: 0,
+            game_count: 0,
+            draw_buf: 1,
+            drawing: false,
+            sbcount: 0,
+            disp_buf: 0,
+            fclk: false,
+            dpbsy: 0,
+            layers: Default::default(),
+            cpu_wrote: [false; 2],
+            frame_done: false,
+            colors: Colors::default(),
+            chr_written: vec![true; 2048],
+            peak: [1; 4],
+            world_img: Vec::new(),
+        }
+    }
+}
+
+/// Where character `n`'s 16 bytes are in VRAM.
+pub fn chr_addr(n: u16) -> usize {
+    let n = usize::from(n & 0x7ff);
+    [0x6000, 0xe000, 0x1_6000, 0x1_e000][n >> 9] + (n & 511) * 16
+}
+
+impl Vip {
+    fn hw(&self, a: usize) -> u16 {
+        let a = a & (VRAM_SIZE - 1) & !1;
+        u16::from_le_bytes([self.vram[a], self.vram[a + 1]])
+    }
+
+    /// Interrupt level 4 requested.
+    pub fn irq(&self) -> bool {
+        self.intpnd & self.intenb != 0
+    }
+
+    /// Cycles until the next timed event.
+    pub fn until_event(&self) -> u32 {
+        let p = self.pos;
+        let mut next = FRAME_CYCLES;
+        let mut consider = |t: u32| {
+            if t > p && t < next {
+                next = t;
+            }
+        };
+        if self.drawing {
+            consider((p / GROUP_CYCLES + 1) * GROUP_CYCLES);
+            consider(DRAW_CYCLES);
+        }
+        for t in [3 * MS, 8 * MS, 10 * MS, 13 * MS, 18 * MS] {
+            consider(t);
+        }
+        next - p
+    }
+
+    /// Runs the VIP for `cycles` CPU cycles.
+    pub fn advance(&mut self, mut cycles: u32) {
+        while cycles > 0 {
+            let d = self.until_event();
+            if cycles < d {
+                self.pos += cycles;
+                return;
+            }
+            cycles -= d;
+            self.pos += d;
+            self.event();
+        }
+    }
+
+    fn event(&mut self) {
+        let p = self.pos;
+        if p >= FRAME_CYCLES {
+            self.pos = 0;
+            self.frame_start();
+            return;
+        }
+        if self.drawing && p.is_multiple_of(GROUP_CYCLES) && p <= DRAW_CYCLES {
+            if p == DRAW_CYCLES {
+                self.drawing = false;
+                self.intpnd |= int::XPEND;
+            } else {
+                self.group((p / GROUP_CYCLES) as u8);
+            }
+        }
+        let shown = self.disp && self.synce;
+        match p {
+            x if x == 3 * MS && shown => self.dpbsy = 1 << (self.disp_buf * 2),
+            x if x == 8 * MS => {
+                self.dpbsy = 0;
+                self.intpnd |= int::LFBEND;
+            }
+            x if x == 10 * MS => self.fclk = false,
+            x if x == 13 * MS && shown => self.dpbsy = 2 << (self.disp_buf * 2),
+            x if x == 18 * MS => {
+                self.dpbsy = 0;
+                self.intpnd |= int::RFBEND;
+                self.frame_done = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn group(&mut self, g: u8) {
+        self.sbcount = g;
+        if g == self.sbcmp {
+            self.intpnd |= int::SBHIT;
+        }
+    }
+
+    fn frame_start(&mut self) {
+        self.fclk = true;
+        self.intpnd |= int::FRAMESTART;
+        if self.game_count == 0 {
+            self.game_count = self.frmcyc;
+            if self.xpen {
+                if self.drawing {
+                    self.intpnd |= int::TIMEERR;
+                }
+                self.disp_buf = self.draw_buf;
+                self.draw_buf ^= 1;
+                self.draw(self.draw_buf);
+                self.drawing = true;
+                self.intpnd |= int::GAMESTART;
+                self.group(0);
+            }
+        } else {
+            self.game_count -= 1;
+        }
+    }
+
+    // ---- registers ----
+
+    pub fn read16(&self, addr: u32) -> u16 {
+        let a = (addr & 0x7_ffff) as usize;
+        match a {
+            0..=0x3_ffff => self.hw(a),
+            0x5_f800..=0x5_f87f => self.reg_read(a & 0x7e),
+            0x7_8000..=0x7_ffff => self.hw(chr_addr(((a - 0x7_8000) / 16) as u16) + (a & 15)),
+            _ => 0,
+        }
+    }
+
+    pub fn read8(&self, addr: u32) -> u8 {
+        let h = self.read16(addr & !1);
+        if addr & 1 == 0 {
+            h as u8
+        } else {
+            (h >> 8) as u8
+        }
+    }
+
+    fn reg_read(&self, r: usize) -> u16 {
+        match r {
+            0x00 => self.intpnd,
+            0x02 => self.intenb,
+            0x20 => {
+                u16::from(self.lock) << 10
+                    | u16::from(self.synce) << 9
+                    | u16::from(self.re) << 8
+                    | u16::from(self.fclk) << 7
+                    | 1 << 6
+                    | u16::from(self.dpbsy) << 2
+                    | u16::from(self.disp) << 1
+            }
+            0x24 => u16::from(self.brt[0]),
+            0x26 => u16::from(self.brt[1]),
+            0x28 => u16::from(self.brt[2]),
+            0x2a => u16::from(self.rest),
+            0x2e => u16::from(self.frmcyc),
+            0x30 => 0x0000,
+            0x40 => {
+                let busy = if self.drawing { 1 << self.draw_buf } else { 0 };
+                u16::from(self.sbcount) << 8 | busy << 2 | u16::from(self.xpen) << 1
+            }
+            0x44 => 2,
+            0x48..=0x4e => self.spt[(r - 0x48) / 2],
+            0x60..=0x66 => u16::from(self.gplt[(r - 0x60) / 2]),
+            0x68..=0x6e => u16::from(self.jplt[(r - 0x68) / 2]),
+            0x70 => u16::from(self.bkcol),
+            _ => 0,
+        }
+    }
+
+    pub fn write16(&mut self, addr: u32, v: u16) {
+        let a = (addr & 0x7_ffff) as usize & !1;
+        match a {
+            0..=0x3_ffff => self.vram_write(a, v),
+            0x5_f800..=0x5_f87f => self.reg_write(a & 0x7e, v),
+            0x7_8000..=0x7_ffff => {
+                self.vram_write(chr_addr(((a - 0x7_8000) / 16) as u16) + (a & 15), v)
+            }
+            _ => {}
+        }
+    }
+
+    /// Byte writes: plain in VRAM; to the registers a halfword write (odd addresses shifted up).
+    pub fn write8(&mut self, addr: u32, v: u8) {
+        let a = (addr & 0x7_ffff) as usize;
+        if (0x5_e000..0x6_0000).contains(&a) {
+            let h = if a & 1 == 0 {
+                u16::from(v)
+            } else {
+                u16::from(v) << 8
+            };
+            self.write16(addr & !1, h);
+            return;
+        }
+        let h = self.read16(addr & !1);
+        let h = if addr & 1 == 0 {
+            (h & 0xff00) | u16::from(v)
+        } else {
+            (h & 0x00ff) | u16::from(v) << 8
+        };
+        self.write16(addr & !1, h);
+    }
+
+    fn vram_write(&mut self, a: usize, v: u16) {
+        self.vram[a..a + 2].copy_from_slice(&v.to_le_bytes());
+        if a < 0x2_0000 {
+            if a & 0x7fff < 0x6000 {
+                self.cpu_wrote[(a >> 15) & 1] = true;
+            } else {
+                let t = match a >> 13 {
+                    0x3 => 0,
+                    0x7 => 1,
+                    0xb => 2,
+                    _ => 3,
+                };
+                self.chr_written[t * 512 + ((a & 0x1fff) >> 4)] = true;
+            }
+        }
+    }
+
+    fn reg_write(&mut self, r: usize, v: u16) {
+        match r {
+            0x02 => self.intenb = v & 0xe01f,
+            0x04 => self.intpnd &= !v,
+            0x22 => {
+                if v & 1 != 0 {
+                    let m = int::TIMEERR
+                        | int::FRAMESTART
+                        | int::GAMESTART
+                        | int::RFBEND
+                        | int::LFBEND
+                        | int::SCANERR;
+                    self.intpnd &= !m;
+                    self.intenb &= !m;
+                }
+                self.disp = v & 2 != 0;
+                self.re = v & 0x100 != 0;
+                self.synce = v & 0x200 != 0;
+                self.lock = v & 0x400 != 0;
+            }
+            0x24 => self.brt[0] = v as u8,
+            0x26 => self.brt[1] = v as u8,
+            0x28 => self.brt[2] = v as u8,
+            0x2a => self.rest = v as u8,
+            0x2e => self.frmcyc = (v & 15) as u8,
+            0x42 => {
+                if v & 1 != 0 {
+                    self.xpen = false;
+                    let m = int::TIMEERR | int::XPEND | int::SBHIT;
+                    self.intpnd &= !m;
+                    self.intenb &= !m;
+                } else {
+                    self.xpen = v & 2 != 0;
+                }
+                self.sbcmp = ((v >> 8) & 31) as u8;
+            }
+            0x48..=0x4e => self.spt[(r - 0x48) / 2] = v & 0x3ff,
+            0x60..=0x66 => self.gplt[(r - 0x60) / 2] = v as u8,
+            0x68..=0x6e => self.jplt[(r - 0x68) / 2] = v as u8,
+            0x70 => self.bkcol = (v & 3) as u8,
+            _ => {}
+        }
+    }
+
+    // ---- drawing ----
+
+    /// A character's pixel (0–3) at (x, y) in it.
+    fn chr_pixel(&self, ch: u16, x: usize, y: usize) -> u8 {
+        let row = self.hw(chr_addr(ch) + y * 2);
+        ((row >> (x * 2)) & 3) as u8
+    }
+
+    /// The tag of a background cell's pixel at (x, y) in it (0 when transparent).
+    fn cell_pixel(&self, cell: u16, x: usize, y: usize, palettes: &[u8; 4]) -> u32 {
+        let ch = cell & 0x7ff;
+        let x = if cell & 0x2000 != 0 { 7 - x } else { x };
+        let y = if cell & 0x1000 != 0 { 7 - y } else { y };
+        let p = self.chr_pixel(ch, x, y);
+        if p == 0 {
+            return 0;
+        }
+        let shade = (palettes[usize::from(cell >> 14)] >> (p * 2)) & 3;
+        tag::new(shade, ch, (y * 8 + x) as u8)
+    }
+
+    /// The background of world `w` at source pixel (sx, sy).
+    fn bg_pixel(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> u32 {
+        let scx = u32::from((head >> 10) & 3);
+        let scy = u32::from((head >> 8) & 3);
+        let (bw, bh) = (512i32 << scx, 512i32 << scy);
+        let cell = if head & 0x80 != 0 && (sx < 0 || sy < 0 || sx >= bw || sy >= bh) {
+            self.hw(0x2_0000 + usize::from(ovr) * 2)
+        } else {
+            let (sx, sy) = (sx.rem_euclid(bw), sy.rem_euclid(bh));
+            let maps = 1usize << (scx + scy);
+            let mut base = usize::from(head & 15);
+            let (mx, my) = ((sx >> 9) as usize, (sy >> 9) as usize);
+            let map = if maps > 8 {
+                let wide = (8usize >> scy).max(1);
+                base &= 8;
+                base + my * wide + mx % wide
+            } else {
+                base &= !(maps - 1);
+                base + my * (1 << scx) + mx
+            };
+            let a = 0x2_0000
+                + (map & 15) * 0x2000
+                + ((sy as usize & 511) >> 3) * 128
+                + ((sx as usize & 511) >> 3) * 2;
+            self.hw(a)
+        };
+        self.cell_pixel(cell, (sx & 7) as usize, (sy & 7) as usize, &self.gplt)
+    }
+
+    fn param(&self, base: u16, offset: usize) -> u16 {
+        self.hw(0x2_0000 | ((usize::from(base) * 2 + offset) & 0x1_ffff))
+    }
+
+    fn draw(&mut self, buf: usize) {
+        let mut fb = [
+            vec![self.bkcol; EYE_W * EYE_H],
+            vec![self.bkcol; EYE_W * EYE_H],
+        ];
+        let mut layers = std::mem::take(&mut self.layers[buf]);
+        layers.clear();
+        let mut img = std::mem::take(&mut self.world_img);
+        let mut group = 3usize;
+        for w in (0..32usize).rev() {
+            let a = 0x3_d800 + w * 32;
+            let head = self.hw(a);
+            if head & 0x40 != 0 {
+                break;
+            }
+            if head & 0xc000 == 0 {
+                continue;
+            }
+            if (head >> 12) & 3 == 3 {
+                self.draw_objects(group, w as u8, &mut fb, &mut layers);
+                group = (group + 3) & 3;
+                continue;
+            }
+            self.draw_world(w, head, &mut fb, &mut layers, &mut img);
+        }
+        self.world_img = img;
+        // The frame buffers, column by column, 8 rows to a halfword.
+        for (e, pic) in fb.iter().enumerate() {
+            let base = e * 0x1_0000 + buf * 0x8000;
+            for x in 0..EYE_W {
+                for g in 0..EYE_H / 8 {
+                    let mut h = 0u16;
+                    for k in 0..8 {
+                        h |= u16::from(pic[(g * 8 + k) * EYE_W + x]) << (k * 2);
+                    }
+                    let o = base + (x * 32 + g) * 2;
+                    self.vram[o..o + 2].copy_from_slice(&h.to_le_bytes());
+                }
+            }
+        }
+        layers.drawn = true;
+        self.layers[buf] = layers;
+        self.cpu_wrote[buf] = false;
+    }
+
+    fn draw_world(
+        &self,
+        w: usize,
+        head: u16,
+        fb: &mut [Vec<u8>; 2],
+        layers: &mut Layers,
+        img: &mut Vec<u32>,
+    ) {
+        let a = 0x3_d800 + w * 32;
+        let field = |i: usize| self.hw(a + i * 2);
+        let mode = (head >> 12) & 3;
+        let gx = sext(field(1), 10);
+        let gp = sext(field(2), 10);
+        let gy = sext(field(3), 16);
+        let mx = sext(field(4), 13);
+        let mp = sext(field(5), 15);
+        let my = sext(field(6), 13);
+        let width = if mode == 2 {
+            i32::from(field(7) & 0x3ff)
+        } else {
+            sext(field(7), 13)
+        } + 1;
+        let mut height = sext(field(8), 16) + 1;
+        let param = field(9);
+        let ovr = field(10);
+        if mode != 2 && (1..8).contains(&height) {
+            height = 8;
+        }
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        // Each eye's picture, then one quad for both when they are the same.
+        let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new(); // quad, start in img, w, h
+        img.clear();
+        for side in [Side::Left, Side::Right] {
+            let on = if side == Side::Left {
+                head & 0x8000 != 0
+            } else {
+                head & 0x4000 != 0
+            };
+            if !on {
+                continue;
+            }
+            let s = side.sign();
+            let x0 = gx + s * gp;
+            // Clipped to the screen.
+            let (cx0, cx1) = (x0.max(0), (x0 + width).min(EYE_W as i32));
+            let (cy0, cy1) = (gy.max(0), (gy + height).min(EYE_H as i32));
+            if cx0 >= cx1 || cy0 >= cy1 {
+                continue;
+            }
+            let (iw, ih) = ((cx1 - cx0) as usize, (cy1 - cy0) as usize);
+            let start = img.len();
+            img.resize(start + iw * ih, 0);
+            let pic = &mut fb[if side == Side::Left { 0 } else { 1 }];
+            for y in cy0..cy1 {
+                let j = y - gy;
+                let row = start + (y - cy0) as usize * iw;
+                match mode {
+                    0 | 1 => {
+                        let mut sx0 = mx + s * mp;
+                        if mode == 1 {
+                            let off = usize::try_from(j).unwrap_or(0) * 4;
+                            let l = self.param(param, off);
+                            let r =
+                                self.hw(0x2_0000 | ((usize::from(param) * 2 + off) & 0x1_ffff) | 2);
+                            sx0 += sext(if side == Side::Left { l } else { r }, 13);
+                        }
+                        for x in cx0..cx1 {
+                            let t = self.bg_pixel(head, ovr, sx0 + (x - x0), my + j);
+                            img[row + (x - cx0) as usize] = t;
+                        }
+                    }
+                    _ => {
+                        let off = usize::try_from(j).unwrap_or(0) * 16;
+                        let amx = i32::from(self.param(param, off) as i16);
+                        let amp = i32::from(self.param(param, off + 2) as i16);
+                        let amy = i32::from(self.param(param, off + 4) as i16);
+                        let dx = i32::from(self.param(param, off + 6) as i16);
+                        let dy = i32::from(self.param(param, off + 8) as i16);
+                        for x in cx0..cx1 {
+                            let i = x - x0;
+                            let i = match (side, amp < 0) {
+                                (Side::Left, true) => i - amp,
+                                (Side::Right, false) => i + amp,
+                                _ => i,
+                            };
+                            let sx = ((amx << 6) + dx * i) >> 9;
+                            let sy = ((amy << 6) + dy * i) >> 9;
+                            img[row + (x - cx0) as usize] = self.bg_pixel(head, ovr, sx, sy);
+                        }
+                    }
+                }
+                for x in cx0..cx1 {
+                    let t = img[row + (x - cx0) as usize];
+                    if t & tag::OPAQUE != 0 {
+                        pic[y as usize * EYE_W + x as usize] = tag::shade(t);
+                    }
+                }
+            }
+            // The quad sits where the picture's content is from the middle: content parallax
+            // GP − MP for backgrounds (the source moves by MP), GP for affine worlds.
+            let parallax = if mode == 2 { gp } else { gp - mp };
+            let q = Quad {
+                x: (cx0 - s * parallax) as i16,
+                y: cy0 as i16,
+                parallax: parallax as i16,
+                eyes: side.mask(),
+                world: w as u8,
+                ..Quad::default()
+            };
+            quads.push((q, start, iw, ih));
+        }
+        if quads.len() == 2 {
+            let (a, b) = (&quads[0], &quads[1]);
+            if a.0.x == b.0.x
+                && a.0.y == b.0.y
+                && a.2 == b.2
+                && a.3 == b.3
+                && img[a.1..a.1 + a.2 * a.3] == img[b.1..b.1 + b.2 * b.3]
+            {
+                let mut q = a.0;
+                q.eyes = eyes::BOTH;
+                layers.add(&img[a.1..a.1 + a.2 * a.3], a.2, a.3, q);
+                return;
+            }
+        }
+        for (q, start, iw, ih) in quads {
+            layers.add(&img[start..start + iw * ih], iw, ih, q);
+        }
+    }
+
+    fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
+        let end = usize::from(self.spt[group]);
+        let start = if group == 0 {
+            0
+        } else {
+            (usize::from(self.spt[group - 1]) + 1) & 1023
+        };
+        let count = (end.wrapping_sub(start) & 1023) + 1;
+        let mut tile = [0u32; 64];
+        for k in 0..count {
+            let i = (end + 1024 - k) & 1023;
+            let a = 0x3_e000 + i * 8;
+            let jx = sext(self.hw(a), 10);
+            let h1 = self.hw(a + 2);
+            let jp = sext(h1, 10);
+            let jy = i32::from(self.hw(a + 4) as u8);
+            let jy = if jy >= 0xe0 { jy - 256 } else { jy };
+            let attr = self.hw(a + 6);
+            let (lon, ron) = (h1 & 0x8000 != 0, h1 & 0x4000 != 0);
+            if !lon && !ron {
+                continue;
+            }
+            let ch = attr & 0x7ff;
+            let pal = self.jplt[usize::from(attr >> 14)];
+            let mut any = false;
+            for y in 0..8 {
+                for x in 0..8 {
+                    let tx = if attr & 0x2000 != 0 { 7 - x } else { x };
+                    let ty = if attr & 0x1000 != 0 { 7 - y } else { y };
+                    let p = self.chr_pixel(ch, tx, ty);
+                    tile[y * 8 + x] = if p == 0 {
+                        0
+                    } else {
+                        any = true;
+                        tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8)
+                    };
+                }
+            }
+            if !any {
+                continue;
+            }
+            for (side, on) in [(Side::Left, lon), (Side::Right, ron)] {
+                if !on {
+                    continue;
+                }
+                let x0 = jx + side.sign() * jp;
+                let pic = &mut fb[if side == Side::Left { 0 } else { 1 }];
+                for y in 0..8 {
+                    let sy = jy + y as i32;
+                    if !(0..EYE_H as i32).contains(&sy) {
+                        continue;
+                    }
+                    for x in 0..8 {
+                        let sx = x0 + x as i32;
+                        let t = tile[y * 8 + x];
+                        if t != 0 && (0..EYE_W as i32).contains(&sx) {
+                            pic[sy as usize * EYE_W + sx as usize] = tag::shade(t);
+                        }
+                    }
+                }
+            }
+            let onscreen = (-8..EYE_W as i32 + 8).contains(&jx) && (-8..EYE_H as i32).contains(&jy);
+            if onscreen || jp.abs() > 0 {
+                let mask = if lon && ron {
+                    eyes::BOTH
+                } else if lon {
+                    eyes::LEFT
+                } else {
+                    eyes::RIGHT
+                };
+                let q = Quad {
+                    x: jx as i16,
+                    y: jy as i16,
+                    parallax: jp as i16,
+                    eyes: mask,
+                    world,
+                    ..Quad::default()
+                };
+                layers.add(&tile, 8, 8, q);
+            }
+        }
+    }
+
+    // ---- display ----
+
+    /// The frame buffer pair `buf` as one layer per eye (when the CPU drew it, or the atlas was
+    /// full).
+    fn frame_buffer_layers(&self, buf: usize) -> Layers {
+        let mut l = Layers::default();
+        for (e, side) in [Side::Left, Side::Right].into_iter().enumerate() {
+            let base = e * 0x1_0000 + buf * 0x8000;
+            let mut img = vec![0u32; EYE_W * EYE_H];
+            for x in 0..EYE_W {
+                for g in 0..EYE_H / 8 {
+                    let h = self.hw(base + (x * 32 + g) * 2);
+                    for k in 0..8 {
+                        img[(g * 8 + k) * EYE_W + x] = tag::plain(((h >> (k * 2)) & 3) as u8);
+                    }
+                }
+            }
+            l.add(
+                &img,
+                EYE_W,
+                EYE_H,
+                Quad {
+                    eyes: side.mask(),
+                    ..Quad::default()
+                },
+            );
+        }
+        l
+    }
+
+    /// The light level of a frame buffer value (0 black, A, B, A+B+C).
+    fn level(&self, v: u8) -> u32 {
+        let [a, b, c] = self.brt.map(u32::from);
+        match v & 3 {
+            0 => 0,
+            1 => a,
+            2 => b,
+            _ => a + b + c,
+        }
+    }
+
+    /// The picture on display as layers, in colour (`frame_done` is cleared).
+    pub fn scene(&mut self, out: &mut Scene) {
+        self.frame_done = false;
+        out.quads.clear();
+        out.background = 0xff00_0000;
+        if !(self.disp && self.synce) {
+            out.atlas_rows = 0;
+            out.atlas_changed = true;
+            return;
+        }
+        let buf = self.disp_buf;
+        let fallback;
+        let layers = if self.layers[buf].drawn && !self.layers[buf].overflow && !self.cpu_wrote[buf]
+        {
+            &self.layers[buf]
+        } else {
+            fallback = self.frame_buffer_layers(buf);
+            &fallback
+        };
+        // Colours by frame buffer value, red unless a colour pack paints the texel.
+        let levels = [0, 1, 2, 3].map(|v| self.level(v));
+        for (p, l) in self.peak.iter_mut().zip(levels) {
+            *p = (*p).max(l);
+        }
+        let red = levels.map(|l| 0xff00_0000 | (l * 2).min(255));
+        let gains =
+            [0, 1, 2, 3].map(|v| levels[v].min(self.peak[v]) as f32 / self.peak[v].max(1) as f32);
+        if self.colors.is_loaded() {
+            for (ch, written) in self.chr_written.iter_mut().enumerate() {
+                if *written {
+                    *written = false;
+                    let a = chr_addr(ch as u16);
+                    let bytes: [u8; 16] = self.vram[a..a + 16].try_into().unwrap();
+                    self.colors.set_char(ch, &bytes);
+                }
+            }
+        }
+        let rows = layers.rows;
+        let atlas = Arc::make_mut(&mut out.atlas);
+        for (dst, &t) in atlas[..rows * ATLAS]
+            .iter_mut()
+            .zip(&layers.tags[..rows * ATLAS])
+        {
+            *dst = if t & tag::OPAQUE == 0 {
+                0
+            } else {
+                let v = usize::from(tag::shade(t));
+                match tag::ch(t).and_then(|(ch, texel)| self.colors.color(ch, texel)) {
+                    Some([r, g, b]) => {
+                        let k = gains[v];
+                        let c = |x: u8| (f32::from(x) * k) as u32;
+                        0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
+                    }
+                    None => red[v],
+                }
+            };
+        }
+        out.atlas_rows = rows;
+        out.atlas_changed = true;
+        out.quads.extend_from_slice(&layers.quads);
+        out.background = red[usize::from(self.bkcol)];
+    }
+
+    /// One eye's frame buffer on display, as frame buffer values (tests, screenshots).
+    pub fn frame_buffer(&self, right: bool) -> Vec<u8> {
+        let base = usize::from(right) * 0x1_0000 + self.disp_buf * 0x8000;
+        let mut out = vec![0u8; EYE_W * EYE_H];
+        for x in 0..EYE_W {
+            for g in 0..EYE_H / 8 {
+                let h = self.hw(base + (x * 32 + g) * 2);
+                for k in 0..8 {
+                    out[(g * 8 + k) * EYE_W + x] = ((h >> (k * 2)) & 3) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    /// The registers in one line (`RC_TRACE=state`).
+    pub fn status(&self) -> String {
+        format!(
+            "disp={} synce={} xpen={} intpnd={:04x} intenb={:04x} brt={:?} frmcyc={} bkcol={} spt={:?} gplt={:02x?} quads={}",
+            self.disp, self.synce, self.xpen, self.intpnd, self.intenb, self.brt, self.frmcyc,
+            self.bkcol, self.spt, self.gplt, self.layers[self.disp_buf].quads.len()
+        )
+    }
+
+    /// The colours the shown frame buffer values have now (for screenshots of the reference).
+    pub fn red(&self, v: u8) -> u32 {
+        0xff00_0000 | (self.level(v) * 2).min(255)
+    }
+}
+
+#[cfg(test)]
+mod tests;
