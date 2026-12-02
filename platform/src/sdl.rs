@@ -1,0 +1,482 @@
+// SPDX-License-Identifier: MIT
+//! The SDL3 window: SDL for input and output (events, keyboard, gamepads, the device's gyro and
+//! the gamepads' ones, the mouse), wgpu for the picture on a surface made from SDL's window
+//! (`handles`), drawn by `rc-render`.
+//!
+//! Pacing: the surface presents in step with the display (vsync, no tearing), and a game frame
+//! lasts until its 20 ms are up. So on a 60 Hz display a game frame is presented once or twice,
+//! each time with the tilt as it is then: the layers follow the gyro at the display's rate, the
+//! game keeps the Virtual Boy's.
+
+use crate::handles::{self, Handles};
+use crate::tilt::Tilt;
+use crate::{keypad, Host, Input, Options, Scene, View, FRAME_NANOS};
+use rc_hw::scene::{EYE_H, EYE_W};
+use rc_render::{Camera, Renderer, Target};
+use sdl3_sys::everything::*;
+use std::ffi::{CStr, CString};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+pub struct Window {
+    window: *mut SDL_Window,
+    handles: Handles,
+    /// Dropped before the window (Drop).
+    surface: Option<wgpu::Surface<'static>>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderer: Renderer,
+    gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
+    sensors: Vec<*mut SDL_Sensor>,
+    /// The last gyro sample's time (ns, the sensor's clock).
+    gyro_at: Option<u64>,
+    tilt: Tilt,
+    view: View,
+    depth: f32,
+    fullscreen: bool,
+    quit: bool,
+    /// When the current game frame is due to end.
+    next: Instant,
+}
+
+fn error(what: &str) -> String {
+    // SAFETY: SDL_GetError returns a valid, NUL-terminated string owned by SDL.
+    let msg = unsafe { CStr::from_ptr(SDL_GetError()) };
+    format!("{what}: {}", msg.to_string_lossy())
+}
+
+/// The keyboard: (scancode, keypad bit). The left pad on the arrows, the right pad on I J K L.
+const KEYS: [(SDL_Scancode, u16); 14] = [
+    (SDL_SCANCODE_UP, keypad::LEFT_UP),
+    (SDL_SCANCODE_DOWN, keypad::LEFT_DOWN),
+    (SDL_SCANCODE_LEFT, keypad::LEFT_LEFT),
+    (SDL_SCANCODE_RIGHT, keypad::LEFT_RIGHT),
+    (SDL_SCANCODE_I, keypad::RIGHT_UP),
+    (SDL_SCANCODE_K, keypad::RIGHT_DOWN),
+    (SDL_SCANCODE_J, keypad::RIGHT_LEFT),
+    (SDL_SCANCODE_L, keypad::RIGHT_RIGHT),
+    (SDL_SCANCODE_X, keypad::A),
+    (SDL_SCANCODE_Z, keypad::B),
+    (SDL_SCANCODE_Q, keypad::L),
+    (SDL_SCANCODE_W, keypad::R),
+    (SDL_SCANCODE_RETURN, keypad::START),
+    (SDL_SCANCODE_BACKSPACE, keypad::SELECT),
+];
+
+/// Gamepad buttons by position: A right, B below, as the Virtual Boy's controller has them.
+const BUTTONS: [(SDL_GamepadButton, u16); 10] = [
+    (SDL_GAMEPAD_BUTTON_DPAD_UP, keypad::LEFT_UP),
+    (SDL_GAMEPAD_BUTTON_DPAD_DOWN, keypad::LEFT_DOWN),
+    (SDL_GAMEPAD_BUTTON_DPAD_LEFT, keypad::LEFT_LEFT),
+    (SDL_GAMEPAD_BUTTON_DPAD_RIGHT, keypad::LEFT_RIGHT),
+    (SDL_GAMEPAD_BUTTON_EAST, keypad::A),
+    (SDL_GAMEPAD_BUTTON_SOUTH, keypad::B),
+    (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, keypad::L),
+    (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, keypad::R),
+    (SDL_GAMEPAD_BUTTON_START, keypad::START),
+    (SDL_GAMEPAD_BUTTON_BACK, keypad::SELECT),
+];
+
+impl Window {
+    pub fn open(options: &Options) -> Result<Window, String> {
+        let title = CString::new(options.title.as_str()).map_err(|e| e.to_string())?;
+        let scale = options.scale.max(1) as i32;
+        // SAFETY: plain SDL calls in the documented order; every pointer is checked before use
+        // and owned by the returned Window, which releases them in Drop.
+        let (window, handles) = unsafe {
+            if !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR) {
+                return Err(error("SDL_Init"));
+            }
+            let mut flags =
+                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | handles::WINDOW_FLAGS;
+            if options.fullscreen {
+                flags |= SDL_WINDOW_FULLSCREEN;
+            }
+            let window = SDL_CreateWindow(
+                title.as_ptr(),
+                EYE_W as i32 * scale,
+                EYE_H as i32 * scale,
+                flags,
+            );
+            if window.is_null() {
+                return Err(error("SDL_CreateWindow"));
+            }
+            (window, handles::get(window)?)
+        };
+
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        // SAFETY: the handles name SDL's window (and its Metal view), which outlive the surface:
+        // Drop drops the surface first.
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                raw_display_handle: Some(handles.display),
+                raw_window_handle: handles.window,
+            })
+        }
+        .map_err(|e| format!("wgpu surface: {e}"))?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        }))
+        .map_err(|e| format!("no graphics adapter: {e}"))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("vb"),
+            required_limits:
+                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        }))
+        .map_err(|e| format!("wgpu device: {e}"))?;
+        let caps = surface.get_capabilities(&adapter);
+        // A plain (not sRGB) format: the game's colours reach the display as they are.
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .or(caps.formats.first().copied())
+            .ok_or("the surface offers no format")?;
+        let (w, h) = pixel_size(window);
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            width: w,
+            height: h,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+        };
+        surface.configure(&device, &config);
+        let mut renderer = Renderer::new(&device, format);
+        renderer.integer_scale = options.integer_scale;
+        eprintln!(
+            "graphics: {} ({:?})",
+            adapter.get_info().name,
+            adapter.get_info().backend
+        );
+
+        let mut w = Window {
+            window,
+            handles,
+            surface: Some(surface),
+            config,
+            device,
+            queue,
+            renderer,
+            gamepads: Vec::new(),
+            sensors: Vec::new(),
+            gyro_at: None,
+            tilt: Tilt::default(),
+            view: options.view,
+            depth: options.depth,
+            fullscreen: options.fullscreen,
+            quit: false,
+            next: Instant::now(),
+        };
+        w.open_sensors();
+        Ok(w)
+    }
+
+    /// The device's own gyros (phones, tablets).
+    fn open_sensors(&mut self) {
+        // SAFETY: SDL returns an array of `count` ids (freed here) or null.
+        unsafe {
+            let mut count = 0;
+            let ids = SDL_GetSensors(&mut count);
+            if ids.is_null() {
+                return;
+            }
+            for &id in std::slice::from_raw_parts(ids, count.max(0) as usize) {
+                if SDL_GetSensorTypeForID(id) == SDL_SENSOR_GYRO {
+                    let s = SDL_OpenSensor(id);
+                    if !s.is_null() {
+                        self.sensors.push(s);
+                    }
+                }
+            }
+            SDL_free(ids.cast());
+        }
+    }
+
+    /// A gyro sample (rad/s about x, y, z) at `at` ns; `device`: the phone itself, held
+    /// in landscape, else a gamepad held flat.
+    fn gyro(&mut self, data: [f32; 3], at: u64, device: bool) {
+        let dt = self
+            .gyro_at
+            .map_or(0.0, |t| at.saturating_sub(t) as f32 * 1e-9);
+        self.gyro_at = Some(at);
+        let speed = if device {
+            // Landscape: turning about the device's x axis is left and right **(open: the signs
+            // per orientation, checked on devices)**.
+            // SAFETY: the window is alive.
+            let o =
+                unsafe { SDL_GetCurrentDisplayOrientation(SDL_GetDisplayForWindow(self.window)) };
+            let s = if o == SDL_ORIENTATION_LANDSCAPE_FLIPPED {
+                -1.0
+            } else {
+                1.0
+            };
+            [s * data[0], -s * data[1]]
+        } else {
+            [-data[1], -data[0]]
+        };
+        self.tilt.turn(speed, dt);
+    }
+
+    fn events(&mut self) {
+        // SAFETY: SDL_Event is a plain C union; SDL_PollEvent fills it, and only the member that
+        // its type names is read.
+        unsafe {
+            let mut ev: SDL_Event = std::mem::zeroed();
+            while SDL_PollEvent(&mut ev) {
+                let ty = SDL_EventType(ev.r#type);
+                if ty == SDL_EVENT_QUIT {
+                    self.quit = true;
+                } else if ty == SDL_EVENT_KEY_DOWN && !ev.key.repeat {
+                    let alt = (ev.key.r#mod & SDL_KMOD_ALT) != 0;
+                    let sc = ev.key.scancode;
+                    if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
+                        self.fullscreen = !self.fullscreen;
+                        SDL_SetWindowFullscreen(self.window, self.fullscreen);
+                    } else if sc == SDL_SCANCODE_ESCAPE && self.fullscreen {
+                        self.fullscreen = false;
+                        SDL_SetWindowFullscreen(self.window, false);
+                    } else if sc == SDL_SCANCODE_V {
+                        self.view = self.view.next();
+                        eprintln!("view: {}", self.view.name());
+                    }
+                } else if ty == SDL_EVENT_GAMEPAD_ADDED {
+                    let id = ev.gdevice.which;
+                    let pad = SDL_OpenGamepad(id);
+                    if !pad.is_null() {
+                        if SDL_GamepadHasSensor(pad, SDL_SENSOR_GYRO) {
+                            SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
+                        }
+                        self.gamepads.push((id, pad));
+                    }
+                } else if ty == SDL_EVENT_GAMEPAD_REMOVED {
+                    let id = ev.gdevice.which;
+                    self.gamepads.retain(|&(i, p)| {
+                        if i == id {
+                            SDL_CloseGamepad(p);
+                        }
+                        i != id
+                    });
+                } else if ty == SDL_EVENT_SENSOR_UPDATE {
+                    let s = ev.sensor;
+                    self.gyro([s.data[0], s.data[1], s.data[2]], s.sensor_timestamp, true);
+                } else if ty == SDL_EVENT_GAMEPAD_SENSOR_UPDATE
+                    && ev.gsensor.sensor == SDL_SENSOR_GYRO.0
+                {
+                    let s = ev.gsensor;
+                    self.gyro(s.data, s.sensor_timestamp, false);
+                } else if ty == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED {
+                    self.reconfigure();
+                }
+            }
+        }
+    }
+
+    /// The buttons held now, from the keyboard and every gamepad; the mouse's tilt.
+    fn input(&mut self) -> Input {
+        let mut input = Input {
+            quit: self.quit,
+            ..Input::default()
+        };
+        // SAFETY: SDL's keyboard state array has an entry for every scancode and lives as long
+        // as SDL; the gamepads in the list are open.
+        unsafe {
+            let mut n = 0;
+            let state = SDL_GetKeyboardState(&mut n);
+            let held = |sc: SDL_Scancode| sc.0 < n && *state.add(sc.0 as usize);
+            for (sc, bit) in KEYS {
+                if held(sc) {
+                    input.keys |= bit;
+                }
+            }
+            input.fast_forward = held(SDL_SCANCODE_TAB);
+            for &(_, pad) in &self.gamepads {
+                for (b, bit) in BUTTONS {
+                    if SDL_GetGamepadButton(pad, b) {
+                        input.keys |= bit;
+                    }
+                }
+                let axis = |a| f32::from(SDL_GetGamepadAxis(pad, a)) / 32767.0;
+                let stick = |x: f32, y: f32, bits: [u16; 4]| {
+                    let mut k = 0;
+                    if y < -0.5 {
+                        k |= bits[0];
+                    }
+                    if y > 0.5 {
+                        k |= bits[1];
+                    }
+                    if x < -0.5 {
+                        k |= bits[2];
+                    }
+                    if x > 0.5 {
+                        k |= bits[3];
+                    }
+                    k
+                };
+                input.keys |= stick(
+                    axis(SDL_GAMEPAD_AXIS_LEFTX),
+                    axis(SDL_GAMEPAD_AXIS_LEFTY),
+                    [
+                        keypad::LEFT_UP,
+                        keypad::LEFT_DOWN,
+                        keypad::LEFT_LEFT,
+                        keypad::LEFT_RIGHT,
+                    ],
+                );
+                input.keys |= stick(
+                    axis(SDL_GAMEPAD_AXIS_RIGHTX),
+                    axis(SDL_GAMEPAD_AXIS_RIGHTY),
+                    [
+                        keypad::RIGHT_UP,
+                        keypad::RIGHT_DOWN,
+                        keypad::RIGHT_LEFT,
+                        keypad::RIGHT_RIGHT,
+                    ],
+                );
+                input.fast_forward |= axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.5;
+            }
+            // The right mouse button held: the pointer tilts the layers.
+            let (mut x, mut y) = (0.0f32, 0.0f32);
+            let buttons = SDL_GetMouseState(&mut x, &mut y);
+            let (mut w, mut h) = (0, 0);
+            SDL_GetWindowSize(self.window, &mut w, &mut h);
+            self.tilt.point(
+                (buttons & SDL_BUTTON_RMASK != 0 && w > 0 && h > 0)
+                    .then(|| [x / w as f32 * 2.0 - 1.0, y / h as f32 * 2.0 - 1.0]),
+            );
+        }
+        input.keys |= keypad::SIGNATURE;
+        input
+    }
+
+    fn reconfigure(&mut self) {
+        let (w, h) = pixel_size(self.window);
+        if (w, h) != (self.config.width, self.config.height) {
+            self.config.width = w;
+            self.config.height = h;
+            if let Some(s) = &self.surface {
+                s.configure(&self.device, &self.config);
+            }
+        }
+    }
+
+    /// Draws the prepared frame and presents it; false when nothing could be shown (minimised).
+    fn present(&mut self) -> bool {
+        let Some(surface) = &self.surface else {
+            return false;
+        };
+        let texture = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                surface.configure(&self.device, &self.config);
+                return false;
+            }
+            _ => return false,
+        };
+        let view = texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let target = Target {
+            view: &view,
+            width: self.config.width,
+            height: self.config.height,
+        };
+        let camera = Camera {
+            tilt: self.tilt.get(),
+            depth: self.depth,
+        };
+        self.renderer
+            .draw(&self.queue, &mut encoder, &target, self.view, camera);
+        self.queue.submit([encoder.finish()]);
+        self.queue.present(texture);
+        true
+    }
+}
+
+fn pixel_size(window: *mut SDL_Window) -> (u32, u32) {
+    let (mut w, mut h) = (0, 0);
+    // SAFETY: the window is alive; SDL writes the two ints.
+    unsafe { SDL_GetWindowSizeInPixels(window, &mut w, &mut h) };
+    (w.max(1) as u32, h.max(1) as u32)
+}
+
+impl Host for Window {
+    fn frame(&mut self, scene: &Scene) -> Input {
+        self.renderer.prepare(&self.device, &self.queue, scene);
+        let frame = Duration::from_nanos(FRAME_NANOS);
+        self.next += frame;
+        let now = Instant::now();
+        if now > self.next + frame * 5 {
+            // Far behind (a pause, a slow start): start counting again.
+            self.next = now + frame;
+        }
+        loop {
+            self.events();
+            let input = self.input();
+            if self.quit || input.fast_forward {
+                self.present();
+                return input;
+            }
+            let shown = self.present();
+            let now = Instant::now();
+            if now >= self.next {
+                return input;
+            }
+            if !shown {
+                std::thread::sleep(self.next - now);
+            }
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        self.surface = None;
+        // SAFETY: everything below was made by SDL in `open` or `events` and is released once;
+        // the surface that used the window and its Metal view is gone.
+        unsafe {
+            for &(_, p) in &self.gamepads {
+                SDL_CloseGamepad(p);
+            }
+            for &s in &self.sensors {
+                SDL_CloseSensor(s);
+            }
+            if !self.handles.metal_view.is_null() {
+                SDL_Metal_DestroyView(self.handles.metal_view);
+            }
+            SDL_DestroyWindow(self.window);
+            SDL_Quit();
+        }
+    }
+}
+
+/// SDL's per-user directory for this program, created if needed.
+pub fn user_dir() -> Option<PathBuf> {
+    // SAFETY: SDL returns a string it allocated (freed here) or null.
+    unsafe {
+        let p = SDL_GetPrefPath(
+            c"GameRecomp".as_ptr(),
+            c"WarioLandVirtualBoyRecomp".as_ptr(),
+        );
+        if p.is_null() {
+            return None;
+        }
+        let s = CStr::from_ptr(p).to_string_lossy().into_owned();
+        SDL_free(p.cast());
+        Some(PathBuf::from(s))
+    }
+}

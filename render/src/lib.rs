@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: MIT
+//! The renderer (docs/RENDERING.md): the VIP's worlds as layers, drawn with wgpu.
+//!
+//! The same code runs natively (Vulkan, Direct3D 12, Metal, OpenGL, on a surface made from SDL's
+//! window) and in the browser (WebGPU or WebGL2 on a canvas). It owns no window: the platform
+//! gives it a device, a queue and a target each frame.
+//!
+//! [`Renderer::prepare`] takes a game frame ([`Scene`]): the atlas when it changed, the quads.
+//! [`Renderer::draw`] draws it in a [`View`] with a [`Camera`]; the platform may draw one game
+//! frame several times (the Virtual Boy runs at 50 Hz, the display often faster), each time with
+//! the camera as the gyro reports it then.
+
+pub mod demo;
+
+use rc_hw::scene::{eyes, Scene, ATLAS, EYE_H, EYE_W};
+
+/// How the two eyes' pictures are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum View {
+    /// The left eye's picture, exactly as the hardware shows it.
+    Left,
+    Right,
+    /// Red (left) and cyan (right) glasses.
+    Anaglyph,
+    /// Left picture on the left, right on the right (VR viewers, parallel viewing).
+    SideBySide,
+    /// Right picture on the left (cross-eyed viewing).
+    CrossEyed,
+    /// One picture whose layers move apart by their depth as the camera tilts (gyro, mouse).
+    #[default]
+    Layers,
+}
+
+impl View {
+    pub const ALL: [View; 6] = [
+        View::Layers,
+        View::Left,
+        View::Right,
+        View::Anaglyph,
+        View::SideBySide,
+        View::CrossEyed,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Left => "left",
+            View::Right => "right",
+            View::Anaglyph => "anaglyph",
+            View::SideBySide => "side-by-side",
+            View::CrossEyed => "cross-eyed",
+            View::Layers => "layers",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<View> {
+        View::ALL.into_iter().find(|v| v.name() == s)
+    }
+
+    /// The next one (a key cycles through them).
+    pub fn next(self) -> View {
+        let i = View::ALL.iter().position(|&v| v == self).unwrap_or(0);
+        View::ALL[(i + 1) % View::ALL.len()]
+    }
+
+    /// The pictures side by side in the output.
+    fn columns(self) -> u32 {
+        match self {
+            View::SideBySide | View::CrossEyed => 2,
+            _ => 1,
+        }
+    }
+}
+
+/// The viewpoint for [`View::Layers`].
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Camera {
+    /// -1..1 on each axis: how far the device (or mouse) is tilted.
+    pub tilt: [f32; 2],
+    /// Screen pixels a layer moves per pixel of its parallax at full tilt.
+    pub depth: f32,
+}
+
+/// What the renderer draws into.
+pub struct Target<'a> {
+    pub view: &'a wgpu::TextureView,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Where the pictures go in the target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub x: f32,
+    pub y: f32,
+    /// One picture's size in output pixels.
+    pub w: f32,
+    pub h: f32,
+}
+
+/// The largest placement that keeps the pictures' proportions, or whole multiples.
+pub fn place(width: u32, height: u32, columns: u32, integer: bool) -> Placement {
+    let (cw, ch) = ((EYE_W as u32 * columns) as f32, EYE_H as f32);
+    let mut s = (width as f32 / cw).min(height as f32 / ch);
+    if integer && s >= 1.0 {
+        s = s.floor();
+    }
+    let (w, h) = (cw * s, ch * s);
+    Placement {
+        x: ((width as f32 - w) / 2.0).floor(),
+        y: ((height as f32 - h) / 2.0).floor(),
+        w: EYE_W as f32 * s,
+        h,
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Instance {
+    rect: [f32; 4],
+    uv: [f32; 2],
+    parallax: f32,
+    eyes: u32,
+    solid: u32,
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Pass {
+    shift: [f32; 2],
+    eye_mask: u32,
+    mono: u32,
+}
+
+/// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
+const PASS_STRIDE: u64 = 256;
+const MAX_PASSES: u64 = 2;
+
+pub struct Renderer {
+    /// Write masks: every channel, red (left eye), green and blue (right eye).
+    pipelines: [wgpu::RenderPipeline; 3],
+    bind_group: wgpu::BindGroup,
+    uniforms: wgpu::Buffer,
+    atlas: wgpu::Texture,
+    instances: wgpu::Buffer,
+    count: u32,
+    pub integer_scale: bool,
+}
+
+impl Renderer {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Renderer {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("layers"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("layers.wgsl").into()),
+        });
+        let atlas = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("atlas"),
+            size: wgpu::Extent3d {
+                width: ATLAS as u32,
+                height: ATLAS as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("passes"),
+            size: PASS_STRIDE * MAX_PASSES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("layers"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(size_of::<Pass>() as u64),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let atlas_view = atlas.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("layers"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &uniforms,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(size_of::<Pass>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("layers"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32
+        ];
+        let pipeline = |mask: wgpu::ColorWrites| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("layers"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<Instance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: mask,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipelines = [
+            pipeline(wgpu::ColorWrites::ALL),
+            pipeline(wgpu::ColorWrites::RED),
+            pipeline(wgpu::ColorWrites::GREEN | wgpu::ColorWrites::BLUE),
+        ];
+        let instances = Renderer::instance_buffer(device, 1024);
+        Renderer {
+            pipelines,
+            bind_group,
+            uniforms,
+            atlas,
+            instances,
+            count: 0,
+            integer_scale: false,
+        }
+    }
+
+    fn instance_buffer(device: &wgpu::Device, n: u64) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("quads"),
+            size: n * size_of::<Instance>() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    /// Takes a game frame: uploads the atlas if it changed and the quads.
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
+        if scene.atlas_changed && scene.atlas_rows > 0 {
+            let rows = scene.atlas_rows.min(ATLAS);
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.atlas,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                bytemuck::cast_slice(&scene.atlas[..rows * ATLAS]),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(ATLAS as u32 * 4),
+                    rows_per_image: Some(rows as u32),
+                },
+                wgpu::Extent3d {
+                    width: ATLAS as u32,
+                    height: rows as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        // The background first: a solid quad over the whole screen, for both eyes.
+        let mut list = Vec::with_capacity(scene.quads.len() + 1);
+        list.push(Instance {
+            rect: [-64.0, -64.0, EYE_W as f32 + 128.0, EYE_H as f32 + 128.0],
+            uv: [0.0; 2],
+            parallax: 0.0,
+            eyes: u32::from(eyes::BOTH),
+            solid: scene.background | 0xff00_0000,
+        });
+        list.extend(scene.quads.iter().map(|q| Instance {
+            rect: [
+                f32::from(q.x),
+                f32::from(q.y),
+                f32::from(q.w),
+                f32::from(q.h),
+            ],
+            uv: [f32::from(q.u), f32::from(q.v)],
+            parallax: f32::from(q.parallax),
+            eyes: u32::from(q.eyes),
+            solid: 0,
+        }));
+        let bytes = (list.len() * size_of::<Instance>()) as u64;
+        if bytes > self.instances.size() {
+            self.instances =
+                Renderer::instance_buffer(device, list.len().next_power_of_two() as u64);
+        }
+        queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&list));
+        self.count = list.len() as u32;
+    }
+
+    /// Draws the prepared frame into the target (cleared to black around the pictures).
+    pub fn draw(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target<'_>,
+        view: View,
+        camera: Camera,
+    ) {
+        let p = place(
+            target.width,
+            target.height,
+            view.columns(),
+            self.integer_scale,
+        );
+        // (pipeline, eye mask, horizontal eye shift, mono, column)
+        let left = (0, eyes::LEFT, -1.0, false, 0.0);
+        let right = (0, eyes::RIGHT, 1.0, false, 0.0);
+        let passes: Vec<(usize, u8, f32, bool, f32)> = match view {
+            View::Left => vec![left],
+            View::Right => vec![right],
+            View::Anaglyph => vec![
+                (1, eyes::LEFT, -1.0, true, 0.0),
+                (2, eyes::RIGHT, 1.0, true, 0.0),
+            ],
+            View::SideBySide => vec![left, (0, eyes::RIGHT, 1.0, false, 1.0)],
+            View::CrossEyed => vec![
+                (0, eyes::RIGHT, 1.0, false, 0.0),
+                (0, eyes::LEFT, -1.0, false, 1.0),
+            ],
+            View::Layers => vec![left],
+        };
+        for (i, &(_, mask, eye, mono, _)) in passes.iter().enumerate() {
+            let shift = if view == View::Layers {
+                // The centre picture, layers moved by depth: a layer at parallax p moves p·depth.
+                [camera.tilt[0] * camera.depth, camera.tilt[1] * camera.depth]
+            } else {
+                [eye, 0.0]
+            };
+            let pass = Pass {
+                shift,
+                eye_mask: u32::from(if view == View::Layers {
+                    eyes::LEFT
+                } else {
+                    mask
+                }),
+                mono: u32::from(mono),
+            };
+            queue.write_buffer(
+                &self.uniforms,
+                i as u64 * PASS_STRIDE,
+                bytemuck::bytes_of(&pass),
+            );
+        }
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("layers"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_vertex_buffer(0, self.instances.slice(..));
+        for (i, &(pipeline, _, _, _, column)) in passes.iter().enumerate() {
+            rp.set_pipeline(&self.pipelines[pipeline]);
+            rp.set_bind_group(0, &self.bind_group, &[(i as u64 * PASS_STRIDE) as u32]);
+            rp.set_viewport(p.x + column * p.w, p.y, p.w, p.h, 0.0, 1.0);
+            rp.draw(0..6, 0..self.count);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

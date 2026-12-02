@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-vb"
+description = "Virtual Boy cartridge images: header, vectors, mirroring, checksums"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-runtime"
+description = "The runtime: memory map, scheduler, interrupts, dispatcher and the V810 interpreter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rc-abi.workspace = true
+rc-hw.workspace = true
+
+[lints]
+workspace = true

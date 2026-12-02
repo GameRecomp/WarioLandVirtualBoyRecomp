@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-ir"
+description = "Intermediate representation for the second back ends (Cranelift, WebAssembly)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

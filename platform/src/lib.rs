@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: MIT
+//! The host, behind a small API that names no SDL type (docs/ARCHITECTURE.md, "Platform").
+//!
+//! SDL3 does input and output only: the window, events, keyboard, gamepads (and their gyros),
+//! touch, the device's sensors, sound and the user directory. The picture is drawn by
+//! `rc-render` with wgpu, on a surface made from SDL's window (docs/PLAN.md, decision log).
+//!
+//! The runtime calls [`Host::frame`] once per emulated frame, from inside the guest's frame: it
+//! hands over the layers, gets the buttons back and is paced there. Backends: `sdl` (the window,
+//! natively on every system) and [`null`] (no window: scripted runs, tests, benchmarks). In the
+//! browser there is no SDL: `web/player.js` is the host there.
+
+#[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+mod handles;
+#[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+pub mod sdl;
+
+pub mod null;
+pub mod tilt;
+
+pub use rc_hw::keypad;
+pub use rc_hw::scene::Scene;
+pub use rc_render::View;
+
+/// What the host reports after a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Input {
+    /// Held buttons ([`keypad`] bits).
+    pub keys: u16,
+    /// The player closed the window (or the scripted run is over).
+    pub quit: bool,
+    /// Held: run as fast as possible.
+    pub fast_forward: bool,
+}
+
+/// How the window starts.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub title: String,
+    /// The window's size as a multiple of 384 × 224.
+    pub scale: u32,
+    pub fullscreen: bool,
+    pub integer_scale: bool,
+    pub view: View,
+    /// Screen pixels a layer moves per pixel of parallax at full tilt ([`View::Layers`]).
+    pub depth: f32,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            title: "Virtual Boy Wario Land".into(),
+            scale: 2,
+            fullscreen: false,
+            integer_scale: false,
+            view: View::Layers,
+            depth: 1.5,
+        }
+    }
+}
+
+/// A host the runtime drives.
+pub trait Host {
+    /// A finished frame as layers: show it, pace to the Virtual Boy's frame rate and return the
+    /// input as it is now.
+    fn frame(&mut self, scene: &Scene) -> Input;
+
+    /// Stereo samples (interleaved, at [`AUDIO_RATE`]) the VSU produced since the last call.
+    fn audio(&mut self, _samples: &[i16]) {}
+}
+
+/// The window when it can be opened, else the null backend.
+pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> {
+    #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+    if !headless {
+        return Ok(Box::new(sdl::Window::open(options)?));
+    }
+    let _ = (options, headless);
+    Ok(Box::new(null::Null::default()))
+}
+
+/// The sample rate of [`Host::audio`] **(open: the VSU's own rate, SDL converts)**.
+pub const AUDIO_RATE: u32 = 41_700;
+
+/// Time between two frames: the display runs at about 50 Hz **(open: the exact rate,
+/// docs/RESEARCH.md)**.
+pub const FRAME_NANOS: u64 = 20_000_000;
+
+/// Where the program keeps saves and settings: `$RC_USER_DIR`, else the system's per-user
+/// directory for applications (SDL's preference path), else `user/` here.
+pub fn user_dir() -> std::path::PathBuf {
+    if let Some(d) = std::env::var_os("RC_USER_DIR") {
+        return d.into();
+    }
+    #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+    if let Some(d) = sdl::user_dir() {
+        return d;
+    }
+    std::path::PathBuf::from("user")
+}

@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+# Manifest for Virtual Boy Wario Land (Nintendo, 1995, Virtual Boy).
+# Human-readable overview: docs/TARGETS.md. Only hashes and facts here, never game data.
+schema = 1
+
+[game]
+id = "vbwarioland"
+title = "Virtual Boy Wario Land"
+title_ja = "Virtual Boy Wario Land: Awazon no Hihō"
+# File and folder names of the packages (VBWarioLand.exe, VBWarioLand.app, ...).
+stem = "VBWarioLand"
+
+# One cartridge for Japan and North America. Pinned by hash: the converter refuses any other file.
+[[rom]]
+id = "ju"
+name = "Virtual Boy Wario Land (Japan, USA)"
+languages = ["en", "ja"]
+size = 2097152
+sha256 = "abfb74c94c07808d368139db2e875cd91608f95e4ab892ac9b9d0442214c7198"
+sha1 = "274c328fbd904f20e69172ab826bf8f94ced1bdb"
+crc32 = "133e9372"
+# What the header says (checked by `recomp identify` and a test).
+title = "VB ﾜﾘｵﾗﾝﾄﾞ"
+maker = "01"
+game_code = "VWCJ"
+version = 0
+notes = """The No-Intro dump. 2 MiB, mirrored over the cartridge ROM area; battery-backed \
+cartridge RAM for the saves (docs/RESEARCH.md)."""
+
+# Colour pack (docs/RENDERING.md, "Colour"): per-tile colours painted for VBoyColor. Not ours
+# and not in this repository: fetched from its home at a pinned commit (CORS allowed there, so
+# the converter page fetches it too) and checked by size and SHA-256, or picked by the player.
+[[colorpack]]
+id = "vboycolor"
+rom = "ju"
+name = "VBoyColor colour pack"
+source = "https://github.com/yuk27/VBoyColor"
+license = "GPL-3.0"
+url = "https://raw.githubusercontent.com/yuk27/VBoyColor/9d1e5178a913d7244cd8d9ae0c3054f79915fc62/colorpacks/Virtual%20Boy%20Wario%20Land%20(Japan%2C%20USA).vbcp"
+file = "Virtual Boy Wario Land (Japan, USA).vbcp"
+size = 1642900
+sha256 = "8513b61aba437864bfd6db05f82074e96459d741a5c501c582256ef4043c64bf"
+
+# Discovery (M2): seeds are code entry points the recursive descent cannot reach on its own, as
+# hex addresses; filled in from the analysis and from run traces (docs/DEVELOPMENT.md).
+[discover]
+seeds = []
+data = []

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-render"
+description = "The wgpu renderer: the VIP's worlds as layers, each eye, anaglyph, side by side, or parallax by tilt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rc-hw.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+
+[dev-dependencies]
+pollster.workspace = true
+
+[lints]
+workspace = true
