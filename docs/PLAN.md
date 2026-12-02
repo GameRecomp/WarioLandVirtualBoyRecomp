@@ -1,0 +1,273 @@
+# Plan
+
+## Goals
+
+1. **Virtual Boy Wario Land runs natively** from the player's own cartridge dump: *Virtual Boy Wario Land*
+   (Nintendo, 1995), `Virtual Boy Wario Land (Japan, USA)` ([TARGETS.md](TARGETS.md)). The game's code is
+   translated ahead of time ("static recompilation") into native code; around it runs a replacement for the
+   Virtual Boy's hardware. No emulator core and no interpreter on the hot path.
+2. **Platforms as WarioLand3Recomp and TechnoMageRecomp: Windows and Linux (x86-64 and ARM64), macOS, Android,
+   iOS and the browser.** `platforms.json` lists them; the converter (CLI and page) builds a package for each.
+3. **Our code is Rust only.** The recompiler, the runtime, the hardware, the renderer, the platform layer, the
+   converter and the lifted game code are Rust. No C, C++, assembly or Java sources; `tools/audit.sh` refuses
+   them.
+4. **SDL3 for input and output only** (window, events, keyboard, gamepads, touch, the device's and the gamepads'
+   gyros, sound, the user directory), through its C API (`sdl3-sys`) behind `rc-platform`. **SDL draws
+   nothing.**
+5. **wgpu draws, and the 3D effect is layers** ([RENDERING.md](RENDERING.md)). The VIP hands the renderer its
+   worlds (and objects) as layers with their parallax instead of two finished pictures. The renderer shows
+   either eye exactly as the hardware does, both (anaglyph, side by side, cross-eyed), or one picture whose
+   layers move apart by their depth as the player tilts a phone (gyro), a gamepad with a gyro, or moves the
+   mouse. The same renderer runs natively and in the browser (WebGPU, WebGL2).
+6. **Colour from VBoyColor's colour packs** (`.vbcp`): per-tile colours painted by hand. A pack is not ours and
+   is never in this repository or our downloads: the manifest pins it (URL at a fixed revision, size,
+   SHA-256), `recomp colorpack fetch` downloads it, and the browser page fetches it itself (its host allows
+   CORS). Without one the game is red, as on the hardware.
+7. **Performance as good as we can make it**: native code from `rustc` and Cranelift, cycles counted per
+   block, the hardware caught up lazily, idle time skipped. Measured, not assumed.
+8. **Same architecture and tooling as WarioLand3Recomp** (itself from TechnoMageRecomp): the workspace, the
+   manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the audit and
+   the hooks, the conventions.
+9. **Faithful.** The game logic is the original code, frame for frame: lifted and interpreted runs give the
+   same pictures from the same input (the main test), and the renderer at 1× with no tilt gives each eye's
+   picture pixel for pixel as the hardware composes it. Colour, tilt and the views are options.
+
+Non-goals: shipping or downloading the ROM (Nintendo's game: the player brings the dump); shipping colour
+packs; the link cable; save states (open question 6); VR headsets for v1.0 (side by side serves viewers).
+
+## Starting point
+
+| Piece | Source | Work here |
+|-------|--------|-----------|
+| Workspace, conventions, audit, hooks, CI layout | WarioLand3Recomp (`78572aa`) | taken over in M0; the audit refuses `.vb`, `.vbcp` and capture files |
+| `rc-manifest` | WarioLand3Recomp | **adapted**: ROM by hash and header facts, **colour packs** by URL, size and hash; flat addresses as seeds |
+| `rc-vb` | – | **new**: header, vectors, mirroring, CRC-32 |
+| `rc-colorpack` | – | **new**: VBoyColor's `.vbcp` read clean-room (decision log) |
+| `rc-v810`, `rc-ir`, `rc-discover` | – | **new**: the V810 has nothing in common with the SM83; no banks |
+| `rc-emit-rust`, `rc-emit-native`, `rc-emit-wasm` | WarioLand3Recomp's design | **new back ends on the new decoder**; the blob format, targets and loading taken over |
+| `rc-convert`, `rc-web` | TechnoMageRecomp / WarioLand3Recomp | taken over in M7/M8; the page fetches the colour pack |
+| runtime: bus, scheduler, interrupts, exceptions, dispatcher, interpreter | – | **new** (`rc-runtime`, `rc-abi`) |
+| hardware: VIP, VSU, timer, keypad, wait control | – | **new** (`rc-hw`); the VIP's output is layers |
+| renderer | – | **new** (`rc-render`, wgpu) |
+| platform | WarioLand3Recomp's SDL3 layer | **adapted**: SDL for I/O only, a wgpu surface on its window, gyros |
+| web page, worker, player | TechnoMageRecomp / WarioLand3Recomp | taken over in M8; the picture through the renderer module (wgpu) |
+
+## Order of work
+
+```
+ M0 ─ M1 interpreter + hardware ─ M2 find the code ─ M3 lift ─ M4 in game ─ M5 speed ───────────── M9
+                  │                                                                                  │
+                  ├── M6 platform (SDL3 I/O, from M1 on, in parallel) ───────────────────────────────┤
+                  └── M6b layers and colour (the VIP's layers, the views, colour packs) ─────────────┤
+                                                       M7 converter ─ M8 browser ────────────────────┘
+```
+
+M1 is the backbone: an exact interpreter with the whole Virtual Boy around it plays the game before a line is
+lifted, gives the run traces discovery needs, and is the reference every later step is checked against.
+
+## Milestones
+
+Status: ✅ done · 🔶 in progress · ⬜ not started
+
+| #  | Milestone | Status | Exit criterion |
+|----|-----------|--------|----------------|
+| M0 | Foundation | 🔶 | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump and the colour pack; `recomp identify`/`info`/`colorpack`; audit, hooks, CI; the shell opens an SDL3 window and wgpu draws layers in every view. |
+| M1 | Interpreter and hardware | ⬜ | The V810 interpreter (with the NVC's additions and the FPU) and the whole Virtual Boy (VIP, VSU, timer, keypad, wait control, cartridge RAM) in the runtime; public test programs pass; the game boots and plays its first level interpreted, with sound and saving. |
+| M2 | Find the code | ⬜ | `recomp discover`: a code map with jump-table hints; with run traces of a playthrough 100 % of executed ROM code is in the map. |
+| M3 | Lift and build | ⬜ | Difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
+| M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code; scripted runs give the same frames lifted and interpreted. |
+| M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
+| M6 | Platform | ⬜ | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
+| M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
+| M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
+| M8 | Browser | ⬜ | `rc-emit-wasm`, the runtime module, the renderer module (wgpu on WebGPU or WebGL2), the converter page; the colour pack fetched by the page; tilt from the device's orientation; plays in Chrome and Firefox. |
+| M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
+
+### M0 – Foundation
+
+- [x] Plan, architecture, rendering, research and target docs; `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`
+- [x] Workspace skeleton: `rc-vb`, `rc-manifest`, `rc-colorpack`, `rc-v810`, `rc-ir`, `rc-discover`,
+      `rc-emit-rust`, `rc-emit-native`, `rc-emit-wasm`, `rc-convert`, `rc-web`, `rc-cli`, `rc-abi`,
+      `rc-runtime`, `rc-hw`, `rc-render`, `rc-platform`, `vbwarioland`, `vbwarioland-web` (stubs that build;
+      the browser's crates and the renderer also for `wasm32-unknown-unknown`)
+- [x] `rc-vb`: header (Shift-JIS title), vectors, mirroring, CRC-32 (tests on a synthetic image)
+- [x] `games/vbwarioland/game.toml`: the dump by size, SHA-256, SHA-1, CRC-32 and its header facts; the colour
+      pack by URL at a pinned commit, size and SHA-256; `recomp identify` and `recomp info` recognise both
+- [x] `rc-colorpack`: the tile records and the ROM record of version 3; the tile key (FNV-1a) found by
+      measurement; `recomp colorpack fetch` (curl, checked) and `colorpack info`
+- [x] `rc-abi`: the `Cpu` layout (fixed offsets, tested)
+- [x] `rc-hw::scene`: layers with parallax as the VIP's output, and `compose`, the reference picture of an eye
+- [x] `rc-render`: wgpu, one instanced quad per layer rectangle, views left, right, anaglyph (write masks),
+      side by side, cross-eyed and layers with tilt; **each eye equals `compose` pixel for pixel** (a test
+      on a real adapter); a test scene of our own
+- [x] `rc-platform`: SDL3 window, events, keyboard (both pads), gamepads (both pads by stick, gyro),
+      device gyros, mouse tilt; a wgpu surface from SDL's native handles (X11, Wayland, Win32, Cocoa/UIKit
+      through a Metal view, Android); pacing by presentation; the null backend
+- [x] The shell finds the dump and the colour pack, checks them, and shows the test scene (V switches views)
+- [x] `tools/audit.sh`, `tools/hooks/` (pre-commit, commit-msg)
+- [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
+- [ ] CI green on GitHub (not pushed yet)
+- [ ] SDL3 from source, linked statically (`--features sdl-static`), built and run here
+- [ ] Icon (`tools/icons/vbwarioland.svg`, a drawing of our own: no Nintendo artwork)
+
+### M1 – Interpreter and hardware
+
+- [ ] `rc-v810::decode`: formats I–VII, lengths, operands, control flow, the bit-string and floating-point
+      sub-opcodes, the NVC's `CLI`, `SEI`, `XB`, `XH`, `REV`, `MPYHW`; `recomp disasm` for looking
+- [ ] `rc-runtime::interp`: the whole instruction set with its flags, the FPU (single precision, its
+      exceptions), the bit-string instructions (interruptible), `HALT`, `TRAP`, `RETI`, `LDSR`/`STSR`, `CAXI`;
+      cycle counts **(open: the timings, the instruction cache's effect)**
+- [ ] Memory map: VIP, VSU, hardware control, cartridge expansion, WRAM, cartridge RAM, cartridge ROM,
+      mirrored over the 27-bit bus; access widths and wait states (`WCR`)
+- [ ] Interrupts and exceptions: the five interrupt levels and their masks, the duplexed exception, the
+      vectors at the top of the address space
+- [ ] `rc-hw::vip`: the drawing process (worlds 31 down to 0, normal, H-bias, affine and object worlds, the
+      four object groups), the display process (left and right frame buffers, two each), brightness,
+      palettes, the column table, the interrupts; the CPU writing the frame buffers itself
+- [ ] `rc-hw::vsu`: five wave channels (the fifth with sweep and modulation) and noise, envelopes, intervals
+- [ ] Timer (two tick rates), keypad (hardware read), wait control, the link port (no partner)
+- [ ] Cartridge RAM with the battery to `<user dir>/VBWarioLand.sav` **(open: its size and width)**
+- [ ] Public test programs (fetched by a tool, pinned by hash, never committed) **(open: which exist)**
+- [ ] The game boots, runs its intro and its first level interpreted, with sound; it saves
+- [ ] Scripted runs (`RC_INPUT`, `RC_FRAMES`, `RC_SCREENSHOT` of either eye), frame hashes (`RC_FRAMEHASH`),
+      `RC_TRACE=code` for the discovery
+
+### M2 – Find the code
+
+- [ ] Recursive descent from the reset vector, the interrupt and exception vectors, the seeds and everything
+      the traces saw; executed instructions first
+- [ ] Jump tables (`JMP [reg]` targets) from the traces and by hint; code copied to WRAM identified
+- [ ] Coverage report and `codemap.json`, deterministic
+
+### M3 – Lift and build
+
+- [ ] `rc-emit-rust`: each instruction as calls to `rc_abi` operations that mirror the interpreter; functions
+      by entry, every block enterable, shard crates; the dispatch table
+- [ ] Difftests of every instruction form (lifted against interpreted from random states)
+- [ ] The lifted program runs the intro with the same frame hashes as the interpreter
+
+### M4 – In game
+
+- [ ] A playthrough lifted, misses logged and seeded until there are none in ROM code
+- [ ] Recorded sessions replayed on both and compared frame by frame
+- [ ] Saving and loading, every part of the game
+
+### M5 – Performance
+
+- [ ] Measuring (`RC_PROFILE`), then per-block cycle batching, constant addresses resolved at lift time,
+      polling loops skipped; numbers per change in RESEARCH.md
+
+### M6 – Platform
+
+- [ ] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, tilt source, colour,
+      scale, full screen, vsync, volume, key bindings; the command line over it
+- [ ] Sound: an SDL audio stream at the VSU's rate (SDL converts), its rate nudged by the queue
+- [ ] Touch: both pads, A, B, L, R, Start, Select drawn by the renderer over the picture
+- [ ] Gyros checked on devices: axes and signs per orientation, recentring **(open)**
+- [ ] Android: the surface made again when the app returns from the background; iOS likewise
+- [ ] Windows, Linux, macOS checked by hand; the OpenGL backend where Vulkan, D3D12 and Metal are missing
+
+### M6b – Layers and colour
+
+- [ ] The VIP records, for every world it draws, its picture (shade and source per pixel) into the atlas
+      and a quad with its parallax; objects one quad each with their own parallax; H-bias and affine worlds a
+      quad per eye (their lines differ by eye)
+- [ ] Each eye from the layers equals the VIP's frame buffer pixel for pixel over a recorded session
+      (a test like WarioLand3Recomp's `tiles.rs`); frames the CPU drew itself fall back to the frame buffer as
+      one layer
+- [ ] The layers view for pictures a game draws per eye (a left-only world beside its right partner): depth
+      from their disparity **(open)**
+- [ ] Colour packs, step 1: tile colours by key; unpainted pixels in the view's red; brightness and fades
+- [ ] Step 2: the later sections (palette, map cell and layer colours, per-character contexts, the reference
+      brightness), learned from pack files and the public description **(open)**
+- [ ] Step 3: the right eye's own pictures take their left partner's colours
+- [ ] Higher resolutions: layers drawn larger than 1× (sharper parallax steps) **(open: worth it?)**
+
+### M7 – Converter and native platforms
+
+- [ ] `rc-emit-native` (Cranelift), position-independent blobs; `rc-runtime::native`
+- [ ] `rc-convert` taken over: templates, zip, AppImage, app bundle, APK, IPA
+- [ ] Shell templates built by CI with SDL3 linked statically; Android with SDL's `SDLActivity` (compiled by CI
+      from SDL's source, nothing Java here), the shell as `libmain.so`
+- [ ] `recomp convert ROM --system <s> [--colorpack FILE]`: the ROM and, if the player has it, the colour
+      pack into the package's `data/` (their own copies, on their machine)
+
+### M8 – Browser
+
+- [ ] `rc-emit-wasm`; `vbwarioland-web` (runtime and hardware, plain imports, JSPI at each frame)
+- [ ] The renderer module: `rc-render` with wgpu for the web (WebGPU, else WebGL2), built with wasm-bindgen,
+      fed each frame's scene by `web/player.js`
+- [ ] `web/`: the player picks the dump; the page fetches the colour pack from the manifest's URL (CORS),
+      checks its SHA-256 and keeps it in OPFS, or the player picks a `.vbcp`; tilt from
+      `DeviceOrientationEvent` (with the permission iOS asks for) or the mouse
+- [ ] Pages workflow publishes the page with the templates
+
+### M9 – Release v1.0
+
+- [ ] Played through on every system; release notes with the known issues; tag `v1.0.0`
+
+## Performance
+
+The Virtual Boy's V810 runs at 20 MHz with a 32-bit RISC instruction set: more work per frame than a Game Boy,
+still small for any modern machine. The measures, roughly by their weight:
+
+1. **Native code, no decoding.** Every ROM function lifted ahead of time.
+2. **Cycles per block, one compare per block**, after the exact form is proven (M3 → M5).
+3. **Idle time skipped.** `HALT` jumps to the next event; polling loops on VIP status or a variable an
+   interrupt sets are recognised and skipped.
+4. **Lazy hardware.** The VIP draws a frame's worlds when its drawing process would, not per pixel clock; the
+   VSU fills its buffer once a frame or on a register write.
+5. **Memory accesses resolved at lift time** where the address is known (`MOVHI`/`MOVEA` pairs build most
+   addresses as constants): WRAM and ROM directly, I/O to its handler.
+6. **Flags only where they are read.**
+7. **Calls as calls** (`JAL` a host call with a return check, `JMP [r31]` a return), the dispatcher only for
+   indirect jumps and surprises.
+8. **The picture once a frame**: only the atlas rows that changed go to the GPU; a still screen re-presents
+   without uploading.
+
+## Definition of done (per release)
+
+- The game can be played to the end natively and in the browser, with and without the colour pack.
+- Lifted and interpreted runs give identical frames for the scripted runs in `tools/`.
+- Each eye drawn from the layers equals the VIP's own picture.
+- No interpreter fallback in ROM code during a playthrough.
+- The converter produces every package from the player's dump.
+- Docs current: PLAN ticked, RESEARCH answered, TARGETS and the manifest in sync.
+
+## Risks
+
+| Risk | Impact | Plan |
+|------|--------|------|
+| Games that write the frame buffers with the CPU, or draw a picture per eye | no layers to separate | detect it per frame and show the frame buffer as one layer; per-eye pictures get a depth from their disparity (M6b) |
+| The `.vbcp` format is only partly described | colour less exact than in VBoyColor (map cell, palette, per-character colours) | step by step from the public description and from measuring pack files; never from VBoyColor's GPL code; ask its author for a description under a permissive license **(open)** |
+| The pinned pack moves or its host refuses CORS | the page cannot fetch it | pinned to a commit (immutable); the player can pick a `.vbcp` instead; CORS checked in CI from M8 on |
+| Gyro axes differ by device and orientation | tilt in the wrong direction | orientation-aware mapping, a setting to invert, checked on devices (M6) |
+| wgpu adapters without Vulkan, D3D12 or Metal | no picture | wgpu's OpenGL (GLES) backend as fallback, `renderer=opengl` setting as TechnoMageRecomp |
+| SDL3 brings C (and Java on Android) | the "Rust only" rule | our sources stay Rust; SDL3 is a dependency built by its crate; its Java classes compiled by CI |
+| JSPI in browsers | Safari | as the sister projects: Chrome and Firefox for v1.0 |
+| Copyright | the project's existence | no ROM, code, disassembly, artwork or colour pack in the repository or its downloads; the player converts their own dump on their own machine |
+
+## Open questions
+
+Tracked with answers in [RESEARCH.md](RESEARCH.md):
+
+1. Does the game draw into the frame buffers with the CPU, use H-bias or affine worlds, per-eye pictures?
+2. Its cartridge RAM: size, width, battery, how it saves.
+3. Which instructions it uses (the FPU? bit strings?), and code it copies to WRAM.
+4. The exact display rate and the VIP's timing that the game depends on.
+5. The `.vbcp` sections after the tile records.
+6. Save states: is there a point each frame with an empty host stack?
+
+## Decision log
+
+| Date | Decision |
+|------|----------|
+| 2026-12-03 | The project follows **WarioLand3Recomp** (and through it TechnoMageRecomp): MIT license, the workspace and crate layout, the manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the conventions (`CLAUDE.md`, `CONTRIBUTING.md`, the commit rules). Platforms as `platforms.json` there. |
+| 2026-12-03 | **SDL3 for input and output only, wgpu for the picture** (the maintainer's call). The 3D effect becomes layers with depth, drawn per eye or from a tilting viewpoint: that needs per-quad offsets, write masks for anaglyph and the same renderer in the browser, which SDL's renderer cannot give. wgpu is Rust and runs on Vulkan, Direct3D 12, Metal, OpenGL, WebGPU and WebGL2. The surface is made from SDL's native window handles (`raw-window-handle`); on Apple systems SDL's Metal view. SDL keeps everything else: events, input, gyros, sound, paths, and on Android and iOS the app's lifecycle. |
+| 2026-12-03 | **The VIP's output is layers, its picture the reference**: the hardware's frame buffers stay the reference (frame hashes, difftests); for the screen the VIP also hands over its worlds and objects as quads with parallax over an atlas of their pictures (`rc_hw::scene`). `scene::compose` turns layers into an eye's picture as the hardware would, and the renderer must match it pixel for pixel at 1× (a test on a real adapter). First the worlds are rendered on the CPU into the atlas and the GPU only places them; drawing characters on the GPU waits until something needs it (larger than 1×). |
+| 2026-12-03 | **Colour packs are VBoyColor's, fetched, never shipped**: VBoyColor (GPL-3.0) publishes a `.vbcp` per game. The manifest pins ours by a raw URL at a fixed commit, size and SHA-256; its host sends `Access-Control-Allow-Origin: *` (checked 2026-12-02), so the browser page fetches it too. The CLI downloads with curl as TechnoMageRecomp's `recomp download`. A pack goes into a package only on the player's machine, as the ROM does. |
+| 2026-12-03 | **The `.vbcp` reader is clean-room**: written from the format's public description (`docs/COLOR_PACKS.md` in VBoyColor) and from measuring pack files, never from VBoyColor's source, which is GPL-3.0 while this project is MIT. Findings are recorded in RESEARCH.md with how they were measured. |
+| 2026-12-03 | **The browser draws with the same renderer**: as in the sister projects the runtime module uses plain imports and suspends with JSPI at each frame; the renderer is a second module (`rc-render` with wgpu, built with wasm-bindgen, which wgpu needs on the web), to which `web/player.js` hands each frame's scene. |
+| 2026-12-03 | **Pacing by presentation**: the surface presents with the display (FIFO, no tearing); a game frame lasts 20 ms and is presented as often as the display refreshes in that time, each time with the current tilt, so the layers follow the gyro at the display's rate while the game runs at the Virtual Boy's. Sound rate control as WarioLand3Recomp keeps the two clocks together. |
+| 2026-12-03 | **The interpreter first** (M1), as in WarioLand3Recomp: the reference for difftests and frame comparisons, the source of run traces, the fallback for code in RAM. |
+| 2026-12-03 | **Functions by address**: the Virtual Boy has no banks; ROM is mirrored over its area, so code addresses are normalised to one mirror before they key anything (which one: M2). |

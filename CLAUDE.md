@@ -1,0 +1,53 @@
+# WarioLandVirtualBoyRecomp – orientation for a new working session
+
+Static recompilation of Nintendo's *Virtual Boy Wario Land* (1995) into native code, on a Rust runtime that
+replaces the Virtual Boy's hardware, with **SDL3 for input and output only** and **wgpu for the picture**: the
+VIP's worlds become layers with depth (per eye, anaglyph, side by side, or tilted by a gyro), coloured by
+VBoyColor's colour packs. Seventh project on the toolchain of `../WarioLand3Recomp` (the template for this one)
+and `../TechnoMageRecomp` (github.com/GameRecomp). Start here, then read `docs/PLAN.md` (milestones, decision
+log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/TARGETS.md`.
+
+## State (2026-12-03)
+
+M0 nearly done: the workspace builds natively and for wasm; the manifest pins the dump and the colour pack;
+`recomp identify|info|colorpack fetch|colorpack info` work; the shell finds and checks both, opens the SDL3
+window and draws a test scene of layers with wgpu in every view (V switches; right mouse button tilts);
+the renderer equals the reference compositor pixel for pixel per eye (a test on a real adapter). Next: M1, the
+V810 interpreter and the hardware (VIP with its layers first).
+
+```sh
+cargo run -p rc-cli -- info orig/*.vb
+cargo run -p rc-cli -- colorpack fetch        # the pinned .vbcp into orig/
+cargo run -p vbwarioland -- --view anaglyph   # SDL3 window, wgpu
+tools/audit.sh                                # what the pre-commit hook runs
+```
+
+## Facts that matter
+
+- Input (git-ignored, in `orig/`): the player's dump `Virtual Boy Wario Land (Japan, USA)`, 2 MiB, SHA-256
+  `abfb74c9…214c7198`, and the colour pack (`.vbcp`). **Not abandonware**: nothing ships the ROM; the converter
+  takes the player's own file.
+- The colour pack is VBoyColor's (**GPL-3.0**; this project is MIT): pinned by URL at a commit and SHA-256,
+  fetched (CORS allowed), never committed or shipped. `rc-colorpack` is **clean-room**: never read or port
+  VBoyColor's code; measure pack files and use its public `docs/COLOR_PACKS.md` only.
+- The tile key of a pack is FNV-1a over the character's 16 bytes (measured, docs/RESEARCH.md).
+- No banks: functions by address; ROM is mirrored over `0x0700_0000..0x0800_0000`, reset at `0xFFFF_FFF0`.
+- The VIP's output is `rc_hw::scene::Scene` (layers with parallax); its frame buffers stay the reference.
+- The guest runs on the main thread and is paced in `rc_platform::Host::frame`; the browser suspends there
+  with JSPI.
+
+## Conventions (same as the sister projects)
+
+- **Rust only** for our sources: no C/C++/assembly/Java; SDL3 is the one C dependency, built by `sdl3-sys`.
+  `tools/audit.sh` refuses such sources and every cartridge, colour pack, save or archive file.
+- Recompiler, runtime and hardware stay general; game-specific behaviour goes into `games/vbwarioland/`.
+- Never commit, upload or paste the ROM, the colour pack, generated code, traces, captures, disassembly or
+  decompiled code. Addresses and behaviour described in our own words are fine.
+- Every source file starts with `SPDX-License-Identifier: MIT`; no absolute home paths.
+- Docs, code and comments in English (the maintainer writes in German).
+- Commits in logical steps; author **and** committer `TerminShock <357108427+TerminShock@users.noreply.github.com>`
+  (as in the initial commit). Never the local git identity. Messages describe the change only: no AI tools, models
+  or attribution trailers (`tools/hooks/commit-msg` enforces it).
+- No personal data anywhere in the repository.
+- Keep the docs current: tick `docs/PLAN.md`, findings to `docs/RESEARCH.md` (unknowns **(open)**), decisions to
+  the decision log, new dumps and packs to `docs/TARGETS.md` and the manifest first.
