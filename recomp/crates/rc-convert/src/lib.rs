@@ -40,6 +40,27 @@ pub const SYSTEMS: [&str; 7] = [
     "ios",
 ];
 
+/// The repository's `platforms.json`: which systems are offered (macOS and iOS are switched off,
+/// docs/PLAN.md decision log; their code stays, so switching them on is this file).
+const PLATFORMS: &str = include_str!("../../../../platforms.json");
+
+/// Whether packages are made for `system` (`"name": true` in `platforms.json`).
+pub fn enabled(system: &str) -> bool {
+    PLATFORMS
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').split_once(':'))
+        .any(|(k, v)| k.trim().trim_matches('"') == system && v.trim() == "true")
+}
+
+fn check_enabled(system: &str) -> Result<(), Error> {
+    if SYSTEMS.contains(&system) && !enabled(system) {
+        return Err(format!(
+            "{system}: switched off (platforms.json; docs/PLAN.md, decision log)"
+        ));
+    }
+    Ok(())
+}
+
 /// What an AppImage template holds besides the shell: the AppImage runtime for its machine (the
 /// type2-runtime's `runtime-<arch>`) and the icon (SVG).
 pub struct AppImageParts<'a> {
@@ -63,6 +84,7 @@ pub fn make_template(
     appimage: Option<AppImageParts<'_>>,
     icons: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>, Error> {
+    check_enabled(system)?;
     if !SYSTEMS.contains(&system) {
         return Err(format!(
             "unknown system {system:?} ({})",
@@ -303,6 +325,7 @@ pub fn package(
     colorpack: Option<(&str, &[u8])>,
     code: &[(&str, &[u8])],
 ) -> Result<Vec<u8>, Error> {
+    check_enabled(&tpl.system)?;
     let io = |e: std::io::Error| e.to_string();
     let marker = format!("{}{SYSTEM_FILE}", tpl.data);
     let mut files: Vec<(String, &[u8])> = vec![(format!("{}{ROM_NAME}", tpl.data), rom)];
@@ -488,15 +511,13 @@ mod tests {
     }
 
     #[test]
-    fn macos_and_ios_are_apps() {
-        let t = make_template("macos", "vbwarioland", b"prog", None, &[]).unwrap();
-        let pkg = package(&template(&t).unwrap(), b"ROM", None, &[]).unwrap();
-        assert!(names(&pkg).contains(&"VBWarioLand.app/Contents/MacOS/data/VBWarioLand.vb".into()));
-        let t = make_template("ios", "vbwarioland", b"prog", None, &[]).unwrap();
-        let tt = template(&t).unwrap();
-        let pkg = package(&tt, b"ROM", None, &[]).unwrap();
-        assert!(names(&pkg).contains(&"Payload/VBWarioLand.app/data/VBWarioLand.vb".into()));
-        assert_eq!(package_name(&tt), "VBWarioLand-ios.ipa");
+    fn macos_and_ios_are_switched_off() {
+        // platforms.json: their code stays, but no template or package is made for them.
+        for sys in ["macos", "ios"] {
+            assert!(!enabled(sys));
+            assert!(make_template(sys, "vbwarioland", b"prog", None, &[]).is_err());
+        }
+        assert!(enabled("linux") && enabled("android"));
     }
 
     #[test]
