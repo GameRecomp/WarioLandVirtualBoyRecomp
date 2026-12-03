@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
-# On a version tag: the shell templates (no lifted code, SDL3 linked statically) and the converter
-# for each system, attached to the release. Nothing of the game: the player converts their own
-# dump (`recomp convert ROM --system S --shell vbwarioland-S`).
+# On a version tag: the converter for Linux and Windows (x86-64 and ARM64) and macOS, each with the
+# shell templates of every system (Linux as AppImages, Android as a signed APK, iOS as an IPA), as
+# release assets. The shells are built without lifted code, SDL3 linked statically. Nothing of the
+# game: the player converts their own dump (`recomp convert ROM --system S`), docs/PLAN.md, M7.
 name: release
 on:
   push:
@@ -11,20 +12,64 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+  RC_NO_GENERATED: '1'
+
 jobs:
-  build:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: tools/build-android build/VBWarioLand-shell.apk
+      - run: cargo build --profile dist -p rc-cli
+      - run: |
+          mkdir -p build/templates
+          target/dist/recomp template --system android --shell build/VBWarioLand-shell.apk \
+            -o build/templates/template-android.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-android
+          path: build/templates
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - run: cargo build --profile dist -p vbwarioland --features sdl-static --target aarch64-apple-ios
+      - run: cargo build --profile dist -p rc-cli
+      - run: |
+          mkdir -p build/templates
+          target/dist/recomp template --system ios \
+            --shell target/aarch64-apple-ios/dist/vbwarioland -o build/templates/template-ios.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-ios
+          path: build/templates
+
+  shells:
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Linux on the oldest Ubuntu runners: the programs need the glibc they were built against
+          # or newer.
           - { os: ubuntu-22.04, system: linux, exe: '' }
           - { os: ubuntu-22.04-arm, system: linux-arm64, exe: '' }
           - { os: windows-latest, system: windows, exe: '.exe' }
           - { os: windows-11-arm, system: windows-arm64, exe: '.exe' }
           - { os: macos-latest, system: macos, exe: '' }
     runs-on: ${{ matrix.os }}
-    env:
-      RC_NO_GENERATED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -36,25 +81,59 @@ jobs:
           libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev
           libdbus-1-dev
       - run: cargo build --profile dist -p vbwarioland --features sdl-static -p rc-cli
-      - name: Collect
+      - name: Universal shell (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --profile dist -p vbwarioland --features sdl-static --target x86_64-apple-darwin
+          lipo -create -output target/dist/vbwarioland-universal \
+            target/dist/vbwarioland target/x86_64-apple-darwin/dist/vbwarioland
+          mv target/dist/vbwarioland-universal target/dist/vbwarioland
+          codesign --force --sign - target/dist/vbwarioland
+      - name: Template
         shell: bash
         run: |
-          mkdir out
-          cp target/dist/vbwarioland${{ matrix.exe }} out/vbwarioland-${{ matrix.system }}${{ matrix.exe }}
-          cp target/dist/recomp${{ matrix.exe }} out/recomp-${{ matrix.system }}${{ matrix.exe }}
+          mkdir -p build/templates build/converter
+          appimage=()
+          if [ "${{ runner.os }}" = Linux ]; then
+            curl -fsSL -o target/appimage-runtime \
+              "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$(uname -m)"
+            appimage=(--appimage-runtime target/appimage-runtime --icon tools/icons/vbwarioland.svg)
+          fi
+          target/dist/recomp${{ matrix.exe }} template --system ${{ matrix.system }} \
+            --shell target/dist/vbwarioland${{ matrix.exe }} "${appimage[@]}" \
+            -o build/templates/template-${{ matrix.system }}.zip
+          cp target/dist/recomp${{ matrix.exe }} build/converter/
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.system }}
-          path: out/*
+          name: template-${{ matrix.system }}
+          path: build/templates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converter-${{ matrix.system }}
+          path: build/converter
+
   release:
-    needs: build
+    needs: [android, ios, shells]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          path: dist
-          merge-multiple: true
+          path: build/artifacts
+      - name: One converter per system, every template with each
+        run: |
+          set -e
+          mkdir -p build/assets
+          for sys in linux linux-arm64 windows windows-arm64 macos; do
+            d=build/pkg/$sys
+            mkdir -p "$d/templates"
+            cp build/artifacts/converter-$sys/* "$d/"
+            cp build/artifacts/template-*/template-*.zip "$d/templates/"
+            cp README.md LICENSE "$d/"
+            (cd "$d" && zip -qr "../../assets/WarioLandVirtualBoyRecomp-converter-$sys.zip" .)
+          done
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: dist/*
+          files: build/assets/*.zip

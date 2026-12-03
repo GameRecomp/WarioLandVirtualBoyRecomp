@@ -244,8 +244,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       each system (not run yet: not pushed)
 - [ ] `rc-emit-native` (Cranelift), position-independent blobs; `rc-runtime::native`: native speed and
       battery life in packages
-- [ ] AppImage; macOS: a universal binary, signing; Android (SDL's `SDLActivity` compiled by CI from SDL's
-      source, nothing Java here, the shell as `libmain.so`; no Android SDK here, so CI) and iOS packages
+- [x] Templates (`recomp template`) and packages from them: AppImage (SquashFS writer of our own; runs
+      here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
+      as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the
+      release workflow; the writers come from WarioLand3Recomp
+- [ ] The APK and the IPA run on devices; iOS built by CI
 
 ### M8 – Browser
 

@@ -51,7 +51,8 @@ out, as CI does.
 | `recomp discover [--trace FILE]... ROM` | the code map's size and problems (the manifest's seeds are always used), the coverage per 64 KiB region (code, the part of it the traces ran, fill, other) and `generated/<game>/codemap.json` (also written by `lift`) |
 | `recomp seeds --trace FILE... ROM` | adds to `games/<game>/seeds.txt` the roots the traces add (the seeds there stay) |
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
-| `recomp convert ROM --system S --shell TEMPLATE [--colorpack FILE \| --no-colorpack] [--out DIR]` | a package zip for S: `linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos` |
+| `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
+| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`): zip, AppImage, signed APK or IPA |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
 
 `recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
@@ -84,11 +85,16 @@ A template is the shell built without lifted code (the release workflow builds o
 
 ```sh
 RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p vbwarioland --features sdl-static
-cargo run --release -p rc-cli -- convert orig/*.vb --system linux --shell target/template/dist/vbwarioland --out out
+target/release/recomp template --system linux --shell target/template/dist/vbwarioland \
+    --appimage-runtime runtime-x86_64 --icon tools/icons/vbwarioland.svg -o template-linux.zip
+target/release/recomp convert orig/*.vb --template template-linux.zip -o out   # out/VBWarioLand-linux.AppImage
+tools/build-android shell.apk                  # Android SDK, NDK, JDK, CMake (ANDROID_HOME, ANDROID_NDK_HOME)
+target/release/recomp template --system android --shell shell.apk -o template-android.zip
 ```
 
-Unpack the zip with a tool that keeps file modes (`unzip`); the program finds the dump and the pack in
-`data/` beside itself.
+The program finds the dump and the pack in `data/` beside itself (Android: in the APK's assets). The APK
+is signed with the converter's built-in key (APK Signature Scheme v2). Checked here: the AppImage runs, the
+APK builds and `apksigner` verifies it (not run on a device).
 
 ### The browser player (M8)
 

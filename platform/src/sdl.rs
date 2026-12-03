@@ -639,6 +639,24 @@ impl Drop for Window {
     }
 }
 
+/// A file of the APK's assets (Android), read through SDL.
+#[cfg(target_os = "android")]
+pub fn load_asset(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    let not_found = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    let name = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| not_found())?;
+    // SAFETY: SDL returns a buffer of `len` bytes it allocated (copied, then freed) or null.
+    unsafe {
+        let mut len = 0usize;
+        let p = SDL_LoadFile(name.as_ptr(), &mut len);
+        if p.is_null() {
+            return Err(not_found());
+        }
+        let v = std::slice::from_raw_parts(p.cast::<u8>(), len).to_vec();
+        SDL_free(p);
+        Ok(v)
+    }
+}
+
 /// SDL's per-user directory for this program, created if needed.
 pub fn user_dir() -> Option<PathBuf> {
     // SAFETY: SDL returns a string it allocated (freed here) or null.

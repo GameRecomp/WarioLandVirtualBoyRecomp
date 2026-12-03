@@ -15,6 +15,11 @@ window = ["rc-platform/sdl"]
 # SDL3 built from source and linked statically: CI and the shell templates.
 sdl-static = ["window", "rc-platform/sdl-static"]
 
+# The shell as a library (tools/build-android builds it as a cdylib, `libmain.so`) and a program.
+[lib]
+name = "vbwarioland"
+path = "src/lib.rs"
+
 [[bin]]
 name = "vbwarioland"
 path = "src/main.rs"
@@ -36,5 +41,6 @@ vbwarioland-shard-07 = { path = "lifted/shard07" }
 rc-render.workspace = true
 rc-platform.workspace = true
 
-[lints]
-workspace = true
+# Not the workspace's lints: `SDL_main` (Android) needs `no_mangle`, which `forbid` would refuse.
+[lints.rust]
+unsafe_code = "deny"

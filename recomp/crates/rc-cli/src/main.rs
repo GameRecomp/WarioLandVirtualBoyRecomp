@@ -30,10 +30,15 @@ USAGE:
                                        the next build of the shell includes it
     recomp seeds --trace FILE... ROM   the roots the traces add (games/<game>/seeds.txt): with them
                                        the discovery finds the same code without traces
-    recomp convert ROM --system S --shell FILE [--colorpack FILE | --no-colorpack] [--out DIR]
+    recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE
+                                       a shell built for S (CI) as a template; with the AppImage
+                                       runtime and the icon a Linux template makes AppImages
+    recomp convert ROM (--system S [--templates DIR] | --template FILE)
+                   [--colorpack FILE | --no-colorpack] [-o DIR]
                                        a package for S (linux, linux-arm64, windows, windows-arm64,
-                                       macos): the shell template (CI's build for S) with your dump
-                                       and the colour pack (default: found beside the dump, in orig/)
+                                       macos, android, ios) from its template with your dump and
+                                       the colour pack (default: found beside the dump, in orig/):
+                                       a zip, an AppImage, a signed APK or an IPA
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
                                        commit, paste or upload it (CONTRIBUTING.md)";
 
@@ -376,34 +381,90 @@ fn seeds(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `recomp template`: a shell built for a system as a template zip (CI's release workflow).
+fn template_cmd(args: &[String]) -> Result<(), String> {
+    let (mut system, mut shell, mut runtime, mut icon, mut out) = (None, None, None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--system" => system = Some(val()?),
+            "--shell" => shell = Some(PathBuf::from(val()?)),
+            "--appimage-runtime" => runtime = Some(PathBuf::from(val()?)),
+            "--icon" => icon = Some(PathBuf::from(val()?)),
+            "-o" | "--out" => out = Some(PathBuf::from(val()?)),
+            _ => return Err(format!("template: {a}?\n{USAGE}")),
+        }
+    }
+    let system = system.ok_or("template needs --system")?;
+    let shell_path = shell.ok_or("template needs --shell")?;
+    let out = out.ok_or("template needs -o FILE")?;
+    let shell = read(&shell_path)?;
+    let name = shell_path
+        .file_name()
+        .map_or("vbwarioland".into(), |n| n.to_string_lossy().into_owned());
+    let runtime = runtime.map(|p| read(&p)).transpose()?;
+    let icon = icon.map(|p| read(&p)).transpose()?;
+    let parts = match (&runtime, &icon) {
+        (Some(r), Some(i)) => Some(rc_convert::AppImageParts {
+            runtime: r,
+            icon_svg: i,
+        }),
+        (None, None) => None,
+        _ => return Err("an AppImage template needs --appimage-runtime and --icon".into()),
+    };
+    let zip = rc_convert::make_template(&system, &name, &shell, parts, &[])?;
+    std::fs::write(&out, zip).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{}", out.display());
+    Ok(())
+}
+
+/// `recomp convert`: the player's dump (and colour pack) into a template: the package.
 fn convert(args: &[String]) -> Result<(), String> {
-    let (mut rom_path, mut system, mut shell, mut pack, mut out) =
-        (None, None, None, None, PathBuf::from("."));
+    let (mut rom_path, mut system, mut tpl_file, mut templates, mut pack, mut out) =
+        (None, None, None, None, None, PathBuf::from("."));
     let mut no_pack = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
         match a.as_str() {
             "--system" => system = Some(val()?),
-            "--shell" => shell = Some(val()?),
+            "--template" => tpl_file = Some(PathBuf::from(val()?)),
+            "--templates" => templates = Some(PathBuf::from(val()?)),
             "--colorpack" => pack = Some(PathBuf::from(val()?)),
             "--no-colorpack" => no_pack = true,
-            "--out" => out = PathBuf::from(val()?),
+            "-o" | "--out" => out = PathBuf::from(val()?),
             _ => rom_path = Some(PathBuf::from(a)),
         }
     }
     let rom_path = rom_path.ok_or(USAGE)?;
-    let system = system.ok_or("--system is needed")?;
-    let system =
-        rc_convert::System::from_name(&system).ok_or(format!("unknown system {system:?}"))?;
     let rom = read(&rom_path)?;
     let cat = catalog()?;
     let hit = cat
         .identify(&rom)
         .ok_or_else(|| format!("{}: not a pinned dump", rom_path.display()))?;
-    let shell = read(Path::new(
-        &shell.ok_or("--shell (the template for the system) is needed")?,
-    ))?;
+    // The template: given, or templates/template-<system>.zip beside the converter or here.
+    let tpl_path = match (tpl_file, system) {
+        (Some(p), _) => p,
+        (None, Some(sys)) => {
+            let name = format!("template-{sys}.zip");
+            let mut dirs: Vec<PathBuf> = templates.into_iter().collect();
+            if let Some(d) = std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(Path::to_path_buf))
+            {
+                dirs.push(d.join("templates"));
+            }
+            dirs.push(PathBuf::from("templates"));
+            dirs.iter()
+                .map(|d| d.join(&name))
+                .find(|p| p.exists())
+                .ok_or_else(|| format!("no {name} (give --template FILE or --templates DIR)"))?
+        }
+        (None, None) => return Err("convert needs --system or --template".into()),
+    };
+    let tpl_bytes = read(&tpl_path)?;
+    let tpl = rc_convert::template(&tpl_bytes)?;
     let entry = hit.game.colorpacks_for(hit.rom).next();
     let mut pack_bytes = None;
     if !no_pack {
@@ -421,20 +482,19 @@ fn convert(args: &[String]) -> Result<(), String> {
         }
     }
     let pack_name = entry.map_or("colorpack.vbcp".to_string(), |e| e.file.clone());
-    let rom_name = rom_path
-        .file_name()
-        .map_or("game.vb".into(), |n| n.to_string_lossy().into_owned());
-    let input = rc_convert::Input {
-        stem: &hit.game.game.stem,
-        title: &hit.game.game.title,
-        shell: &shell,
-        rom: (&rom_name, &rom),
-        colorpack: pack_bytes.as_deref().map(|b| (pack_name.as_str(), b)),
-    };
-    let zip = rc_convert::package(system, &input);
+    let pkg = rc_convert::package(
+        &tpl,
+        &rom,
+        pack_bytes.as_deref().map(|b| (pack_name.as_str(), b)),
+    )?;
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let path = out.join(format!("{}-{}.zip", hit.game.game.stem, system.name()));
-    std::fs::write(&path, zip).map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = out.join(rc_convert::package_name(&tpl));
+    std::fs::write(&path, pkg).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    if tpl.appimage {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+    }
     println!("{}", path.display());
     Ok(())
 }
@@ -472,6 +532,7 @@ fn main() -> ExitCode {
         Some("lift") => lift(&args[1..]),
         Some("seeds") => seeds(&args[1..]),
         Some("convert") => convert(&args[1..]),
+        Some("template") => template_cmd(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");

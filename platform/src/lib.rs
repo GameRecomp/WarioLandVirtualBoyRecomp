@@ -150,6 +150,16 @@ pub const AUDIO_RATE: u32 = rc_hw::vsu::RATE;
 /// docs/RESEARCH.md)**.
 pub const FRAME_NANOS: u64 = 20_000_000;
 
+/// A file's bytes. On Android a relative path is read from the APK's assets (through SDL, which
+/// knows them); everywhere else this is `std::fs::read`.
+pub fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    #[cfg(all(feature = "sdl", target_os = "android"))]
+    if path.is_relative() {
+        return sdl::load_asset(path);
+    }
+    std::fs::read(path)
+}
+
 /// Where the program keeps saves and settings: `$RC_USER_DIR`, else the system's per-user
 /// directory for applications (SDL's preference path), else `user/` here.
 pub fn user_dir() -> std::path::PathBuf {

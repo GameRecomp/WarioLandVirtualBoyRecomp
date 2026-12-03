@@ -1,142 +1,488 @@
 // SPDX-License-Identifier: MIT
-//! The converter (docs/PLAN.md, M7): the player's dump (and colour pack) and a shell template
-//! become a package for a system, on the player's machine.
+//! The converter (docs/PLAN.md, M7): a shell template and the player's own files become a package
+//! for a system, on the player's machine, with no compiler.
 //!
-//! A template is the shell program built by CI for a system, without lifted code and with SDL3
-//! linked statically: it finds the dump and the colour pack in `data/` beside itself and runs the
-//! game (on the interpreter until the converter also makes native code, `rc-emit-native`). The
-//! packages: a folder in a zip (Windows, Linux), an app bundle in a zip (macOS).
+//! - [`make_template`]: a shell (the program built by CI for a system, without lifted code, SDL3
+//!   linked in) as a template zip. CI makes one per system (`recomp template`).
+//! - [`template`]: read one.
+//! - [`package`]: the template's files with the player's dump as `data/VBWarioLand.vb` and the
+//!   colour pack, if they have it, under its own name: a zip (Windows, Linux without AppImage,
+//!   macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
+//!   signed with the converter's key) or an IPA (iOS, for sideloading tools that sign it).
+//!
+//! The packages run the game on the interpreter; the shell finds its files in `data/` beside
+//! itself (Android: in the APK's assets). Nothing here touches the file system: the caller reads
+//! and writes, so the crate can also run on a converter page in the browser. The zip, APK,
+//! SquashFS and Mach-O writers come from WarioLand3Recomp (MIT, the same toolchain).
 
+pub mod apk;
+pub mod macho;
+pub mod squashfs;
 pub mod zip;
 
-/// The systems a package can be made for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum System {
-    Linux,
-    LinuxArm64,
-    Windows,
-    WindowsArm64,
-    Macos,
+pub type Error = String;
+
+/// The program's name in packages, and the folder it sits in.
+pub const STEM: &str = "VBWarioLand";
+
+/// The dump's name in a package's `data/` (the shell finds any pinned dump there; Android looks
+/// for this name in the assets).
+pub const ROM_NAME: &str = "VBWarioLand.vb";
+
+/// The systems a package can be made for (`platforms.json`).
+pub const SYSTEMS: [&str; 7] = [
+    "linux",
+    "linux-arm64",
+    "windows",
+    "windows-arm64",
+    "macos",
+    "android",
+    "ios",
+];
+
+/// What an AppImage template holds besides the shell: the AppImage runtime for its machine (the
+/// type2-runtime's `runtime-<arch>`) and the icon (SVG).
+pub struct AppImageParts<'a> {
+    pub runtime: &'a [u8],
+    pub icon_svg: &'a [u8],
 }
 
-impl System {
-    pub fn from_name(s: &str) -> Option<System> {
-        Some(match s {
-            "linux" => System::Linux,
-            "linux-arm64" => System::LinuxArm64,
-            "windows" => System::Windows,
-            "windows-arm64" => System::WindowsArm64,
-            "macos" => System::Macos,
-            _ => return None,
-        })
+/// Where an AppImage template keeps the runtime (outside the AppDir).
+const APPIMAGE_RUNTIME: &str = "appimage/runtime";
+/// The marker every template has in its `data/`, naming its system.
+const SYSTEM_FILE: &str = "system";
+
+/// A template: the shell `shell_name` (its bytes) for `system`. With `appimage` (Linux) the
+/// package becomes an AppImage; an Android shell is an APK already (`tools/build-android`); an
+/// iOS shell is the program, put into an app; `icons` are the iOS app's PNGs.
+pub fn make_template(
+    system: &str,
+    shell_name: &str,
+    shell: &[u8],
+    appimage: Option<AppImageParts<'_>>,
+    icons: &[(String, Vec<u8>)],
+) -> Result<Vec<u8>, Error> {
+    if !SYSTEMS.contains(&system) {
+        return Err(format!(
+            "unknown system {system:?} ({})",
+            SYSTEMS.join(", ")
+        ));
     }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            System::Linux => "linux",
-            System::LinuxArm64 => "linux-arm64",
-            System::Windows => "windows",
-            System::WindowsArm64 => "windows-arm64",
-            System::Macos => "macos",
+    let io = |e: std::io::Error| e.to_string();
+    if system == "android" {
+        // The shell is an APK: its entries, and assets/data/ for the dump.
+        let entries = zip::read_stored(shell)?;
+        if !entries.iter().any(|e| e.name == "AndroidManifest.xml") {
+            return Err("an Android shell is an APK (tools/build-android)".into());
         }
-    }
-}
-
-/// What goes into a package.
-pub struct Input<'a> {
-    /// File and folder names (`VBWarioLand`).
-    pub stem: &'a str,
-    pub title: &'a str,
-    /// The shell program for the system.
-    pub shell: &'a [u8],
-    /// The dump and its file name.
-    pub rom: (&'a str, &'a [u8]),
-    /// The colour pack and its file name, if the player has it.
-    pub colorpack: Option<(&'a str, &'a [u8])>,
-}
-
-/// The package as a zip file.
-pub fn package(system: System, input: &Input<'_>) -> Vec<u8> {
-    let mut z = zip::Writer::default();
-    let stem = input.stem;
-    match system {
-        System::Macos => {
-            let app = format!("{stem}.app/Contents");
-            z.add(
-                &format!("{app}/Info.plist"),
-                info_plist(input).as_bytes(),
-                false,
-            );
-            z.add(&format!("{app}/MacOS/{stem}"), input.shell, true);
-            z.add(
-                &format!("{app}/MacOS/data/{}", input.rom.0),
-                input.rom.1,
-                false,
-            );
-            if let Some((name, bytes)) = input.colorpack {
-                z.add(&format!("{app}/MacOS/data/{name}"), bytes, false);
-            }
-        }
-        _ => {
-            let exe = if matches!(system, System::Windows | System::WindowsArm64) {
-                format!("{}.exe", stem.to_lowercase())
+        let mut z = zip::ZipWriter::new(Vec::new());
+        for e in &entries {
+            if e.is_dir {
+                z.dir(&e.name).map_err(io)?;
             } else {
-                stem.to_lowercase()
-            };
-            z.add(&format!("{stem}/{exe}"), input.shell, true);
-            z.add(&format!("{stem}/data/{}", input.rom.0), input.rom.1, false);
-            if let Some((name, bytes)) = input.colorpack {
-                z.add(&format!("{stem}/data/{name}"), bytes, false);
+                z.file(&e.name, e.mode, &e.data).map_err(io)?;
             }
         }
+        z.dir("assets/").map_err(io)?;
+        return finish_data(z, "assets/", system);
     }
-    z.finish()
+    let root = format!("{STEM}/");
+    let mut z = zip::ZipWriter::new(Vec::new());
+    if let Some(a) = &appimage {
+        if !system.starts_with("linux") {
+            return Err(format!("an AppImage is for Linux, not {system}"));
+        }
+        let id = STEM.to_ascii_lowercase();
+        z.dir("appimage/").map_err(io)?;
+        z.file(APPIMAGE_RUNTIME, 0o755, a.runtime).map_err(io)?;
+        z.dir(&root).map_err(io)?;
+        z.file(&format!("{root}AppRun"), 0o755, shell).map_err(io)?;
+        let desktop = format!(
+            "[Desktop Entry]\nType=Application\nName=Virtual Boy Wario Land\n\
+             Comment=Virtual Boy Wario Land, recompiled from your own cartridge\n\
+             Exec=AppRun\nIcon={id}\nCategories=Game;\nTerminal=false\n"
+        );
+        z.file(&format!("{root}{id}.desktop"), 0o644, desktop.as_bytes())
+            .map_err(io)?;
+        z.file(&format!("{root}{id}.svg"), 0o644, a.icon_svg)
+            .map_err(io)?;
+    } else if system == "ios" {
+        let app = format!("Payload/{STEM}.app/");
+        z.dir("Payload/").map_err(io)?;
+        z.dir(&app).map_err(io)?;
+        z.file(
+            &format!("{app}Info.plist"),
+            0o644,
+            ios_info_plist(shell_name, !icons.is_empty()).as_bytes(),
+        )
+        .map_err(io)?;
+        z.file(&format!("{app}{shell_name}"), 0o755, shell)
+            .map_err(io)?;
+        for (name, png) in icons {
+            z.file(&format!("{app}{name}"), 0o644, png).map_err(io)?;
+        }
+        return finish_data(z, &app, system);
+    } else if system == "macos" {
+        let app = format!("{STEM}.app/");
+        z.dir(&app).map_err(io)?;
+        z.dir(&format!("{app}Contents/")).map_err(io)?;
+        z.file(
+            &format!("{app}Contents/Info.plist"),
+            0o644,
+            info_plist(shell_name).as_bytes(),
+        )
+        .map_err(io)?;
+        let macos = format!("{app}Contents/MacOS/");
+        z.dir(&macos).map_err(io)?;
+        z.file(&format!("{macos}{shell_name}"), 0o755, shell)
+            .map_err(io)?;
+        return finish_data(z, &macos, system);
+    } else {
+        z.dir(&root).map_err(io)?;
+        z.file(&format!("{root}{shell_name}"), 0o755, shell)
+            .map_err(io)?;
+    }
+    finish_data(z, &root, system)
 }
 
-fn info_plist(input: &Input<'_>) -> String {
+/// A template's `data/` below `root`, with the file naming its system.
+fn finish_data(mut z: zip::ZipWriter<Vec<u8>>, root: &str, system: &str) -> Result<Vec<u8>, Error> {
+    let io = |e: std::io::Error| e.to_string();
+    z.dir(&format!("{root}data/")).map_err(io)?;
+    z.file(
+        &format!("{root}data/{SYSTEM_FILE}"),
+        0o644,
+        format!("{system}\n").as_bytes(),
+    )
+    .map_err(io)?;
+    z.finish().map_err(io)
+}
+
+fn info_plist(program: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key><string>{stem}</string>
-  <key>CFBundleIdentifier</key><string>io.github.gamerecomp.{lower}</string>
-  <key>CFBundleName</key><string>{title}</string>
+  <key>CFBundleExecutable</key><string>{program}</string>
+  <key>CFBundleIdentifier</key><string>io.github.gamerecomp.vbwarioland</string>
+  <key>CFBundleName</key><string>VB Wario Land</string>
+  <key>CFBundleDisplayName</key><string>Virtual Boy Wario Land</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>
 "#,
-        stem = input.stem,
-        lower = input.stem.to_lowercase(),
-        title = input.title,
         version = env!("CARGO_PKG_VERSION"),
     )
+}
+
+/// The iOS app's icons (PNG names and sizes).
+pub const IOS_ICON_SIZES: [(&str, u32); 4] = [
+    ("AppIcon60x60@2x.png", 120),
+    ("AppIcon60x60@3x.png", 180),
+    ("AppIcon76x76@2x~ipad.png", 152),
+    ("AppIcon83.5x83.5@2x~ipad.png", 167),
+];
+
+fn ios_info_plist(program: &str, icons: bool) -> String {
+    let icons = if icons {
+        "  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict>\
+         <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array>\
+         </dict></dict>\n  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict>\
+         <key>CFBundleIconFiles</key><array><string>AppIcon60x60</string>\
+         <string>AppIcon76x76</string><string>AppIcon83.5x83.5</string></array>\
+         </dict></dict>\n"
+    } else {
+        ""
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>{program}</string>
+  <key>CFBundleIdentifier</key><string>io.github.gamerecomp.vbwarioland</string>
+  <key>CFBundleName</key><string>VB Wario Land</string>
+  <key>CFBundleDisplayName</key><string>Virtual Boy Wario Land</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>{version}</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>MinimumOSVersion</key><string>14.0</string>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+  <key>UILaunchScreen</key><dict/>
+  <key>UIRequiresFullScreen</key><true/>
+  <key>UIStatusBarHidden</key><true/>
+  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>GCSupportsControllerUserInteraction</key><true/>
+  <key>UIFileSharingEnabled</key><true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+{icons}</dict>
+</plist>
+"#,
+        version = env!("CARGO_PKG_VERSION"),
+    )
+}
+
+/// A read template.
+#[derive(Debug)]
+pub struct Template<'a> {
+    pub entries: Vec<zip::StoredEntry<'a>>,
+    /// The `data/` directory's path in the zip, ending in `/`.
+    pub data: String,
+    pub system: String,
+    pub apk: bool,
+    pub appimage: bool,
+}
+
+pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
+    let entries = zip::read_stored(bytes)?;
+    let data = entries
+        .iter()
+        .find(|e| e.is_dir && (e.name == "data/" || e.name.ends_with("/data/")))
+        .map(|e| e.name.clone())
+        .ok_or("shell template: no data/ directory")?;
+    let system = entries
+        .iter()
+        .find(|e| e.name == format!("{data}{SYSTEM_FILE}"))
+        .map(|e| String::from_utf8_lossy(&e.data).trim().to_string())
+        .ok_or("shell template: no data/system (made by `recomp template`?)")?;
+    let apk = entries.iter().any(|e| e.name == "AndroidManifest.xml");
+    let appimage = entries.iter().any(|e| e.name == APPIMAGE_RUNTIME);
+    Ok(Template {
+        entries,
+        data,
+        system,
+        apk,
+        appimage,
+    })
+}
+
+/// The package's file name for a template's system.
+pub fn package_name(tpl: &Template<'_>) -> String {
+    let ext = if tpl.apk {
+        "apk"
+    } else if tpl.appimage {
+        "AppImage"
+    } else if tpl.system == "ios" {
+        "ipa"
+    } else {
+        "zip"
+    };
+    format!("{STEM}-{}.{ext}", tpl.system)
+}
+
+/// The package: the template's files (but the system marker), the dump as
+/// `data/VBWarioLand.vb` and the colour pack under its own name.
+pub fn package(
+    tpl: &Template<'_>,
+    rom: &[u8],
+    colorpack: Option<(&str, &[u8])>,
+) -> Result<Vec<u8>, Error> {
+    let io = |e: std::io::Error| e.to_string();
+    let marker = format!("{}{SYSTEM_FILE}", tpl.data);
+    let mut files: Vec<(String, &[u8])> = vec![(format!("{}{ROM_NAME}", tpl.data), rom)];
+    if let Some((name, bytes)) = colorpack {
+        if name.contains('/') || name.contains('\\') {
+            return Err(format!("{name}: a file name, not a path"));
+        }
+        files.push((format!("{}{name}", tpl.data), bytes));
+    }
+    if tpl.appimage {
+        return appimage(tpl, &files);
+    }
+    if tpl.apk {
+        let key = apk::ApkKey::builtin();
+        let mut z = zip::ZipWriter::new(apk::Chunked::new(Vec::new()));
+        for e in &tpl.entries {
+            if e.is_dir || e.name == marker {
+                continue;
+            }
+            z.file_aligned(&e.name, e.mode, &e.data, 4).map_err(io)?;
+        }
+        for (name, data) in &files {
+            z.file_aligned(name, 0o644, data, 4).map_err(io)?;
+        }
+        return apk::finish(z, &key).map_err(io);
+    }
+    let mut z = zip::ZipWriter::new(Vec::new());
+    for e in &tpl.entries {
+        if e.name == marker {
+            continue;
+        }
+        if e.is_dir {
+            z.dir(&e.name).map_err(io)?;
+        } else {
+            z.file(&e.name, e.mode, &e.data).map_err(io)?;
+        }
+    }
+    for (name, data) in &files {
+        z.file(name, 0o644, data).map_err(io)?;
+    }
+    z.finish().map_err(io)
+}
+
+/// An AppImage: the runtime, then a SquashFS image of the AppDir (the template's files below its
+/// root, the dump and the colour pack).
+fn appimage(tpl: &Template<'_>, files: &[(String, &[u8])]) -> Result<Vec<u8>, Error> {
+    use squashfs::Node;
+    use std::collections::BTreeMap;
+    let io = |e: std::io::Error| e.to_string();
+    let runtime = tpl
+        .entries
+        .iter()
+        .find(|e| e.name == APPIMAGE_RUNTIME)
+        .ok_or("AppImage template: no runtime")?;
+    let root = tpl
+        .data
+        .trim_end_matches('/')
+        .rsplit_once('/')
+        .map_or(String::new(), |(r, _)| format!("{r}/"));
+    let marker = format!("{}{SYSTEM_FILE}", tpl.data);
+    let mut tree: BTreeMap<String, Node> = BTreeMap::new();
+    let add_dirs = |tree: &mut BTreeMap<String, Node>, path: &str| {
+        let mut at = String::new();
+        for part in path.split('/').filter(|p| !p.is_empty()) {
+            if !at.is_empty() {
+                at.push('/');
+            }
+            at.push_str(part);
+            tree.entry(at.clone()).or_insert(Node::Dir);
+        }
+    };
+    let mut contents: Vec<(String, &[u8])> = Vec::new();
+    for e in &tpl.entries {
+        let Some(rel) = e.name.strip_prefix(&root) else {
+            continue;
+        };
+        if e.name == marker || rel.is_empty() {
+            continue;
+        }
+        if e.is_dir {
+            add_dirs(&mut tree, rel);
+        } else {
+            if let Some((parent, _)) = rel.rsplit_once('/') {
+                add_dirs(&mut tree, parent);
+            }
+            let mode = (e.mode & 0o777) as u16;
+            tree.insert(
+                rel.to_string(),
+                Node::File {
+                    size: e.data.len() as u64,
+                    mode: if mode == 0 { 0o644 } else { mode },
+                },
+            );
+            contents.push((rel.to_string(), &e.data[..]));
+        }
+    }
+    for (name, data) in files {
+        let rel = name.strip_prefix(&root).unwrap_or(name).to_string();
+        if let Some((parent, _)) = rel.rsplit_once('/') {
+            add_dirs(&mut tree, parent);
+        }
+        tree.insert(
+            rel.clone(),
+            Node::File {
+                size: data.len() as u64,
+                mode: 0o644,
+            },
+        );
+        contents.push((rel, data));
+    }
+    let mut out = runtime.data.to_vec();
+    let mut sq = squashfs::SquashWriter::new(&mut out, tree).map_err(io)?;
+    for (path, data) in &contents {
+        sq.file(path, data).map_err(io)?;
+    }
+    sq.finish().map_err(io)?;
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn names(z: &[u8]) -> Vec<String> {
+        zip::read_stored(z)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    }
+
     #[test]
-    fn packages_hold_the_shell_and_the_files() {
-        let input = Input {
-            stem: "Game",
-            title: "A Game",
-            shell: b"program",
-            rom: ("game.vb", b"rom bytes"),
-            colorpack: Some(("game.vbcp", b"colours")),
+    fn zip_packages_hold_the_shell_the_dump_and_the_pack() {
+        let tpl = make_template("linux", "vbwarioland", b"#!shell", None, &[]).unwrap();
+        let t = template(&tpl).unwrap();
+        assert_eq!(t.system, "linux");
+        let pkg = package(&t, b"ROM", Some(("pack.vbcp", b"colours"))).unwrap();
+        let n = names(&pkg);
+        assert!(n.contains(&"VBWarioLand/vbwarioland".to_string()));
+        assert!(n.contains(&"VBWarioLand/data/VBWarioLand.vb".to_string()));
+        assert!(n.contains(&"VBWarioLand/data/pack.vbcp".to_string()));
+        assert!(!n.iter().any(|x| x.ends_with("data/system")));
+        let e = zip::read_stored(&pkg).unwrap();
+        let shell = e
+            .iter()
+            .find(|e| e.name == "VBWarioLand/vbwarioland")
+            .unwrap();
+        assert_eq!(shell.mode & 0o111, 0o111, "the program stays executable");
+        assert_eq!(package_name(&t), "VBWarioLand-linux.zip");
+    }
+
+    #[test]
+    fn macos_and_ios_are_apps() {
+        let t = make_template("macos", "vbwarioland", b"prog", None, &[]).unwrap();
+        let pkg = package(&template(&t).unwrap(), b"ROM", None).unwrap();
+        assert!(names(&pkg).contains(&"VBWarioLand.app/Contents/MacOS/data/VBWarioLand.vb".into()));
+        let t = make_template("ios", "vbwarioland", b"prog", None, &[]).unwrap();
+        let tt = template(&t).unwrap();
+        let pkg = package(&tt, b"ROM", None).unwrap();
+        assert!(names(&pkg).contains(&"Payload/VBWarioLand.app/data/VBWarioLand.vb".into()));
+        assert_eq!(package_name(&tt), "VBWarioLand-ios.ipa");
+    }
+
+    #[test]
+    fn an_appimage_is_the_runtime_then_a_squashfs() {
+        let parts = AppImageParts {
+            runtime: b"RUNTIME!",
+            icon_svg: b"<svg/>",
         };
-        let z = package(System::Linux, &input);
-        let names = zip::names(&z);
-        assert_eq!(
-            names,
-            ["Game/game", "Game/data/game.vb", "Game/data/game.vbcp"]
-        );
-        let z = package(System::Windows, &input);
-        assert_eq!(zip::names(&z)[0], "Game/game.exe");
-        let z = package(System::Macos, &input);
-        assert!(zip::names(&z).contains(&"Game.app/Contents/MacOS/Game".to_string()));
+        let t = make_template("linux", "vbwarioland", b"prog", Some(parts), &[]).unwrap();
+        let tt = template(&t).unwrap();
+        assert!(tt.appimage);
+        let img = package(&tt, b"ROM", None).unwrap();
+        assert!(img.starts_with(b"RUNTIME!"));
+        // SquashFS 4.0's magic right after the runtime.
+        assert_eq!(&img[8..12], b"hsqs");
+        assert_eq!(package_name(&tt), "VBWarioLand-linux.AppImage");
+    }
+
+    #[test]
+    fn an_apk_is_signed() {
+        // A minimal APK shell: the manifest and a library.
+        let mut z = zip::ZipWriter::new(Vec::new());
+        z.file("AndroidManifest.xml", 0o644, b"<manifest/>")
+            .unwrap();
+        z.file("lib/arm64-v8a/libmain.so", 0o644, b"ELF").unwrap();
+        let shell = z.finish().unwrap();
+        let t = make_template("android", "", &shell, None, &[]).unwrap();
+        let tt = template(&t).unwrap();
+        assert!(tt.apk);
+        let apk = package(&tt, b"ROM", Some(("pack.vbcp", b"c"))).unwrap();
+        apk::verify(&mut std::io::Cursor::new(&apk)).unwrap();
+        assert!(names(&apk).contains(&"assets/data/VBWarioLand.vb".into()));
+        assert!(names(&apk).contains(&"assets/data/pack.vbcp".into()));
     }
 }

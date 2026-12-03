@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "rc-convert"
-description = "The converter: the player's dump to a package for every system of platforms.json"
+description = "The converter: shell templates and the player's dump to packages for every system of platforms.json, without a compiler"
 version.workspace = true
-edition.workspace = true
+edition = "2024"
 license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-rc-vb.workspace = true
+crc32fast = "1"
+sha2.workspace = true
+miniz_oxide = "0.8"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true
