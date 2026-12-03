@@ -19,4 +19,5 @@ wasm-bindgen --target web --no-typescript --out-dir "$site/pkg" \
     "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/vbwarioland_web.wasm"
 cp web/index.html web/player.js web/style.css "$site/"
 cp platforms.json "$site/"
+cp tools/icons/vbwarioland.svg "$site/icon.svg"
 echo "build-web: $site"

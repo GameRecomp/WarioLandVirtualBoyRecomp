@@ -110,7 +110,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
 - [ ] CI green on GitHub (not pushed yet)
 - [ ] SDL3 from source, linked statically (`--features sdl-static`), built and run here
-- [ ] Icon (`tools/icons/vbwarioland.svg`, a drawing of our own: no Nintendo artwork)
+- [x] Icon (`tools/icons/vbwarioland.svg`, a drawing of our own: no Nintendo artwork): the page's icon
+- [ ] The icon in the window (SDL, rasterised at build time), the macOS bundle and the Windows executable
 
 ### M1 – Interpreter and hardware
 
