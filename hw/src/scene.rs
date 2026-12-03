@@ -39,7 +39,7 @@ pub struct Quad {
     /// Horizontal disparity in pixels: the left eye sees it at `x - parallax`, the right eye at
     /// `x + parallax`. Positive is behind the screen.
     pub parallax: i16,
-    /// [`eyes`]: some games draw a picture per eye instead of one with parallax.
+    /// [`eyes`]: a game may give each eye a separate image rather than one image with parallax.
     pub eyes: u8,
     /// The world (0–31) it comes from, for grouping and debugging.
     pub world: u8,

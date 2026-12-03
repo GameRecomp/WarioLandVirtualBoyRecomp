@@ -84,7 +84,7 @@ pub struct ColorPackEntry {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Discover {
-    /// Entry points as hex addresses (`"fff9e956"`).
+    /// Entry points as hex addresses (`"07001000"`).
     #[serde(default)]
     pub seeds: Vec<String>,
     /// Places that are data, not code (hex addresses): the discovery never decodes there.
