@@ -79,6 +79,9 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 - **Code (second session, 2026-12-03: into the first level, then walking, jumping and turning there)**:
   22 581 addresses executed; the discovery finds 59 405 instructions (196 KB) with the trace, and the same
   without it after 7 more seeds (200). Lifted, 13 522 instructions of the session still run interpreted.
+  The session is made by script (3500 frames, then kept as `traces/level1.txt` with `RC_RECORD`, and its
+  hashes as `traces/level1-interp.hash` with `RC_MODE=interp RC_FRAMEHASH`):
+  `RC_INPUT=200:s:5,400:s:5,600:s:5,800:s:5,1000:s:5,1200:s:5,1400:s:5,1600:s:5,2050:r:700,2200:a:15,2350:a:15,2500:a:25,2650:a:15,2800:l:150,2960:r:500,3100:a:20,3300:a:20`.
 - **Where the code lies** (`recomp discover`, per 64 KiB region): all of it in `0x120000..0x1F0000` of the
   image (up to 57 % of a region), the reset jump at the very end; the first 1.1 MiB holds no code the
   discovery finds and little fill (graphics, maps and sound data, by its look: **(open)** whether any code

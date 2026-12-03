@@ -10,12 +10,16 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 ## State (2026-12-03)
 
 M1 nearly done: the interpreter and the whole Virtual Boy play the game into its first level (scripted),
-in colour, with sound. M2/M3: `recomp discover|seeds|lift` (seeds.txt lets the discovery find all code
-without traces); lifted code gives the same frame hashes as the interpreter at ~500 frames a second. M8:
-the browser player (one wasm-bindgen module, interpreter) gives the native hashes in headless Firefox.
-M7: `recomp convert` makes zips for Linux, Windows and macOS (checked on Linux); a release workflow builds
-the templates. M6: settings file. Next: a whole playthrough traced and seeded (M2/M4), saves, Android and iOS
-packages, `rc-emit-native` and `rc-emit-wasm`, colour pack step 2, CI on GitHub (not pushed yet).
+in colour, with sound; a save is made and loaded. M2/M3: `recomp discover|seeds|lift` (seeds.txt lets the
+discovery find all code without traces; `codemap.json` and coverage per region); lifted code gives the same
+frame hashes as the interpreter. M5: waiting loops skipped exactly (`rc_runtime::idle`). M6b: the layers
+equal the frame buffers over a session (`RC_CHECK_LAYERS`); colour step 3 (the right eye's own pictures).
+M8: the browser player gives the native hashes in headless Firefox. M7: `recomp convert` makes zips for
+Linux, Windows and macOS; a release workflow builds the templates. M6: settings (keys, tilt source, vsync),
+touch buttons drawn by the renderer. The recorded session lives in `traces/` (git-ignored: make it again
+with the `RC_INPUT` script in RESEARCH.md if it is gone). Next: a whole playthrough traced and seeded
+(M2/M4), Android and iOS packages, `rc-emit-native` and `rc-emit-wasm`, colour pack step 2, the VIP's
+drawing time, CI on GitHub (not pushed yet).
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb

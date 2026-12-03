@@ -56,7 +56,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-convert` | `recomp/crates/rc-convert` | zips | Packages: the shell template with the dump and the colour pack (a stored zip of our own). |
 | `rc-cli` | `recomp/crates/rc-cli` | done | `recomp`: identify, info, colorpack, discover, seeds, lift, convert, disasm. |
 | `rc-abi` | `runtime/abi` | done | The CPU state with fixed offsets, PSW bits, the integer operations with their flags. |
-| `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code. |
+| `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code, waiting loops skipped (`idle`). |
 | `rc-hw` | `hw` | done | VIP (drawing, display, layers), VSU, timer, game pad, colours from a pack, the scene. |
 | `rc-render` | `render` | done | The wgpu renderer: layers, views, tilt; a test scene. |
 | `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
@@ -189,7 +189,7 @@ hw/                     VIP, VSU, timer, pad, colours, the scene (rc-hw)
 platform/               SDL3 I/O, the wgpu surface, tilt, touch, settings, offscreen, null (rc-platform)
 recomp/crates/          the recompiler and the `recomp` CLI
 render/                 the wgpu renderer (rc-render)
-runtime/                machine, interpreter, dispatcher (rc-runtime); runtime/abi/ (rc-abi)
+runtime/                machine, interpreter, dispatcher, idle (rc-runtime); runtime/abi/ (rc-abi)
 tools/                  audit.sh, hooks/, build-web, web-test/
 web/                    the browser page
 orig/ generated/ traces/   yours and local (git-ignored)
