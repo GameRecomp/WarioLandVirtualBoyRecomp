@@ -54,7 +54,8 @@ const SYSTEM_FILE: &str = "system";
 
 /// A template: the shell `shell_name` (its bytes) for `system`. With `appimage` (Linux) the
 /// package becomes an AppImage; an Android shell is an APK already (`tools/build-android`); an
-/// iOS shell is the program, put into an app; `icons` are the iOS app's PNGs.
+/// iOS shell is the program, put into an app. `icons`: the iOS app's PNGs ([`IOS_ICON_SIZES`]),
+/// or for macOS the bundle's `.icns`.
 pub fn make_template(
     system: &str,
     shell_name: &str,
@@ -126,12 +127,18 @@ pub fn make_template(
         let app = format!("{STEM}.app/");
         z.dir(&app).map_err(io)?;
         z.dir(&format!("{app}Contents/")).map_err(io)?;
+        let icns = icons.iter().find(|(n, _)| n.ends_with(".icns"));
         z.file(
             &format!("{app}Contents/Info.plist"),
             0o644,
-            info_plist(shell_name).as_bytes(),
+            info_plist(shell_name, icns.map(|(n, _)| n.as_str())).as_bytes(),
         )
         .map_err(io)?;
+        if let Some((name, bytes)) = icns {
+            z.dir(&format!("{app}Contents/Resources/")).map_err(io)?;
+            z.file(&format!("{app}Contents/Resources/{name}"), 0o644, bytes)
+                .map_err(io)?;
+        }
         let macos = format!("{app}Contents/MacOS/");
         z.dir(&macos).map_err(io)?;
         z.file(&format!("{macos}{shell_name}"), 0o755, shell)
@@ -158,7 +165,10 @@ fn finish_data(mut z: zip::ZipWriter<Vec<u8>>, root: &str, system: &str) -> Resu
     z.finish().map_err(io)
 }
 
-fn info_plist(program: &str) -> String {
+fn info_plist(program: &str, icon: Option<&str>) -> String {
+    let icon = icon.map_or(String::new(), |i| {
+        format!("  <key>CFBundleIconFile</key><string>{i}</string>\n")
+    });
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -175,7 +185,7 @@ fn info_plist(program: &str) -> String {
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
   <key>NSHighResolutionCapable</key><true/>
-</dict>
+{icon}</dict>
 </plist>
 "#,
         version = env!("CARGO_PKG_VERSION"),

@@ -105,6 +105,7 @@ impl Window {
             if window.is_null() {
                 return Err(error("SDL_CreateWindow"));
             }
+            set_icon(window);
             (window, handles::get(window)?)
         };
 
@@ -484,6 +485,26 @@ impl Window {
         self.queue.submit([encoder.finish()]);
         self.queue.present(texture);
         true
+    }
+}
+
+/// The program's icon on the window (and the task bar).
+fn set_icon(window: *mut SDL_Window) {
+    let mut px = crate::icon::rgba(64);
+    // SAFETY: the surface points at `px` (64 × 64 RGBA, alive across the calls); SDL copies the
+    // icon, and the surface is destroyed before `px` goes.
+    unsafe {
+        let s = SDL_CreateSurfaceFrom(
+            64,
+            64,
+            SDL_PIXELFORMAT_RGBA32,
+            px.as_mut_ptr().cast(),
+            64 * 4,
+        );
+        if !s.is_null() {
+            SDL_SetWindowIcon(window, s);
+            SDL_DestroySurface(s);
+        }
     }
 }
 

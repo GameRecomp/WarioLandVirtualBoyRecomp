@@ -18,6 +18,7 @@ pub mod sdl;
 #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
 pub mod offscreen;
 
+pub mod icon;
 pub mod null;
 pub mod png;
 pub mod settings;

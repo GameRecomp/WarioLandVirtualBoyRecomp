@@ -112,7 +112,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] SDL3 from source, linked statically (`--features sdl-static`), built and run here (the program needs
       only libc, libm and libgcc)
 - [x] Icon (`tools/icons/vbwarioland.svg`, a drawing of our own: no Nintendo artwork): the page's icon
-- [ ] The icon in the window (SDL, rasterised at build time), the macOS bundle and the Windows executable
+- [x] The icon drawn in code (`rc_platform::icon`, the SVG's shapes): on the window and task bar (SDL), in
+      the macOS bundle (`.icns`), the iOS app's PNGs (both made by `recomp template`); the Windows
+      executable's own icon would need a resource compiler (the window's icon shows in the task bar)
 
 ### M1 – Interpreter and hardware
 

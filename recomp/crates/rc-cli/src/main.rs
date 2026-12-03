@@ -448,7 +448,15 @@ fn template_cmd(args: &[String]) -> Result<(), String> {
         (None, None) => None,
         _ => return Err("an AppImage template needs --appimage-runtime and --icon".into()),
     };
-    let zip = rc_convert::make_template(&system, &name, &shell, parts, &[])?;
+    let icons: Vec<(String, Vec<u8>)> = match system.as_str() {
+        "macos" => vec![("vbwarioland.icns".into(), rc_platform::icon::icns())],
+        "ios" => rc_convert::IOS_ICON_SIZES
+            .iter()
+            .map(|&(n, size)| (n.to_string(), rc_platform::icon::png(size)))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let zip = rc_convert::make_template(&system, &name, &shell, parts, &icons)?;
     std::fs::write(&out, zip).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("{}", out.display());
     Ok(())
