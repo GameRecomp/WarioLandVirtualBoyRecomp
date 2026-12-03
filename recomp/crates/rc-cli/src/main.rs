@@ -26,6 +26,8 @@ USAGE:
                                        the code map: what the descent and the run traces find
     recomp lift [--trace FILE]... ROM  the code map as Rust into generated/<game>/ (never commit it);
                                        the next build of the shell includes it
+    recomp seeds --trace FILE... ROM   the roots the traces add (games/<game>/seeds.txt): with them
+                                       the discovery finds the same code without traces
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
                                        commit, paste or upload it (CONTRIBUTING.md)";
 
@@ -282,6 +284,63 @@ fn lift(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The fewest roots with which a discovery without traces finds the code the traces found.
+fn seeds(args: &[String]) -> Result<(), String> {
+    let c = load_code(args)?;
+    let mask = (c.rom.len() - 1) as u32;
+    let with = rc_discover::discover(&c.rom, &c.seeds, &c.trace);
+    let none = rc_discover::trace::Trace::default();
+    // Roots: the traced jump-table targets and interrupt entries, then whatever is still missing.
+    let mut roots: std::collections::BTreeSet<u32> = c.trace.entries.iter().copied().collect();
+    roots.extend(c.trace.jumps.iter().map(|j| j.1));
+    loop {
+        let list: Vec<u32> = c
+            .seeds
+            .iter()
+            .copied()
+            .chain(roots.iter().copied())
+            .collect();
+        let map = rc_discover::discover(&c.rom, &list, &none);
+        let missing = with
+            .insns
+            .keys()
+            .find(|o| !map.insns.contains_key(o))
+            .copied();
+        match missing {
+            Some(o) => {
+                roots.insert(0x0700_0000 | (o & mask));
+            }
+            None => {
+                println!(
+                    "{} seeds: {} instructions found without traces ({} with them)",
+                    roots.len(),
+                    map.insns.len(),
+                    with.insns.len()
+                );
+                break;
+            }
+        }
+    }
+    let cat = catalog()?;
+    let game = cat
+        .identify(&c.rom)
+        .ok_or("not a pinned dump")?
+        .game
+        .game
+        .id
+        .clone();
+    let mut text = String::from(
+        "# Block starts the run traces saw that the descent cannot reach alone (recomp seeds).\n",
+    );
+    for r in &roots {
+        text.push_str(&format!("{r:08x}\n"));
+    }
+    let path = Path::new("games").join(&game).join("seeds.txt");
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("{}", path.display());
+    Ok(())
+}
+
 fn disasm(rom: &str, addr: &str, count: Option<&String>) -> Result<(), String> {
     let b = read(Path::new(rom))?;
     let rom = rc_vb::Rom::new(&b)?;
@@ -313,6 +372,7 @@ fn main() -> ExitCode {
         Some("colorpack") => colorpack(&args[1..]),
         Some("discover") => discover(&args[1..]),
         Some("lift") => lift(&args[1..]),
+        Some("seeds") => seeds(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");

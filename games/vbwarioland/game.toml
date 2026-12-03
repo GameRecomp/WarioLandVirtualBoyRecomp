@@ -45,4 +45,8 @@ sha256 = "8513b61aba437864bfd6db05f82074e96459d741a5c501c582256ef4043c64bf"
 # hex addresses; filled in from the analysis and from run traces (docs/DEVELOPMENT.md).
 [discover]
 seeds = []
+# The block starts the run traces saw that the descent cannot reach alone (through jump tables, the
+# reset code's computed jump, interrupt entries), so the converter, which has no traces, finds the
+# same code: written by `recomp seeds` (docs/DEVELOPMENT.md). Addresses only.
+seeds_file = "seeds.txt"
 data = []
