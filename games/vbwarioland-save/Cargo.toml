@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "vbwarioland-save"
+description = "A save editor for Virtual Boy Wario Land's cartridge RAM: the three files, their eight copies and sums, every value by name, every byte raw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vbwlsave"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vbwlsave"
+path = "src/main.rs"
+
+[dev-dependencies]
+rc-runtime.workspace = true
+rc-manifest.workspace = true
+
+[lints]
+workspace = true

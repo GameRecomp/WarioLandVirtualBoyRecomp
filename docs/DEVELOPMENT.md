@@ -101,6 +101,19 @@ tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed, ha
 The test needs `traces/level1.txt` and `traces/level1-interp.hash` (a recorded session and its interpreted
 hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox reads only the home directory).
 
+### Saves
+
+`VBWarioLand.sav` in the user directory is the cartridge RAM (SAVES.md). `vbwlsave` shows and edits it:
+
+```sh
+cargo run --release -p vbwarioland-save -- show VBWarioLand.sav
+cargo run --release -p vbwarioland-save -- set VBWarioLand.sav coins=99999 2.lives=9 --in-place
+cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a save changed, by name
+```
+
+`games/vbwarioland-save/tests/in_game.rs` loads an edited save in the game (interpreted; needs the dump in
+`orig/`) and checks that the game took every value: `cargo test --release -p vbwarioland-save`.
+
 ## Run options
 
 | Option | Meaning |
@@ -122,6 +135,8 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (interpreter only; default `traces/run-<pid>.txt`) |
 | `RC_TRACE=misses` | ROM addresses the interpreter ran in lifted mode |
 | `RC_CHECK_LAYERS=1` | every frame, both eyes composed from the layers against the VIP's frame buffers, pixel for pixel; stops at the first difference (no colour pack in such a run) |
+| `RC_TRACE=sram` | the cartridge RAM's reads and writes, a line per run of accesses by the same code (frame, pc, offset, values) |
+| `RC_POKE=N:ADDR=VALUE[/W],...` | write VALUE (hexadecimal; W bytes: 1, 2, 4) at the CPU address ADDR before frame N, for research |
 | `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |

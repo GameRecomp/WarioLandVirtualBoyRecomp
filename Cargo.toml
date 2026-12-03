@@ -14,6 +14,7 @@ members = [
   "platform",
   "games/vbwarioland",
   "games/vbwarioland-web",
+  "games/vbwarioland-save",
   "games/vbwarioland/lifted/shard*",
 ]
 

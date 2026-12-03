@@ -1,0 +1,62 @@
+# Virtual Boy Wario Land's saves
+
+The cartridge RAM, as found by watching the game save and load (`RC_TRACE=sram`), by following where it
+copies from, and by changing single values (`RC_POKE`, edited saves) and looking at what the game shows
+(2026-12-03). The editor `vbwlsave` (`games/vbwarioland-save`) reads and writes all of it; its in-game
+test loads an edited save in the game and checks every value it set.
+
+```sh
+cargo run --release -p vbwarioland-save -- show VBWarioLand.sav
+cargo run --release -p vbwarioland-save -- set VBWarioLand.sav coins=99999 lives=99 2.stage=5 --in-place
+cargo run --release -p vbwarioland-save -- help
+```
+
+The shell keeps the cartridge RAM as `VBWarioLand.sav` in the user directory (DEVELOPMENT.md): 64 KiB, the
+RAM's address range with both byte lanes of the 16-bit bus.
+
+## Width
+
+The game uses the cartridge RAM as eight bits wide: it reads and writes the bytes on even addresses only.
+It stores a 16-bit value as two halfword stores, the value and the value shifted right by eight, so its low
+byte lands at an address and its high byte two addresses on. The odd addresses carry what those stores
+leave and are never read. Byte *d* of a record is at the record's address + 2·*d*.
+
+## Layout
+
+| Address | What |
+|---|---|
+| 0x000, 0x050, 0x0A0 | files 1, 2, 3: a record of 32 bytes (64 addresses), its sum at +0x40 (4 bytes) |
+| 0x0F0 | the file played last (0–2) |
+| 0x0F2 | 1 when the header is valid (the game reads the brightness only then) |
+| 0x0F4 | the brightness (0–5, 3 by default) |
+| 0x100–0x7FF | seven more copies of each file: file *n*'s copy *c* at its address + 0x100·*c* |
+
+The automatic-pause option is not saved. At its start the game writes zeros at 0x8000 and 0x9000
+(apparently a check of the RAM, not save data).
+
+**Sum**: the record's 16 words (32-bit, as read from the 64 addresses) masked to 0x00FF00FF, added; stored as
+four bytes, low first, at +0x40, +0x42, +0x44, +0x46.
+
+**Loading** (at power on): for each file the game takes the first of its eight copies whose marker
+(byte 22) is 1 and whose sum matches; if none is, the file is filled with 0xFF (empty). **Saving**: when a
+file is begun and then every frame while a level runs, the game writes the record of the file being
+played, its sum, and copies the 72 addresses to the seven other places.
+
+## A file's record
+
+Each value is a copy of where the game keeps it in WRAM (in brackets).
+
+| Byte | Size | Key | Contents |
+|---|---|---|---|
+| 0 | 4 | `events` | story and progress flags (0x05002E60): 0x05 when begun, 0x07 after the story, 0x1F by the first level |
+| 4 | 4 | `time` | play time in frames of 1/50 s, counted while a level runs (0x0500B980) |
+| 8 | 4 | `coins` | the coin total, at most 99 999 (0x0500B988): a level's coins (0x050087A8, the HUD's) are counted into it one by one; a game over halves it and sets three lives |
+| 12 | 2 | `lives` | lives (0x050087A4, the HUD's) |
+| 14 | 1 | `mode` | 0 or 1 (0x0500B984), set from progress flags; 1 changes the gargoyle over the file's door and the enemies **(open: its meaning; perhaps the harder second round)** |
+| 15 | 1 | `stage` | the stage reached (0x0500B985), the number on the file's door; the stage map raises it up to 13 as stages open |
+| 16 | 1 | `b16` | 0x050087B0, drawn as a number on some screen **(open)** |
+| 17–21 | 1 each | `b17`–`b21` | 0x05009090–0x05009094, game state **(open)** |
+| 22–23 | 2 | `marker` | 1, 1 |
+| 24–31 | | | unused (0xFF), in the sum |
+
+Not saved: the level's coins and hearts (0x050087A8, 0x050087A6) and the level timer (minutes at 0x050087AA).

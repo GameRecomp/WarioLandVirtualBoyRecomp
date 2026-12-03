@@ -178,7 +178,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 - [ ] A playthrough lifted, misses logged and seeded until there are none in ROM code
 - [x] Recorded sessions replayed on both and compared frame by frame (the first level's start)
-- [ ] Saving and loading, every part of the game
+- [x] The save format in full (docs/SAVES.md) and a save editor, `vbwlsave` (`games/vbwarioland-save`): every
+      file, copy, sum and the header, values by name, every byte raw; its in-game test loads an edited save
+- [ ] Saving and loading, every part of the game (played through)
 
 ### M5 – Performance
 

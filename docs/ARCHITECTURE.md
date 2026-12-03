@@ -62,6 +62,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
 | `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
 | `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
+| `vbwarioland-save` | `games/vbwarioland-save` | done | `vbwlsave`, the save editor (SAVES.md). |
 
 ## Pipeline (recomp/)
 
@@ -103,7 +104,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 - **Frames**: after `run_frame` the shell takes the scene (`Machine::scene`), the sound (`take_audio`) and
   gives them to the host, which shows them, returns the buttons and paces.
 - **Saves**: cartridge RAM goes to `<user dir>/VBWarioLand.sav` a second after the game last wrote it and at
-  the end (headless runs only with `RC_USER_DIR`).
+  the end (headless runs only with `RC_USER_DIR`); its layout is in SAVES.md, `vbwlsave` edits it.
 
 ## Hardware (hw/, crate `rc-hw`)
 
@@ -185,6 +186,7 @@ colorpack/              VBoyColor's .vbcp, read clean-room (rc-colorpack)
 docs/                   PLAN, ARCHITECTURE, RENDERING, DEVELOPMENT, TARGETS, RESEARCH
 games/vbwarioland/      game.toml, seeds.txt, the shell, the lifted-code shards
 games/vbwarioland-web/  the browser player
+games/vbwarioland-save/ the save editor (vbwlsave)
 hw/                     VIP, VSU, timer, pad, colours, the scene (rc-hw)
 platform/               SDL3 I/O, the wgpu surface, tilt, touch, settings, offscreen, null (rc-platform)
 recomp/crates/          the recompiler and the `recomp` CLI

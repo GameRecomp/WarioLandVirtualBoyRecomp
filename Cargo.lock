@@ -1129,6 +1129,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vbwarioland-save"
+version = "0.1.0"
+dependencies = [
+ "rc-manifest",
+ "rc-runtime",
+]
+
+[[package]]
 name = "vbwarioland-shard-00"
 version = "0.1.0"
 dependencies = [
