@@ -98,7 +98,11 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 1. **Drawing (open).** Does the game draw into the frame buffers with the CPU? Which world modes does it use
    (H-bias, affine)? Does it draw pictures per eye (its title is said to)? Does it change world attributes
    while the hardware draws?
-2. **Saves (open).** The size and data width of the cartridge RAM and how the game saves.
+2. **Saves (answered in part).** The game writes the cartridge RAM when a file is begun at the file select
+   (before the story scene): bytes in the first 0x746 only, both bytes of a halfword used (so not an 8-bit
+   RAM on even addresses alone, as far as this shows). Loaded on the next start, the file select shows
+   the file as begun (a mark on its door). When it saves later (levels cleared, treasures) and the RAM's
+   real size **(open)**.
 3. **Code (answered in part).** The instructions it uses and its jump tables, as far as traced (above);
    code copied to WRAM, and the rest of the game, **(open)**.
 4. **Timing (open).** The exact display rate (about 50 Hz) and the VIP timing the game depends on.

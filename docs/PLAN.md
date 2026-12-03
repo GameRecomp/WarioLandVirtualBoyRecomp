@@ -144,7 +144,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The game boots interpreted: the precaution screen, the automatic-pause option, the file select, in
       colour from the pack (scripted Start presses), with sound
 - [x] Into the first level by scripted input: walking, jumping, scrolling, an enemy, a life lost
-- [ ] Through the first level; a save made and loaded; played by hand
+- [x] A save made (a file begun at the file select writes the cartridge RAM) and loaded (the next start's
+      file select shows the file as begun)
+- [ ] Through the first level; played by hand
 - [x] Scripted runs (`RC_INPUT`, `RC_FRAMES`, `RC_SCREENSHOT`), `RC_TRACE=state` and `RC_TRACE=pc`
 - [x] Frame hashes (`RC_FRAMEHASH`), sessions recorded (`RC_RECORD`) and replayed (`RC_INPUT=@file`)
       identically, `RC_TRACE=code` for the discovery
