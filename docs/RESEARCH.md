@@ -101,6 +101,9 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
   Skipped up to the next hardware event (`rc_runtime::idle`), 67 % of all cycles go by without running.
   The next busiest wait counts its passes in a WRAM word (a store each pass); skipped too since, 80 % of
   all cycles go by without running.
+- **WCR**: the game writes 1 (the ROM at one wait state) once, about 13 ms after power on.
+- **Drawing time** now follows the content (`Vip::draw_cost`); the recorded session plays as before, its
+  hashes differ from frame 251 on (the game's waits end at other times), the new ones are the reference.
 - **No code in WRAM** in the sessions: every instruction the lifted code leaves to the interpreter is in
   ROM, inside a block where an interrupt returned.
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix

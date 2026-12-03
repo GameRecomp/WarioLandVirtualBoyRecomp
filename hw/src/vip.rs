@@ -10,8 +10,8 @@
 //! **Display**: a display frame lasts 20 ms: frame clock high at 0 ms, the left picture from 3 to
 //! 8 ms, the clock low at 10 ms, the right picture from 13 to 18 ms. After the right picture the
 //! frame is handed to the host ([`Vip::frame_done`]). A game frame lasts `FRMCYC + 1` display
-//! frames. The drawing's 28 row groups are spread over 2.8 ms (the time an empty frame takes)
-//! **(open: the time drawing really takes for the game's content)**.
+//! frames. The drawing takes as long as its content makes it ([`Vip::draw_cost`], from published
+//! measurements of the hardware), its 28 row groups spread evenly over that time.
 //!
 //! Layer pixels are kept as *tags* (shade, character, texel) and turned into colours when the
 //! frame is shown, so brightness changes and colour packs apply to what is on display.
@@ -23,9 +23,12 @@ use std::sync::Arc;
 /// CPU cycles (20 MHz) per display frame (20 ms).
 pub const FRAME_CYCLES: u32 = 400_000;
 const MS: u32 = 20_000;
-/// One row group of the drawing (100 µs).
-const GROUP_CYCLES: u32 = 2_000;
-const DRAW_CYCLES: u32 = 28 * GROUP_CYCLES;
+/// The drawing's time at most: it ends before the next display frame starts (a longer one would
+/// run into it on the hardware, with TIMEERR; not modelled).
+const DRAW_MAX: u32 = FRAME_CYCLES - 4 * MS;
+/// The drawing's time with nothing to draw (the hardware's measured cost of an empty frame).
+#[cfg(test)]
+const DRAW_EMPTY: u32 = 54_688 + 308;
 
 /// VRAM: frame buffers, characters, background maps, world attributes, column tables, objects.
 pub const VRAM_SIZE: usize = 0x4_0000;
@@ -284,6 +287,8 @@ pub struct Vip {
     /// The pair drawn last (or being drawn).
     draw_buf: usize,
     drawing: bool,
+    /// How long the drawing under way takes (cycles).
+    draw_cycles: u32,
     sbcount: u8,
     /// The pair on display.
     disp_buf: usize,
@@ -327,6 +332,7 @@ impl Default for Vip {
             game_count: 0,
             draw_buf: 1,
             drawing: false,
+            draw_cycles: 56_000,
             sbcount: 0,
             disp_buf: 0,
             fclk: false,
@@ -370,8 +376,9 @@ impl Vip {
             }
         };
         if self.drawing {
-            consider((p / GROUP_CYCLES + 1) * GROUP_CYCLES);
-            consider(DRAW_CYCLES);
+            // The next row group's start (group g at g/28 of the drawing), or the end.
+            let g = self.group_at(p) + 1;
+            consider(self.group_time(g.min(28)));
         }
         for t in [3 * MS, 8 * MS, 10 * MS, 13 * MS, 18 * MS] {
             consider(t);
@@ -400,12 +407,15 @@ impl Vip {
             self.frame_start();
             return;
         }
-        if self.drawing && p.is_multiple_of(GROUP_CYCLES) && p <= DRAW_CYCLES {
-            if p == DRAW_CYCLES {
+        if self.drawing {
+            if p == self.draw_cycles {
                 self.drawing = false;
                 self.intpnd |= int::XPEND;
             } else {
-                self.group((p / GROUP_CYCLES) as u8);
+                let g = self.group_at(p);
+                if g > 0 && self.group_time(g) == p {
+                    self.group(g as u8);
+                }
             }
         }
         let shown = self.disp && self.synce;
@@ -424,6 +434,121 @@ impl Vip {
             }
             _ => {}
         }
+    }
+
+    /// When row group `g` (0–28; 28: the end) of the drawing starts.
+    fn group_time(&self, g: u32) -> u32 {
+        (u64::from(self.draw_cycles) * u64::from(g) / 28) as u32
+    }
+
+    /// The row group under way at `p`.
+    fn group_at(&self, p: u32) -> u32 {
+        (0..28)
+            .rev()
+            .find(|&g| self.group_time(g) <= p)
+            .unwrap_or(0)
+    }
+
+    /// How long drawing the current worlds takes, in CPU cycles, by the costs measured on the
+    /// hardware (published by the Virtual Boy community, skyfloogle's "VIP timing"): a base for
+    /// the frame, then per world by its kind: normal backgrounds by the 8-row strips and tiles
+    /// they cover, H-bias by rows and the tiles their spread covers, affine by rows and pixels,
+    /// object groups by object and strip. The small corrections per strip are left out.
+    pub fn draw_cost(&self) -> u32 {
+        let mut c: u64 = 54_688;
+        let mut object_worlds = 0u32;
+        let mut group = 3usize;
+        for w in (0..32usize).rev() {
+            let a = 0x3_d800 + w * 32;
+            let head = self.hw(a);
+            if head & 0x40 != 0 {
+                c += 308;
+                break;
+            }
+            if head & 0xc000 == 0 {
+                c += 561;
+                continue;
+            }
+            let field = |i: usize| self.hw(a + i * 2);
+            let mode = (head >> 12) & 3;
+            if mode == 3 {
+                object_worlds += 1;
+                c += 757;
+                // Every fourth object world from the fifth costs much more.
+                if object_worlds >= 5 && (object_worlds - 5).is_multiple_of(4) {
+                    c += 28_896;
+                }
+                c += u64::from(self.objects_cost(group));
+                group = (group + 3) & 3;
+                continue;
+            }
+            let gy = sext(field(3), 16);
+            let w_px = if mode == 2 {
+                i32::from(field(7) & 0x3ff)
+            } else {
+                sext(field(7), 13)
+            } + 1;
+            let mut h = sext(field(8), 16) + 1;
+            if mode != 2 && (1..8).contains(&h) {
+                h = 8;
+            }
+            if w_px <= 0 || h <= 0 {
+                c += 561;
+                continue;
+            }
+            let (top, bottom) = (gy.max(0), (gy + h).min(EYE_H as i32));
+            let rows = (bottom - top).max(0) as u64;
+            let w_px = w_px.min(EYE_W as i32 * 4) as u64;
+            match mode {
+                2 => c += 908 + 80 * rows + 4 * w_px.min(EYE_W as u64) * rows,
+                1 => {
+                    let mp = u64::from(sext(field(5), 15).unsigned_abs());
+                    let tiles = (w_px + 2 * mp).div_ceil(8);
+                    c += 880 + 98 * rows + 4 * tiles * rows;
+                }
+                _ => {
+                    c += 880;
+                    let tiles = w_px.div_ceil(8);
+                    if rows > 0 {
+                        // Every strip the world reaches, below GY to the strip's end.
+                        let (s0, s1) = (top / 8, (bottom - 1) / 8);
+                        for s in s0..=s1 {
+                            let r0 = (s * 8).max(top);
+                            let r1 = (s * 8 + 8).min(EYE_H as i32);
+                            c += 91 + 2 * tiles + 2 * (r1 - r0) as u64;
+                        }
+                    }
+                }
+            }
+        }
+        c.min(u64::from(DRAW_MAX)) as u32
+    }
+
+    /// The cost of an object group: per object and strip, 1 off it, else 42, 5 more when its top
+    /// row is above the strip, and 2 per row of it in the strip.
+    fn objects_cost(&self, group: usize) -> u32 {
+        let end = usize::from(self.spt[group]);
+        let start = if group == 0 {
+            0
+        } else {
+            (usize::from(self.spt[group - 1]) + 1) & 1023
+        };
+        let count = (end.wrapping_sub(start) & 1023) + 1;
+        let mut c = 0u32;
+        for k in 0..count {
+            let i = (end + 1024 - k) & 1023;
+            let jy = i32::from(self.hw(0x3_e000 + i * 8 + 4) as u8);
+            let jy = if jy >= 0xe0 { jy - 256 } else { jy };
+            for s in 0..28 {
+                let (r0, r1) = ((s * 8).max(jy), (s * 8 + 8).min(jy + 8));
+                if r0 >= r1 {
+                    c += 1;
+                } else {
+                    c += 42 + if jy < s * 8 { 5 } else { 0 } + 2 * (r1 - r0) as u32;
+                }
+            }
+        }
+        c
     }
 
     fn group(&mut self, g: u8) {
@@ -447,6 +572,7 @@ impl Vip {
                 // (No clock in the browser's WebAssembly: there the time is not measured.)
                 #[cfg(not(target_family = "wasm"))]
                 let t = std::time::Instant::now();
+                self.draw_cycles = self.draw_cost();
                 self.draw(self.draw_buf);
                 #[cfg(not(target_family = "wasm"))]
                 {

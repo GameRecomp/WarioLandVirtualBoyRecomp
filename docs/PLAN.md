@@ -125,14 +125,15 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       `Machine::exec_op` shared with the lifted code
 - [x] Memory map: VIP, VSU, hardware control, cartridge expansion, WRAM, cartridge RAM, cartridge ROM,
       mirrored over the 27-bit bus; word accesses as two halfwords; VIP byte-write quirks
-- [ ] Wait states (`WCR`, ROM and expansion) in the cycle count
+- [x] Wait states: the game sets `WCR` to one ROM wait state at once; memory charged alike (decision log)
 - [x] Interrupts and exceptions: the interrupt levels and their masks, regular, duplexed and fatal
       exceptions, the vectors at the top of the address space; tests on hand-assembled programs
 - [x] `rc-hw::vip`: the drawing process (worlds 31 down to 0, normal, H-bias, affine and object worlds, the
       four object groups), the display timeline (frame clock, left and right pictures, two pairs),
       brightness, palettes, the registers and interrupts; frames the CPU drew itself shown from the frame
       buffers
-- [ ] VIP details: drawing time by content (now a fixed 2.8 ms), the column table and `REST`, `SBOUT`,
+- [x] VIP drawing time by content (`Vip::draw_cost`, from measurements on the hardware; decision log)
+- [ ] VIP details: the column table and `REST`, `SBOUT`,
       mid-drawing changes **(open)**
 - [x] `rc-hw::vsu`: five wave channels (the fifth with sweep and modulation) and noise, envelopes,
       intervals, the mixer and the high-pass filter; sound through an SDL audio stream with rate control;
@@ -141,7 +142,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       hardware read and its interrupt, the link port's registers (no partner)
 - [x] Cartridge RAM with the battery to `<user dir>/VBWarioLand.sav`, written a second after the game
       writes it and at the end **(open: its real size and width; 64 KiB kept)**
-- [ ] Public test programs (fetched by a tool, pinned by hash, never committed) **(open: which exist)**
+- [ ] Public test programs (fetched by a tool, pinned by hash, never committed): Pizza Gauntlet exists, as
+      source only (needs a V810 assembler of our own; decision log)
 - [x] The game boots interpreted: the precaution screen, the automatic-pause option, the file select, in
       colour from the pack (scripted Start presses), with sound
 - [x] Into the first level by scripted input: walking, jumping, scrolling, an enemy, a life lost
@@ -357,3 +359,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Every guest call through the dispatcher**: lifted `JAL` and `JMP [r31]` leave the function; the dispatcher enters the target from its table. No guest frame is ever on the host stack, so a frame always returns cleanly (no JSPI in the browser) and stack tricks need no special case. |
 | 2026-12-03 | **Packages run the interpreter until the converter makes native code**: a template is the shell without lifted code; the converter adds the player's dump and colour pack. At about 500 frames a second natively, the interpreter is fast enough to play; native code from Cranelift (M7) is for battery and speed, not to make the game playable. |
 | 2026-12-03 | **Seeds instead of traces for the converter**: `recomp seeds` writes the roots the traces add; addresses only, so `seeds.txt` is committed (as WarioLand3Recomp's). |
+| 2026-12-03 | **Wait states: memory charged alike.** The game sets `WCR` to 1 (the ROM at one wait state) about 13 ms after power on and keeps it; cartridge RAM has one wait state for good, as WRAM does (public notes of the community). From then on all memory the game touches has the same access time, which the cycle counts charge; the first 13 ms at the ROM's default two wait states are not modelled (it would have to reach every back end, native code included, for no lasting effect). |
+| 2026-12-03 | **The VIP's drawing time from published measurements** (skyfloogle's "VIP timing", taken on the hardware): a base for the frame, then per world by kind and per object by strip (`Vip::draw_cost`); the small per-strip corrections are left out, and a drawing is capped before the next frame (the hardware would run into it with TIMEERR). |
+| 2026-12-03 | **Public test programs**: Pizza Gauntlet (a V810 CPU test, git.virtual-boy.com) is the only one found: assembly source, no licence, no built ROM; using it needs a V810 assembler of our own (open). |
+| 2026-12-03 | **Native code exact by construction**: every instruction native code does not do itself goes through the executor; what it does itself (register operations, forward branches, WRAM loads and stores) mirrors `exec_op` and `rc_abi::ops`, and the service is due only by `cycles` in between (helpers keep `Cpu::deadline`). The frame hashes of the recorded session check all three back ends against each other. |

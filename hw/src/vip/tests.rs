@@ -131,6 +131,23 @@ fn hbias_affine_and_objects_equal_the_frame_buffer() {
 }
 
 #[test]
+fn the_drawing_takes_as_long_as_its_content() {
+    let mut v = setup();
+    // Nothing but an END at world 31: the empty frame.
+    for w in 0..32 {
+        world(&mut v, w, [0x0040, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    assert_eq!(v.draw_cost(), DRAW_EMPTY);
+    // A full-screen normal world in front: 28 strips of 48 tiles more.
+    world(&mut v, 31, [0xc000, 0, 0, 0, 0, 0, 0, 383, 223, 0, 0]);
+    world(&mut v, 30, [0x0040, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(v.draw_cost(), DRAW_EMPTY + 880 + 28 * (91 + 2 * 48 + 16));
+    // An affine one costs by its pixels (a full-screen one would run past the frame).
+    world(&mut v, 31, [0xe000, 0, 0, 0, 0, 0, 0, 99, 49, 0, 0]);
+    assert_eq!(v.draw_cost(), DRAW_EMPTY + 908 + 80 * 50 + 4 * 100 * 50);
+}
+
+#[test]
 fn registers_and_timeline() {
     let mut v = setup();
     v.write16(0x5_f802, int::XPEND | int::FRAMESTART);
@@ -138,7 +155,7 @@ fn registers_and_timeline() {
     assert!(v.irq());
     assert_ne!(v.read16(0x5_f840) & 0x000c, 0, "drawing");
     v.write16(0x5_f804, int::FRAMESTART);
-    v.advance(DRAW_CYCLES);
+    v.advance(v.draw_cycles);
     assert_eq!(v.read16(0x5_f840) & 0x000c, 0, "drawn");
     assert_ne!(v.read16(0x5_f800) & int::XPEND, 0);
     // Byte write to an odd register address: shifted into the high byte.
