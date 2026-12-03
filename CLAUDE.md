@@ -25,6 +25,7 @@ cargo run --release -p vbwarioland -- --view anaglyph   # SDL3 window, wgpu
 RC_INPUT=200:s:5 RC_SCREENSHOT=/tmp/a.png@400 cargo run --release -p vbwarioland -- --headless --frames 401
 cargo run --release -p rc-cli -- lift orig/*.vb   # lifted code into generated/ (from seeds.txt)
 tools/web-test/run                            # the browser build against the native frame hashes
+tools/web-test/pages                          # the start page (every system) and the player, driven
 tools/audit.sh                                # what the pre-commit hook runs
 ```
 

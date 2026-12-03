@@ -305,6 +305,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       `platforms.json` from the site's templates (the latest release's, by the Pages workflow), native
       code made with Cranelift in the browser; `tools/web-test/convert`: the page's package is byte for
       byte `recomp convert`'s (Linux, 8.9 s in Firefox)
+- [x] One start page for every system, as WarioLand3Recomp's (`index.html`, `app.js`): the dump, colour,
+      a button per system of `platforms.json`, "Play in this browser" among them; the player on
+      `play.html` with a settings dialog (view, depth, colour, volume, on-screen buttons, fast forward);
+      `tools/web-test/pages` drives both pages in headless Firefox
 
 ### M9 – Release v1.0
 
@@ -390,3 +394,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **No layers drawn larger than 1×**: the renderer places quads in output pixels, so tilt already moves the layers smoothly at any window size; drawing the characters larger would add only detail the pixel art does not have. |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` marks them off; the converter (command line and page) refuses them, the release workflow and CI skip their jobs. Their code stays (the app bundle, the IPA with native code in the program's section), so switching them on is that file and the workflows' marked lines. |
 | 2026-12-03 | **The original by default** (the maintainer's call): out of the box one eye's picture as the hardware draws it, in red; the stereo views, the layers view, colour, fast forward, the touch buttons and the menu are settings (fast forward, touch and the menu on, as they change nothing of the game). A settings menu over the game (F1, Back and Start), as WarioLand3Recomp's. |
+| 2026-12-03 | **One start page for every system** (as WarioLand3Recomp's): the browser site's first page picks the dump and offers every system `platforms.json` switches on, playing in the browser among them; the player is a page of its own with the same settings as the window's menu, as far as a browser has them. |

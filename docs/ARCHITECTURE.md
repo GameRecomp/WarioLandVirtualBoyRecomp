@@ -160,9 +160,10 @@ One WebAssembly module built with wasm-bindgen holds the runtime, the hardware a
 WebGPU, else WebGL2, on a canvas). It exports `create(canvas, rom, colorpack, save)` and a `Player` with
 `frame(keys)` (one 20 ms display frame), `render(width, height, tiltX, tiltY)`, `audio()`, `save()` and the
 view and depth; `identify`, `colorpack()` (the pinned pack's URL and hash) and `is_colorpack`; and `Emu`, the
-game without a picture, for tests. `web/player.js` is the page's logic (web/README.md). The game runs on the
-interpreter there: generated code cannot be shipped on a public page, so faster code waits for
-`rc-emit-wasm`, which will make it in the browser from the player's dump.
+game without a picture, for tests. `web/index.html` and `web/app.js` are the start page (the dump, the colour
+pack, a package for every system of `platforms.json` through `rc-web` in a worker, or play here),
+`web/play.html` and `web/player.js` the player (web/README.md). Generated code cannot be shipped on a public
+page, so the player makes the game's code with `rc-emit-wasm` in the browser from the player's dump.
 
 ## Games (games/vbwarioland/)
 

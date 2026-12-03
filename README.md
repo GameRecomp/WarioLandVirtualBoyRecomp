@@ -26,7 +26,8 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 
 ## Playing (once it is ready)
 
-1. Download the converter for your system from the releases, or open the converter page.
+1. Download the converter for your system from the releases, or open the web page: it makes the package
+   for any system, or plays the game right there.
 2. `recomp convert "Virtual Boy Wario Land (JU) [!].vb" --system linux` (or `windows`, `android`,
    `linux-arm64`, `windows-arm64`) writes the game ready to run (Linux: an AppImage; Android: an APK).
 3. Or play on the browser page: your dump stays in your browser.

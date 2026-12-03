@@ -102,11 +102,20 @@ APK builds and `apksigner` verifies it (not run on a device).
 ### The browser player (M8)
 
 ```sh
-tools/build-web SITE          # the page and the module (wasm-bindgen-cli 0.2.130; PROFILE=release: quicker)
+tools/build-web SITE [TEMPLATES]   # the pages and the modules (wasm-bindgen-cli 0.2.130; PROFILE=release: quicker)
 python3 -m http.server -d SITE 8000   # any static server on localhost or https (OPFS, crypto.subtle)
 tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed on the code module, hashes against level1-interp.hash
-tools/web-test/convert [SYS]  # headless Firefox: the converter page's package against recomp convert's
+tools/web-test/convert [SYS]  # headless Firefox: the converter worker's package against recomp convert's
+tools/web-test/pages [SYS]    # headless Firefox: the start page's buttons, a package, the player and its settings
 ```
+
+The site is one start page for every system, as WarioLand3Recomp's: the dump (kept in the browser), colour
+on or off (or an own `.vbcp`), and a button for each system `platforms.json` switches on: Windows, Linux (both
+also ARM64) and Android make a package with the converter module; "Play in this browser" opens the player
+page (`play.html`). Its bar has full screen, the settings (also F1, or Back and Start on a gamepad: view,
+depth, colour from the next start, volume, the on-screen buttons, fast forward with Tab or the right trigger;
+kept in `localStorage`, the original unless chosen otherwise; the game waits while they are open) and the way
+back to the start page.
 
 The test needs `traces/level1.txt` and `traces/level1-interp.hash` (a recorded session and its interpreted
 hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox reads only the home directory).
