@@ -146,3 +146,48 @@ fn registers_and_timeline() {
     assert_eq!(v.read16(0x5_f848), 0x0100);
     assert_eq!(v.read16(0x5_f844), 2);
 }
+
+#[test]
+fn right_only_pictures_take_the_left_partners_colours() {
+    // The left eye's picture of character 1 (painted), the right eye's own of character 2 (not),
+    // two pixels further right, as the game draws pictures per eye.
+    let mut layers = Layers::default();
+    let shade = 2;
+    let left: Vec<u32> = (0..64).map(|i| tag::new(shade, 1, i)).collect();
+    let right: Vec<u32> = (0..64).map(|i| tag::new(shade, 2, i)).collect();
+    let quad = |x, eyes| Quad {
+        x,
+        y: 10,
+        eyes,
+        ..Quad::default()
+    };
+    layers.add(&left, 8, 8, quad(20, eyes::LEFT));
+    layers.add(&right, 8, 8, quad(22, eyes::RIGHT));
+    let mut colors = crate::colors::Colors::painting(1, [200, 100, 50]);
+    let mut atlas = vec![0u32; ATLAS * 8];
+    let gains = [0.0, 1.0, 0.5, 1.0];
+    let r = layers.quads[1];
+    let open: Vec<(usize, usize)> = (0..64)
+        .map(|i| {
+            (
+                1,
+                (usize::from(r.v) + i / 8) * ATLAS + usize::from(r.u) + i % 8,
+            )
+        })
+        .collect();
+    right_from_left(&layers, &mut atlas, &mut colors, &gains, &open);
+    // Every texel found a painted pixel beside it, at the shade's level; and keeps it.
+    let want = shaded(&gains, shade, [200, 100, 50]);
+    assert!(open.iter().all(|&(_, o)| atlas[o] == want));
+    assert_eq!(
+        colors.borrowed(2, 7),
+        crate::colors::Borrowed::Color([200, 100, 50])
+    );
+    // A texel with no painted pixel near is searched again only after a while.
+    colors.borrow(3, 0, None);
+    assert_eq!(colors.borrowed(3, 0), crate::colors::Borrowed::Nothing);
+    for _ in 0..crate::colors::RETRY {
+        colors.tick();
+    }
+    assert_eq!(colors.borrowed(3, 0), crate::colors::Borrowed::Unknown);
+}

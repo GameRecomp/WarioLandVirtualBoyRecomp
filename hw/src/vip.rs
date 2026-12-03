@@ -16,7 +16,7 @@
 //! Layer pixels are kept as *tags* (shade, character, texel) and turned into colours when the
 //! frame is shown, so brightness changes and colour packs apply to what is on display.
 
-use crate::colors::Colors;
+use crate::colors::{Borrowed, Colors};
 use crate::scene::{eyes, Quad, Scene, ATLAS, EYE_H, EYE_W};
 use std::sync::Arc;
 
@@ -157,6 +157,101 @@ impl Side {
             eyes::LEFT
         } else {
             eyes::RIGHT
+        }
+    }
+}
+
+/// How far beside a pixel step 3 looks for a painted one, nearest first.
+const BESIDE: [i32; 13] = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6];
+
+/// A pack colour at a shade's level (`0xAABBGGRR`).
+fn shaded(gains: &[f32; 4], shade: u8, [r, g, b]: [u8; 3]) -> u32 {
+    let k = gains[usize::from(shade & 3)];
+    let c = |x: u8| (f32::from(x) * k) as u32;
+    0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
+}
+
+/// Colour step 3 (docs/RENDERING.md): a picture the game draws for the right eye alone uses
+/// characters of its own, which the pack may not paint. Such a quad takes its colours from what
+/// the left eye's own pictures show over it: an unpainted texel takes the colour of the frontmost
+/// left-only picture's pixel at the same place if painted, else of the nearest painted one beside
+/// it (the eyes' pictures differ by a few pixels sideways), of the same shade. The colour a
+/// texel took is kept for that character until it changes: the colours stay put while pictures
+/// move, and later frames only look it up (in `scene`). `open`: the texels without a colour yet
+/// (quad, atlas offset), by quad.
+fn right_from_left(
+    layers: &Layers,
+    atlas: &mut [u32],
+    colors: &mut Colors,
+    gains: &[f32; 4],
+    open: &[(usize, usize)],
+) {
+    let pad = BESIDE[BESIDE.len() - 1];
+    // The left eye's pictures over the quad, composed (tags; 0 where none).
+    let mut left: Vec<u32> = Vec::new();
+    for group in open.chunk_by(|a, b| a.0 == b.0) {
+        let q = &layers.quads[group[0].0];
+        let (qx0, qy0) = (i32::from(q.x), i32::from(q.y));
+        let (qx1, qy1) = (qx0 + i32::from(q.w), qy0 + i32::from(q.h));
+        let (x0, x1) = (qx0 - pad, qx1 + pad);
+        let w = (x1 - x0) as usize;
+        left.clear();
+        left.resize(w * usize::from(q.h), 0);
+        let mut any_partner = false;
+        for p in layers.quads.iter().filter(|p| p.eyes == eyes::LEFT) {
+            let (px0, py0) = (i32::from(p.x), i32::from(p.y));
+            let (cx0, cx1) = (px0.max(x0), (px0 + i32::from(p.w)).min(x1));
+            let (cy0, cy1) = (py0.max(qy0), (py0 + i32::from(p.h)).min(qy1));
+            if cx0 >= cx1 || cy0 >= cy1 {
+                continue;
+            }
+            any_partner = true;
+            for y in cy0..cy1 {
+                let src = (usize::from(p.v) + (y - py0) as usize) * ATLAS + usize::from(p.u);
+                let dst = (y - qy0) as usize * w;
+                for x in cx0..cx1 {
+                    let t = layers.tags[src + (x - px0) as usize];
+                    if t & tag::OPAQUE != 0 {
+                        left[dst + (x - x0) as usize] = t;
+                    }
+                }
+            }
+        }
+        if !any_partner {
+            for &(_, o) in group {
+                if let Some((ch, texel)) = tag::ch(layers.tags[o]) {
+                    colors.borrow(ch, texel, None);
+                }
+            }
+            continue;
+        }
+        for &(_, o) in group {
+            let t = layers.tags[o];
+            let Some((ch, texel)) = tag::ch(t) else {
+                continue;
+            };
+            let shade = tag::shade(t);
+            // Another pixel of this quad may have searched it already.
+            match colors.borrowed(ch, texel) {
+                Borrowed::Color(rgb) => {
+                    atlas[o] = shaded(gains, shade, rgb);
+                    continue;
+                }
+                Borrowed::Nothing => continue,
+                Borrowed::Unknown => {}
+            }
+            let (row, col) = (o / ATLAS - usize::from(q.v), o % ATLAS - usize::from(q.u));
+            let base = row * w + col + pad as usize;
+            let found = BESIDE.iter().find_map(|&d| {
+                let pt = left[(base as i32 + d) as usize];
+                (tag::shade(pt) == shade)
+                    .then(|| tag::ch(pt).and_then(|(c, x)| colors.color(c, x)))
+                    .flatten()
+            });
+            colors.borrow(ch, texel, found);
+            if let Some(rgb) = found {
+                atlas[o] = shaded(gains, shade, rgb);
+            }
         }
     }
 }
@@ -937,6 +1032,9 @@ impl Vip {
                 }
             }
         }
+        if self.colors.is_loaded() {
+            self.colors.tick();
+        }
         let rows = layers.rows;
         let atlas = Arc::make_mut(&mut out.atlas);
         let colors = &self.colors;
@@ -954,15 +1052,40 @@ impl Vip {
                 None => red[v],
             }
         };
-        // Only the quads' pictures (nothing else of the atlas is ever sampled).
-        for q in &layers.quads {
+        // Only the quads' pictures (nothing else of the atlas is ever sampled). In right-only
+        // quads an unpainted texel takes the colour it borrowed from the left eye before, or
+        // waits for step 3 (`open`: quad, atlas offset).
+        let loaded = colors.is_loaded();
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        for (qi, q) in layers.quads.iter().enumerate() {
             let (u, w) = (usize::from(q.u), usize::from(q.w));
+            let right = loaded && q.eyes == eyes::RIGHT;
             for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
                 let o = y * ATLAS + u;
-                for (dst, &t) in atlas[o..o + w].iter_mut().zip(&layers.tags[o..o + w]) {
+                for (k, (dst, &t)) in atlas[o..o + w]
+                    .iter_mut()
+                    .zip(&layers.tags[o..o + w])
+                    .enumerate()
+                {
                     *dst = convert(t);
+                    if right && t & tag::OPAQUE != 0 {
+                        if let Some((ch, texel)) = tag::ch(t) {
+                            if colors.color(ch, texel).is_none() {
+                                match colors.borrowed(ch, texel) {
+                                    Borrowed::Color(rgb) => {
+                                        *dst = shaded(&gains, tag::shade(t), rgb)
+                                    }
+                                    Borrowed::Nothing => {}
+                                    Borrowed::Unknown => open.push((qi, o + k)),
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+        if !open.is_empty() {
+            right_from_left(layers, atlas, &mut self.colors, &gains, &open);
         }
         out.atlas_rows = rows;
         out.atlas_changed = true;

@@ -99,6 +99,12 @@ How it applies, in steps:
 2. **More specific colours** (step 2): VBoyColor looks a tile's colours up by map cell, then palette, then
    layer, then the tile, and gives shared sprite tiles a character's colours when that character's own
    tiles are drawn nearby. These live in the sections after the tile records **(open)**.
-3. **The right eye** (step 3): pictures only the right eye shows take their left partner's colours.
+3. **The right eye** (step 3): a picture the game draws for the right eye alone (the title's figure, for
+   one) uses characters of its own that the pack does not paint. An unpainted texel of a right-only quad
+   takes the colour of what the left eye's own pictures show at the same place: the frontmost left-only
+   pixel there, or the nearest one up to six pixels beside it, of the same shade (the eyes' pictures
+   differ sideways). The colour found is kept for that character and texel until the character changes,
+   so later frames only look it up and the colours stay put while the pictures move; a texel that found
+   nothing is searched again after 16 frames. About 0.15 ms a frame on the recorded session.
 
 Anaglyph shows colour as brightness (the glasses need it); the other views show the colours as they are.

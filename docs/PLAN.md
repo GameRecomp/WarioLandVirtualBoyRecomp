@@ -223,7 +223,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       reference brightness)**
 - [ ] Step 2: the later sections (palette, map cell and layer colours, per-character contexts, the reference
       brightness), learned from pack files and the public description **(open)**
-- [ ] Step 3: the right eye's own pictures take their left partner's colours
+- [x] Step 3: the right eye's own pictures take their left partner's colours (by place, kept per character
+      texel; the title's figure: from about 15 000 red pixels to about 300)
 - [ ] Higher resolutions: layers drawn larger than 1× (sharper parallax steps) **(open: worth it?)**
 
 ### M7 – Converter and native platforms
