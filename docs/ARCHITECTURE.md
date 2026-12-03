@@ -56,12 +56,13 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-convert` | `recomp/crates/rc-convert` | zips | Packages: the shell template with the dump and the colour pack (a stored zip of our own). |
 | `rc-cli` | `recomp/crates/rc-cli` | done | `recomp`: identify, info, colorpack, discover, seeds, lift, convert, disasm. |
 | `rc-abi` | `runtime/abi` | done | The CPU state with fixed offsets, PSW bits, the integer operations with their flags. |
-| `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code, waiting loops skipped (`idle`). |
+| `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code, waiting loops skipped (`idle`), native code blobs loaded and called (`native`). |
 | `rc-hw` | `hw` | done | VIP (drawing, display, layers), VSU, timer, game pad, colours from a pack, the scene. |
 | `rc-render` | `render` | done | The wgpu renderer: layers, views, tilt; a test scene. |
 | `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
 | `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
 | `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
+| `rc-emit-native` | `recomp/crates/rc-emit-native` | done | Native code with Cranelift: blobs the converter makes and packages carry. |
 | `vbwarioland-save` | `games/vbwarioland-save` | done | `vbwlsave`, the save editor (SAVES.md). |
 
 ## Pipeline (recomp/)

@@ -31,10 +31,37 @@ mod lifted {
     include!(concat!(env!("RC_GENERATED"), "/table.rs"));
 }
 
-/// The lifted code, unless `RC_MODE=interp` asks for the interpreter.
+/// The native code a package carries (`data/code-<target>.bin`, or `RC_NATIVE=file`), else the
+/// lifted Rust built in, unless `RC_MODE=interp` asks for the interpreter (`RC_MODE=rust`: no
+/// native code).
 fn use_lifted(machine: &mut rc_runtime::Machine) {
-    if std::env::var("RC_MODE").is_ok_and(|m| m == "interp") {
+    let mode = std::env::var("RC_MODE").unwrap_or_default();
+    if mode == "interp" {
         return;
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if mode != "rust" {
+        let blob = std::env::var_os("RC_NATIVE")
+            .map(PathBuf::from)
+            .or_else(|| {
+                let name = format!("code-{}.bin", rc_runtime::native::target_name()?);
+                search_dirs()
+                    .into_iter()
+                    .map(|d| d.join(&name))
+                    .find(|p| rc_platform::read_file(p).is_ok())
+            });
+        if let Some(p) = blob {
+            match rc_platform::read_file(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|b| machine.set_native(&b))
+            {
+                Ok(n) => {
+                    eprintln!("native code: {} ({n} blocks)", p.display());
+                    return;
+                }
+                Err(e) => eprintln!("native code: {}: {e} (not used)", p.display()),
+            }
+        }
     }
     #[cfg(rc_lifted)]
     {

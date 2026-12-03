@@ -284,15 +284,22 @@ pub fn package_name(tpl: &Template<'_>) -> String {
 }
 
 /// The package: the template's files (but the system marker), the dump as
-/// `data/VBWarioLand.vb` and the colour pack under its own name.
+/// `data/VBWarioLand.vb`, the colour pack under its own name and the native code as
+/// `data/code-<target>.bin` (`code`: target name, blob; not for iOS, which runs only signed code).
 pub fn package(
     tpl: &Template<'_>,
     rom: &[u8],
     colorpack: Option<(&str, &[u8])>,
+    code: &[(&str, &[u8])],
 ) -> Result<Vec<u8>, Error> {
     let io = |e: std::io::Error| e.to_string();
     let marker = format!("{}{SYSTEM_FILE}", tpl.data);
     let mut files: Vec<(String, &[u8])> = vec![(format!("{}{ROM_NAME}", tpl.data), rom)];
+    if tpl.system != "ios" {
+        for (target, blob) in code {
+            files.push((format!("{}code-{target}.bin", tpl.data), blob));
+        }
+    }
     if let Some((name, bytes)) = colorpack {
         if name.contains('/') || name.contains('\\') {
             return Err(format!("{name}: a file name, not a path"));
@@ -426,11 +433,18 @@ mod tests {
         let tpl = make_template("linux", "vbwarioland", b"#!shell", None, &[]).unwrap();
         let t = template(&tpl).unwrap();
         assert_eq!(t.system, "linux");
-        let pkg = package(&t, b"ROM", Some(("pack.vbcp", b"colours"))).unwrap();
+        let pkg = package(
+            &t,
+            b"ROM",
+            Some(("pack.vbcp", b"colours")),
+            &[("x86_64-sysv", b"CODE")],
+        )
+        .unwrap();
         let n = names(&pkg);
         assert!(n.contains(&"VBWarioLand/vbwarioland".to_string()));
         assert!(n.contains(&"VBWarioLand/data/VBWarioLand.vb".to_string()));
         assert!(n.contains(&"VBWarioLand/data/pack.vbcp".to_string()));
+        assert!(n.contains(&"VBWarioLand/data/code-x86_64-sysv.bin".to_string()));
         assert!(!n.iter().any(|x| x.ends_with("data/system")));
         let e = zip::read_stored(&pkg).unwrap();
         let shell = e
@@ -444,11 +458,11 @@ mod tests {
     #[test]
     fn macos_and_ios_are_apps() {
         let t = make_template("macos", "vbwarioland", b"prog", None, &[]).unwrap();
-        let pkg = package(&template(&t).unwrap(), b"ROM", None).unwrap();
+        let pkg = package(&template(&t).unwrap(), b"ROM", None, &[]).unwrap();
         assert!(names(&pkg).contains(&"VBWarioLand.app/Contents/MacOS/data/VBWarioLand.vb".into()));
         let t = make_template("ios", "vbwarioland", b"prog", None, &[]).unwrap();
         let tt = template(&t).unwrap();
-        let pkg = package(&tt, b"ROM", None).unwrap();
+        let pkg = package(&tt, b"ROM", None, &[]).unwrap();
         assert!(names(&pkg).contains(&"Payload/VBWarioLand.app/data/VBWarioLand.vb".into()));
         assert_eq!(package_name(&tt), "VBWarioLand-ios.ipa");
     }
@@ -462,7 +476,7 @@ mod tests {
         let t = make_template("linux", "vbwarioland", b"prog", Some(parts), &[]).unwrap();
         let tt = template(&t).unwrap();
         assert!(tt.appimage);
-        let img = package(&tt, b"ROM", None).unwrap();
+        let img = package(&tt, b"ROM", None, &[]).unwrap();
         assert!(img.starts_with(b"RUNTIME!"));
         // SquashFS 4.0's magic right after the runtime.
         assert_eq!(&img[8..12], b"hsqs");
@@ -480,7 +494,7 @@ mod tests {
         let t = make_template("android", "", &shell, None, &[]).unwrap();
         let tt = template(&t).unwrap();
         assert!(tt.apk);
-        let apk = package(&tt, b"ROM", Some(("pack.vbcp", b"c"))).unwrap();
+        let apk = package(&tt, b"ROM", Some(("pack.vbcp", b"c")), &[]).unwrap();
         apk::verify(&mut std::io::Cursor::new(&apk)).unwrap();
         assert!(names(&apk).contains(&"assets/data/VBWarioLand.vb".into()));
         assert!(names(&apk).contains(&"assets/data/pack.vbcp".into()));

@@ -93,6 +93,12 @@ impl Machine {
     /// Executes the decoded instruction `i` at `pc` (dispatching on its kind).
     pub fn exec(&mut self, pc: u32, i: Insn) {
         self.instructions += 1;
+        self.exec_kind(pc, i);
+    }
+
+    /// [`Machine::exec`] without counting the instruction, as lifted code runs it (native code's
+    /// step helper).
+    pub fn exec_kind(&mut self, pc: u32, i: Insn) {
         macro_rules! dispatch {
             ($($k:literal)*) => {
                 match i.op.index() {
@@ -257,8 +263,7 @@ impl Machine {
                     if next < pc {
                         self.cpu.pc = next;
                         self.cpu.cycles += cyc;
-                        self.last_load = false;
-                        self.stores = 0;
+                        self.cpu.timing = 0;
                         self.spin(pc, next);
                         return;
                     }
@@ -356,16 +361,16 @@ impl Machine {
         }
         // Loads take 5 cycles alone, 4 right after another load; stores 1 for the first two in a
         // row, 4 after that.
+        let t = self.cpu.timing;
         if is_load {
-            cyc = if self.last_load { 4 } else { 5 };
+            cyc = if t & 1 != 0 { 4 } else { 5 };
         }
+        let mut stores = 0u32;
         if is_store {
-            self.stores = self.stores.saturating_add(1);
-            cyc = if self.stores > 2 { 4 } else { 1 };
-        } else {
-            self.stores = 0;
+            stores = ((t >> 8) & 0xff).saturating_add(1).min(0xff);
+            cyc = if stores > 2 { 4 } else { 1 };
         }
-        self.last_load = is_load;
+        self.cpu.timing = u32::from(is_load) | stores << 8;
         self.cpu.r[0] = 0;
         self.cpu.pc = next;
         self.cpu.cycles += cyc;

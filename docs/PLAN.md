@@ -242,8 +242,15 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       checked end to end on Linux (unzip, run, play on the interpreter at about 500 frames a second)
 - [x] Release workflow: on a version tag the templates (no lifted code, SDL3 static) and the converter for
       each system (not run yet: not pushed)
-- [ ] `rc-emit-native` (Cranelift), position-independent blobs; `rc-runtime::native`: native speed and
-      battery life in packages
+- [x] `rc-emit-native` (Cranelift): the Rust back end's functions and blocks as position-independent blobs
+      (no relocations; the helpers come as an argument) for x86-64 System V and Windows and ARM64 Apple,
+      Linux and Windows; register-only instructions and forward branches done in native code (flags as
+      `rc_abi::ops`), the rest through the step helper (the executor); `rc_runtime::native` loads blobs
+      into executable memory; `recomp native`, and `recomp convert` puts the code into every package but
+      iOS's. The recorded session gives the interpreter's frame hashes (also from an AppImage); CPU time a
+      frame about 1.0 ms (interpreter 1.7, lifted Rust 0.7)
+- [ ] Native code: loads and stores from WRAM done in native code; iOS (the code in the program's own
+      section, `rc_convert::macho`); run on ARM64
 - [x] Templates (`recomp template`) and packages from them: AppImage (SquashFS writer of our own; runs
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the

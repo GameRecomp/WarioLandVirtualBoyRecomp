@@ -189,5 +189,65 @@ impl CodeMap {
     }
 }
 
+/// Successors of a block inside its function.
+pub fn successors(map: &CodeMap, block: &[(u32, Insn)]) -> Vec<u32> {
+    let Some(&(o, i)) = block.last() else {
+        return vec![];
+    };
+    let next = (o + i.len) & map.mask;
+    match i.flow(o) {
+        Flow::Next => vec![next],
+        Flow::Branch(t) => vec![t & map.mask, next],
+        Flow::Jump(t) => vec![t & map.mask],
+        Flow::Call(_) => vec![next],
+        Flow::Indirect => map
+            .jumps
+            .get(&o)
+            .map(|t| t.iter().copied().collect())
+            .unwrap_or_default(),
+        Flow::Stop if matches!(i.op, Op::Halt | Op::Trap) => vec![next],
+        Flow::Stop => vec![],
+    }
+}
+
+/// The blocks grouped into functions, as every back end lays them out: entries first, in address
+/// order, each taking the blocks it reaches (falling through, branching, jumping, through traced
+/// jump tables, past calls) that no earlier function took and that are no other entry; blocks no
+/// entry reaches become functions of their own. (entry, its blocks in address order).
+pub fn functions(map: &CodeMap) -> Vec<(u32, Vec<u32>)> {
+    use std::collections::VecDeque;
+    let mut owner: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut functions: Vec<(u32, Vec<u32>)> = Vec::new();
+    let roots: Vec<u32> = map
+        .entries
+        .iter()
+        .copied()
+        .chain(map.blocks.iter().copied())
+        .collect();
+    for root in roots {
+        if owner.contains_key(&root) {
+            continue;
+        }
+        let mut blocks = Vec::new();
+        let mut queue = VecDeque::from([root]);
+        while let Some(b) = queue.pop_front() {
+            if owner.contains_key(&b) || !map.blocks.contains(&b) {
+                continue;
+            }
+            if b != root && map.entries.contains(&b) {
+                continue;
+            }
+            owner.insert(b, root);
+            blocks.push(b);
+            for s in successors(map, &map.block(b)) {
+                queue.push_back(s);
+            }
+        }
+        blocks.sort_unstable();
+        functions.push((root, blocks));
+    }
+    functions
+}
+
 #[cfg(test)]
 mod tests;

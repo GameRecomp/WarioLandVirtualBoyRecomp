@@ -14,12 +14,35 @@ use std::collections::BTreeSet;
 /// A lifted function.
 pub type LiftedFn = fn(&mut Machine);
 
+/// Code the dispatcher can enter: lifted Rust, or a function of a native code blob.
+#[derive(Clone, Copy)]
+pub enum Code {
+    Rust(LiftedFn),
+    #[cfg(not(target_family = "wasm"))]
+    Native(crate::native::NativeFn),
+}
+
+impl Code {
+    /// Runs it from the CPU's `pc`.
+    #[inline]
+    pub fn run(self, m: &mut Machine) {
+        match self {
+            Code::Rust(f) => f(m),
+            #[cfg(not(target_family = "wasm"))]
+            Code::Native(f) => crate::native::call(f, m),
+        }
+    }
+}
+
 /// Block starts by ROM halfword, to the function that owns them.
 pub struct Lifted {
     mask: u32,
     /// Per ROM halfword: index + 1 into `fns`, or 0.
     table: Vec<u32>,
-    fns: Vec<LiftedFn>,
+    fns: Vec<Code>,
+    /// What keeps native code mapped (dropped with the table).
+    #[allow(dead_code)]
+    keep: Option<Box<dyn std::any::Any>>,
     /// `RC_TRACE=misses`: ROM addresses the interpreter ran in lifted mode.
     pub misses: Option<BTreeSet<u32>>,
     pub miss_count: u64,
@@ -28,12 +51,27 @@ pub struct Lifted {
 impl Lifted {
     /// The table for a ROM of `rom_len` bytes from (ROM offset, function) pairs.
     pub fn new(rom_len: usize, entries: &[(u32, LiftedFn)]) -> Lifted {
+        let codes: Vec<(u32, Code)> = entries.iter().map(|&(o, f)| (o, Code::Rust(f))).collect();
+        Lifted::with_code(rom_len, &codes, None)
+    }
+
+    /// The table for (ROM offset, code) pairs; `keep` holds what the code needs alive.
+    pub fn with_code(
+        rom_len: usize,
+        entries: &[(u32, Code)],
+        keep: Option<Box<dyn std::any::Any>>,
+    ) -> Lifted {
         let mask = (rom_len - 1) as u32;
         let mut table = vec![0u32; rom_len / 2];
-        let mut fns: Vec<LiftedFn> = Vec::new();
+        let mut fns: Vec<Code> = Vec::new();
         let mut index = std::collections::HashMap::<usize, u32>::new();
         for &(offset, f) in entries {
-            let k = *index.entry(f as usize).or_insert_with(|| {
+            let addr = match f {
+                Code::Rust(g) => g as usize,
+                #[cfg(not(target_family = "wasm"))]
+                Code::Native(g) => g as usize,
+            };
+            let k = *index.entry(addr).or_insert_with(|| {
                 fns.push(f);
                 fns.len() as u32
             });
@@ -45,12 +83,13 @@ impl Lifted {
             fns,
             misses: None,
             miss_count: 0,
+            keep,
         }
     }
 
     /// The function owning the block that starts at `pc`, if any.
     #[inline]
-    pub fn lookup(&self, pc: u32) -> Option<LiftedFn> {
+    pub fn lookup(&self, pc: u32) -> Option<Code> {
         if (pc >> 24) & 7 != 7 {
             return None;
         }
@@ -62,6 +101,11 @@ impl Lifted {
 
     pub fn functions(&self) -> usize {
         self.fns.len()
+    }
+
+    /// Block starts in the table.
+    pub fn blocks(&self) -> usize {
+        self.table.iter().filter(|&&k| k != 0).count()
     }
 }
 

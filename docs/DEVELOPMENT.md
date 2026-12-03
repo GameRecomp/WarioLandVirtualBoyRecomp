@@ -51,6 +51,7 @@ out, as CI does.
 | `recomp discover [--trace FILE]... ROM` | the code map's size and problems (the manifest's seeds are always used), the coverage per 64 KiB region (code, the part of it the traces ran, fill, other) and `generated/<game>/codemap.json` (also written by `lift`) |
 | `recomp seeds --trace FILE... ROM` | adds to `games/<game>/seeds.txt` the roots the traces add (the seeds there stay) |
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
+| `recomp native [--target T] [-o FILE] ROM` | the game's code as a native blob (Cranelift) for T (default this machine) |
 | `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
 | `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`): zip, AppImage, signed APK or IPA |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
@@ -146,6 +147,7 @@ cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a 
 | `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
+| `RC_NATIVE=file`, `RC_MODE=rust` | run a native code blob (`recomp native ROM`; packages carry `data/code-<target>.bin`, used first); `rust`: never native code |
 | `RC_NO_IDLE_SKIP=1` | run every pass of the game's waiting loops (they are skipped up to the next hardware event otherwise; the frame hashes are the same) |
 | `RC_PROFILE=1` | where a frame's time goes |
 | `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |

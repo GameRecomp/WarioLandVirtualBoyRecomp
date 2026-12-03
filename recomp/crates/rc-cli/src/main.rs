@@ -30,15 +30,21 @@ USAGE:
                                        the next build of the shell includes it
     recomp seeds --trace FILE... ROM   the roots the traces add (games/<game>/seeds.txt): with them
                                        the discovery finds the same code without traces
+    recomp native [--trace FILE]... [--target T] [-o FILE] ROM
+                                       the code as native machine code (Cranelift) for T
+                                       (x86_64-sysv, x86_64-windows, arm64-apple, arm64-linux,
+                                       arm64-windows; default this machine): code-T.bin
     recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE
                                        a shell built for S (CI) as a template; with the AppImage
                                        runtime and the icon a Linux template makes AppImages
     recomp convert ROM (--system S [--templates DIR] | --template FILE)
-                   [--colorpack FILE | --no-colorpack] [-o DIR]
+                   [--colorpack FILE | --no-colorpack] [--no-code] [-o DIR]
                                        a package for S (linux, linux-arm64, windows, windows-arm64,
                                        macos, android, ios) from its template with your dump and
                                        the colour pack (default: found beside the dump, in orig/):
-                                       a zip, an AppImage, a signed APK or an IPA
+                                       a zip, an AppImage, a signed APK or an IPA, with the
+                                       game's native code (Cranelift) for S's machines (not iOS
+                                       yet; --no-code: the interpreter only)
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
                                        commit, paste or upload it (CONTRIBUTING.md)";
 
@@ -381,6 +387,35 @@ fn seeds(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `recomp native`: the code as native code for a target (this machine's by default).
+fn native(args: &[String]) -> Result<(), String> {
+    let (mut target, mut out, mut rest) = (None, None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--target" => target = Some(it.next().ok_or("--target needs a name")?.clone()),
+            "-o" | "--out" => out = Some(PathBuf::from(it.next().ok_or("-o needs a file")?)),
+            _ => rest.push(a.clone()),
+        }
+    }
+    let target = match target {
+        Some(t) => rc_emit_native::Target::from_name(&t).ok_or(format!("unknown target {t:?}"))?,
+        None => rc_emit_native::Target::host().ok_or("this machine is no target")?,
+    };
+    let c = load_code(&rest)?;
+    let map = rc_discover::discover(&c.rom, &c.seeds, &c.trace);
+    let blob = rc_emit_native::compile(&c.rom, &map, target)?;
+    let out = out.unwrap_or_else(|| PathBuf::from(format!("code-{}.bin", target.name())));
+    std::fs::write(&out, &blob).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!(
+        "{} ({} bytes, {})",
+        out.display(),
+        blob.len(),
+        target.name()
+    );
+    Ok(())
+}
+
 /// `recomp template`: a shell built for a system as a template zip (CI's release workflow).
 fn template_cmd(args: &[String]) -> Result<(), String> {
     let (mut system, mut shell, mut runtime, mut icon, mut out) = (None, None, None, None, None);
@@ -423,11 +458,12 @@ fn template_cmd(args: &[String]) -> Result<(), String> {
 fn convert(args: &[String]) -> Result<(), String> {
     let (mut rom_path, mut system, mut tpl_file, mut templates, mut pack, mut out) =
         (None, None, None, None, None, PathBuf::from("."));
-    let mut no_pack = false;
+    let (mut no_pack, mut no_code) = (false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
         match a.as_str() {
+            "--no-code" => no_code = true,
             "--system" => system = Some(val()?),
             "--template" => tpl_file = Some(PathBuf::from(val()?)),
             "--templates" => templates = Some(PathBuf::from(val()?)),
@@ -482,10 +518,21 @@ fn convert(args: &[String]) -> Result<(), String> {
         }
     }
     let pack_name = entry.map_or("colorpack.vbcp".to_string(), |e| e.file.clone());
+    // The game's native code for each machine the system runs on (found by the seeds, no traces).
+    let mut blobs: Vec<(&str, Vec<u8>)> = Vec::new();
+    if !no_code && tpl.system != "ios" {
+        let seeds = hit.game.discover.seed_list()?;
+        let map = rc_discover::discover(&rom, &seeds, &rc_discover::trace::Trace::default());
+        for &t in rc_emit_native::Target::for_system(&tpl.system) {
+            blobs.push((t.name(), rc_emit_native::compile(&rom, &map, t)?));
+        }
+    }
+    let code: Vec<(&str, &[u8])> = blobs.iter().map(|(n, b)| (*n, &b[..])).collect();
     let pkg = rc_convert::package(
         &tpl,
         &rom,
         pack_bytes.as_deref().map(|b| (pack_name.as_str(), b)),
+        &code,
     )?;
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let path = out.join(rc_convert::package_name(&tpl));
@@ -533,6 +580,7 @@ fn main() -> ExitCode {
         Some("seeds") => seeds(&args[1..]),
         Some("convert") => convert(&args[1..]),
         Some("template") => template_cmd(&args[1..]),
+        Some("native") => native(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");

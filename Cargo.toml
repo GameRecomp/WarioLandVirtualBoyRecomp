@@ -33,6 +33,7 @@ rc-runtime = { path = "runtime" }
 rc-v810 = { path = "recomp/crates/rc-v810" }
 rc-discover = { path = "recomp/crates/rc-discover" }
 rc-emit-rust = { path = "recomp/crates/rc-emit-rust" }
+rc-emit-native = { path = "recomp/crates/rc-emit-native" }
 rc-convert = { path = "recomp/crates/rc-convert" }
 rc-hw = { path = "hw" }
 rc-colorpack = { path = "colorpack" }

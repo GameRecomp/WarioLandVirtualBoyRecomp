@@ -27,7 +27,9 @@ pub struct Cpu {
     pub sr29: u32,
     /// System register 31 (reads back the absolute value written).
     pub sr31: u32,
-    pub _reserved: u32,
+    /// Load and store timing: bit 0 set when the last instruction was a load, bits 8–15 the stores
+    /// in a row (in the CPU state so generated code can reset it).
+    pub timing: u32,
     /// CPU cycles since the start (20 MHz).
     pub cycles: u64,
     /// The cycle at which the next hardware event or interrupt is due: lifted code enters the
@@ -111,6 +113,7 @@ pub mod offset {
     pub const R: usize = 0;
     pub const PC: usize = 128;
     pub const PSW: usize = 132;
+    pub const TIMING: usize = 180;
     pub const CYCLES: usize = 184;
     pub const DEADLINE: usize = 192;
     pub const SIZE: usize = 200;
@@ -126,6 +129,7 @@ mod tests {
         assert_eq!(offset_of!(Cpu, r), offset::R);
         assert_eq!(offset_of!(Cpu, pc), offset::PC);
         assert_eq!(offset_of!(Cpu, psw), offset::PSW);
+        assert_eq!(offset_of!(Cpu, timing), offset::TIMING);
         assert_eq!(offset_of!(Cpu, cycles), offset::CYCLES);
         assert_eq!(offset_of!(Cpu, deadline), offset::DEADLINE);
         assert_eq!(size_of::<Cpu>(), offset::SIZE);

@@ -10,8 +10,7 @@
 //! only when control changes. Control that leaves the function's blocks returns to the dispatcher. Deterministic: the same map gives the same text.
 
 use rc_discover::CodeMap;
-use rc_v810::{Flow, Insn, Op};
-use std::collections::{BTreeMap, VecDeque};
+use rc_v810::{Insn, Op};
 use std::fmt::Write;
 
 /// The shard crates the functions are spread over.
@@ -21,27 +20,6 @@ pub const SHARDS: usize = 8;
 pub struct Output {
     pub files: Vec<(String, String)>,
     pub functions: usize,
-}
-
-/// Successors of a block inside its function.
-fn successors(map: &CodeMap, block: &[(u32, Insn)]) -> Vec<u32> {
-    let Some(&(o, i)) = block.last() else {
-        return vec![];
-    };
-    let next = (o + i.len) & map.mask;
-    match i.flow(o) {
-        Flow::Next => vec![next],
-        Flow::Branch(t) => vec![t & map.mask, next],
-        Flow::Jump(t) => vec![t & map.mask],
-        Flow::Call(_) => vec![next],
-        Flow::Indirect => map
-            .jumps
-            .get(&o)
-            .map(|t| t.iter().copied().collect())
-            .unwrap_or_default(),
-        Flow::Stop if matches!(i.op, Op::Halt | Op::Trap) => vec![next],
-        Flow::Stop => vec![],
-    }
 }
 
 fn insn(i: &Insn) -> String {
@@ -57,38 +35,7 @@ fn insn(i: &Insn) -> String {
 
 /// The Rust for `map`; `krate` names the shard crates (`<krate>_NN`).
 pub fn emit(map: &CodeMap, krate: &str) -> Output {
-    // Functions: entries first, in address order, each taking the blocks it reaches that no
-    // earlier function took.
-    let mut owner: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut functions: Vec<(u32, Vec<u32>)> = Vec::new();
-    let roots: Vec<u32> = map
-        .entries
-        .iter()
-        .copied()
-        .chain(map.blocks.iter().copied())
-        .collect();
-    for root in roots {
-        if owner.contains_key(&root) {
-            continue;
-        }
-        let mut blocks = Vec::new();
-        let mut queue = VecDeque::from([root]);
-        while let Some(b) = queue.pop_front() {
-            if owner.contains_key(&b) || !map.blocks.contains(&b) {
-                continue;
-            }
-            if b != root && map.entries.contains(&b) {
-                continue;
-            }
-            owner.insert(b, root);
-            blocks.push(b);
-            for s in successors(map, &map.block(b)) {
-                queue.push_back(s);
-            }
-        }
-        blocks.sort_unstable();
-        functions.push((root, blocks));
-    }
+    let functions = rc_discover::functions(map);
     // Shards balanced by instructions.
     let mut sizes = [0usize; SHARDS];
     let mut shard_of: Vec<usize> = Vec::with_capacity(functions.len());

@@ -51,9 +51,6 @@ pub struct Machine {
     tick_at: u64,
     /// The cycle at which the hardware needs attention next.
     pub next_event: u64,
-    /// The previous instruction was a load / how many stores in a row (load and store timing).
-    pub(crate) last_load: bool,
-    pub(crate) stores: u8,
     pub instructions: u64,
     /// The lifted code, when the program has some and runs it.
     pub lifted: Option<Box<crate::lifted::Lifted>>,
@@ -102,8 +99,6 @@ impl Machine {
             synced: 0,
             tick_at: TICK_CYCLES,
             next_event: 0,
-            last_load: false,
-            stores: 0,
             instructions: 0,
             pc_counts: None,
             trace: None,
@@ -371,7 +366,7 @@ impl Machine {
                 continue;
             }
             match self.lifted.as_ref().and_then(|l| l.lookup(self.cpu.pc)) {
-                Some(f) => f(self),
+                Some(f) => f.run(self),
                 None => {
                     if let Some(l) = &mut self.lifted {
                         l.miss_count += 1;

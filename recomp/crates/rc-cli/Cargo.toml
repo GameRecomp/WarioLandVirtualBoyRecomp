@@ -20,6 +20,7 @@ rc-v810.workspace = true
 rc-discover.workspace = true
 rc-emit-rust.workspace = true
 rc-convert.workspace = true
+rc-emit-native.workspace = true
 
 [lints]
 workspace = true

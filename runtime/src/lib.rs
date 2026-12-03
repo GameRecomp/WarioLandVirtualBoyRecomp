@@ -7,6 +7,8 @@ pub mod idle;
 pub mod interp;
 pub mod lifted;
 pub mod machine;
+#[cfg(not(target_family = "wasm"))]
+pub mod native;
 pub use rc_discover::trace;
 
 pub use lifted::LiftedFn;

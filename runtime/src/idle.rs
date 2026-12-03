@@ -33,8 +33,7 @@ pub struct Spin {
     misc_reads: u64,
     syncs: u64,
     exceptions: u64,
-    last_load: bool,
-    stores: u8,
+    timing: u32,
     /// Loop bodies checked: (branch, target) → their length in instructions when they may be
     /// skipped.
     pure: std::collections::HashMap<(u32, u32), Option<u64>>,
@@ -99,8 +98,7 @@ impl Machine {
             // Nothing else ran in between: no interrupt, no sync.
             && s.syncs == self.syncs
             && s.exceptions == self.exceptions
-            && s.last_load == self.last_load
-            && s.stores == self.stores;
+            && s.timing == self.cpu.timing;
         let (pass, insns) = (
             self.cpu.cycles - s.cycles,
             self.instructions - s.instructions,
@@ -124,8 +122,7 @@ impl Machine {
         s.misc_reads = self.misc_reads;
         s.syncs = self.syncs;
         s.exceptions = self.exceptions;
-        s.last_load = self.last_load;
-        s.stores = self.stores;
+        s.timing = self.cpu.timing;
     }
 
     /// The length in instructions of the body from `target` to the branch at `pc`, if it may be

@@ -15,5 +15,11 @@ rc-v810.workspace = true
 # The run trace's format (rc_discover::trace).
 rc-discover.workspace = true
 
-[lints]
-workspace = true
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# Executable memory for the converter's native code.
+memmap2 = "0.9"
+
+# Not the workspace's lints: native code (crate::native) needs executable memory and calls.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
