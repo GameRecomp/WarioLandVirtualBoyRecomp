@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The converter page's worker in a headless browser (tools/web-test/convert): a package for
+     ?system= from the site's template, the player's dump and colour pack, posted back for comparison
+     with `recomp convert`. -->
+<html><body>
+<script type="module">
+const post = (name, body) => fetch('/' + name, { method: 'POST', body });
+const log = (m) => post('log', String(m));
+const q = new URLSearchParams(location.search);
+const get = async (url) => new Uint8Array(await (await fetch(url)).arrayBuffer());
+try {
+  const template = await get(`/templates/template-${q.get('system')}.zip`);
+  const rom = await get(q.get('rom'));
+  const pack = q.get('pack') ? await get(q.get('pack')) : new Uint8Array(0);
+  const worker = new Worker('/worker.js', { type: 'module' });
+  const t0 = performance.now();
+  const r = await new Promise((resolve) => {
+    worker.onmessage = (e) => resolve(e.data);
+    worker.postMessage({ id: 0, op: 'convert', template, rom, pack });
+  });
+  if (r.ok) {
+    log(`convert: ${r.name}, ${r.data.length} bytes in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    await post('package', r.data);
+  } else log(`convert: ${r.error}`);
+} catch (e) { log(`error: ${e}`); }
+await post('done', 'ok');
+</script></body></html>

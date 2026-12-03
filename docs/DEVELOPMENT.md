@@ -102,7 +102,8 @@ APK builds and `apksigner` verifies it (not run on a device).
 ```sh
 tools/build-web SITE          # the page and the module (wasm-bindgen-cli 0.2.130; PROFILE=release: quicker)
 python3 -m http.server -d SITE 8000   # any static server on localhost or https (OPFS, crypto.subtle)
-tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed, hashes against level1-interp.hash
+tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed on the code module, hashes against level1-interp.hash
+tools/web-test/convert [SYS]  # headless Firefox: the converter page's package against recomp convert's
 ```
 
 The test needs `traces/level1.txt` and `traces/level1-interp.hash` (a recorded session and its interpreted

@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
-# The browser player on GitHub Pages: the page and the player module, nothing of the game (the
-# player brings the dump; the page fetches the colour pack from its own home).
+# The browser player and the converter page on GitHub Pages: the pages, the player module, the
+# converter module and the shell templates of the latest release; nothing of the game (the player
+# brings the dump; the pages fetch the colour pack from its own home).
 name: pages
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +29,16 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - run: tools/build-web site
+      - name: The latest release's templates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p templates
+          if gh release download --repo "${{ github.repository }}" \
+               --pattern 'WarioLandVirtualBoyRecomp-converter-linux.zip' --dir dl 2>/dev/null; then
+            unzip -q -j dl/WarioLandVirtualBoyRecomp-converter-linux.zip 'templates/*' -d templates
+          fi
+      - run: tools/build-web site templates
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

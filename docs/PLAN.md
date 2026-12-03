@@ -290,7 +290,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       operations, forward branches and WRAM in the module, the rest through the runtime's helpers as
       native code does; the session's frame hashes as the native interpreter's, 233 frames a second
       against 192 interpreted. The converter outside a checkout and the page carry the seeds built in
-- [ ] The converter page: packages for every system of `platforms.json` (M7)
+- [x] The converter page (`convert.html`, `rc-web` in a worker): packages for every system of
+      `platforms.json` from the site's templates (the latest release's, by the Pages workflow), native
+      code made with Cranelift in the browser; `tools/web-test/convert`: the page's package is byte for
+      byte `recomp convert`'s (Linux, 8.9 s in Firefox)
 
 ### M9 – Release v1.0
 

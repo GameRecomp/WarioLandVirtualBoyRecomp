@@ -4,21 +4,27 @@
 # wasm-bindgen). Nothing of the game is part of it: the player brings the dump, the page fetches
 # the colour pack from its pinned home.
 #
-#   tools/build-web SITE_DIR
+#   tools/build-web SITE_DIR [TEMPLATES_DIR]
+#
+# TEMPLATES_DIR: the release's shell templates (template-<system>.zip), for the converter page.
 #
 # Needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 site=${1:?site directory}
+templates=${2:-}
 # The players' build (fat LTO, stripped); PROFILE=release for a quicker one while developing.
 profile=${PROFILE:-dist}
-cargo build --profile "$profile" --target wasm32-unknown-unknown -p vbwarioland-web ${CARGO_FLAGS:-}
+cargo build --profile "$profile" --target wasm32-unknown-unknown -p vbwarioland-web -p rc-web ${CARGO_FLAGS:-}
 rm -rf "$site"
 mkdir -p "$site/pkg"
 # --keep-lld-exports: the function table stays exported (the code module goes into it).
 wasm-bindgen --target web --no-typescript --keep-lld-exports --out-dir "$site/pkg" \
     "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/vbwarioland_web.wasm"
-cp web/index.html web/player.js web/code.js web/style.css "$site/"
+cp web/index.html web/player.js web/code.js web/style.css web/convert.html web/convert.js web/worker.js "$site/"
+cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/rc_web.wasm" "$site/"
+mkdir -p "$site/templates"
+if [ -n "$templates" ]; then cp "$templates"/template-*.zip "$site/templates/" 2>/dev/null || true; fi
 cp platforms.json "$site/"
 cp tools/icons/vbwarioland.svg "$site/icon.svg"
 echo "build-web: $site"
