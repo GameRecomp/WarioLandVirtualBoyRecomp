@@ -177,6 +177,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The dispatcher: a table by ROM halfword, the interpreter elsewhere (`RC_MODE`, `RC_TRACE=misses`)
 - [x] The lifted program runs the recorded session into the first level (3500 frames) with **the same
       frame hashes as the interpreter**; 13 000 of 515 million instructions interpreted
+- [x] Difftests of native code against the interpreter (`rc-emit-native/tests/difftest.rs`): 3000 random
+      instructions of every kind native code does itself or reaches WRAM with, random registers, flags,
+      timing and WRAM, the whole CPU state and WRAM compared (the code module is held to the interpreter
+      by the session's hashes in the browser test)
 - [ ] Difftests per instruction kind against hardware-documented results (lifted and interpreted share the
       executor, so they would test the executor, not the lifter: worth it with public test programs, M1)
 

@@ -1092,6 +1092,7 @@ dependencies = [
  "cranelift-frontend",
  "rc-abi",
  "rc-discover",
+ "rc-runtime",
  "rc-v810",
 ]
 

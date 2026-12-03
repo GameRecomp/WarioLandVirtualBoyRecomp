@@ -17,3 +17,6 @@ cranelift-frontend = { version = "0.137", default-features = false, features = [
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rc-runtime.workspace = true
