@@ -56,6 +56,12 @@ RC_INPUT=@traces/s.txt RC_FRAMEHASH=/tmp/l.hash RC_TRACE=misses \
 
 Without `generated/` (or with `RC_NO_GENERATED=1`, as CI) the shell runs the interpreter.
 
+The browser player (M8): `tools/build-web SITE` assembles the page and the module (needs
+`wasm-bindgen-cli` 0.2.130; `PROFILE=release` for a quicker build), served from any static server on
+`localhost` or https (OPFS and `crypto.subtle` need a secure context). `tools/web-test/run [FRAMES]`
+replays `traces/level1.txt` in headless Firefox and compares its frame hashes with
+`traces/level1-interp.hash`.
+
 `recomp disasm ROM ADDR [COUNT]` prints the code at a CPU address (hex). Disassembly is for looking only:
 never commit, paste or upload it (CONTRIBUTING.md).
 

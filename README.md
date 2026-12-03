@@ -37,9 +37,9 @@ It is not part of this project or its downloads: the converter fetches it for yo
 
 ## State
 
-**Foundation (M0).** The workspace, the manifest, the cartridge and colour pack readers, the SDL3 window and
-the wgpu renderer with every view exist (on a test scene of our own); the runtime and the recompiler come next.
-See [docs/PLAN.md](docs/PLAN.md).
+**In development.** The game runs from your dump natively (lifted to native code, identical frame for
+frame to the interpreter) and in the browser, in colour, with sound, in every view. The converter and
+the packages for each system come next. See [docs/PLAN.md](docs/PLAN.md).
 
 ## For developers
 

@@ -125,11 +125,23 @@ $('play').onclick = async () => {
     addEventListener('keyup', (e) => held.delete(e.code));
     addEventListener('blur', () => held.clear());
     $('view').onchange = () => player.set_view($('view').value);
-    canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); tilt.pointer = e; };
+    // Touch: the on-screen buttons appear with the first touch; the tilt then comes from the
+    // device's orientation alone (the pointer tilts only with a mouse or a pen).
+    const touch = new Map();
+    const pressed = () => [...touch.values()].reduce((k, b) => k | Number(b.dataset.k), 0);
+    addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') $('touch').hidden = false; });
+    for (const b of document.querySelectorAll('#touch b')) {
+      b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); touch.set(e.pointerId, b); b.classList.add('on'); };
+      b.onpointerup = b.onpointercancel = (e) => { touch.delete(e.pointerId); b.classList.remove('on'); };
+    }
+    canvas.onpointerdown = (e) => {
+      if (e.pointerType === 'touch') return;
+      canvas.setPointerCapture(e.pointerId); tilt.pointer = e;
+    };
     canvas.onpointermove = (e) => { if (tilt.pointer) tilt.pointer = e; };
     canvas.onpointerup = () => { tilt.pointer = null; };
     const keys = () => {
-      let k = 0;
+      let k = pressed();
       for (const c of held) k |= KEYS[c];
       for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
         if (!p) continue;

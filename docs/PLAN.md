@@ -80,7 +80,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
-| M8 | Browser | ⬜ | `rc-emit-wasm`, the runtime module, the renderer module (wgpu on WebGPU or WebGL2), the converter page; the colour pack fetched by the page; tilt from the device's orientation; plays in Chrome and Firefox. |
+| M8 | Browser | 🔶 | `rc-emit-wasm`, the runtime module, the renderer module (wgpu on WebGPU or WebGL2), the converter page; the colour pack fetched by the page; tilt from the device's orientation; plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
 
 ### M0 – Foundation
@@ -219,13 +219,18 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M8 – Browser
 
-- [ ] `rc-emit-wasm`; `vbwarioland-web` (runtime and hardware, plain imports, JSPI at each frame)
-- [ ] The renderer module: `rc-render` with wgpu for the web (WebGPU, else WebGL2), built with wasm-bindgen,
-      fed each frame's scene by `web/player.js`
-- [ ] `web/`: the player picks the dump; the page fetches the colour pack from the manifest's URL (CORS),
-      checks its SHA-256 and keeps it in OPFS, or the player picks a `.vbcp`; tilt from
-      `DeviceOrientationEvent` (with the permission iOS asks for) or the mouse
-- [ ] Pages workflow publishes the page with the templates
+- [x] `vbwarioland-web`: the runtime, the hardware and the renderer (wgpu on WebGPU, else WebGL2) in one
+      wasm-bindgen module; the game on the interpreter for now
+- [x] `web/`: the player picks the dump; the page fetches the colour pack from the manifest's URL (CORS),
+      checks its SHA-256 and keeps it in OPFS, or the player picks a `.vbcp`; the save in OPFS; tilt
+      from `DeviceOrientationEvent` (with the permission iOS asks for) or the mouse; keyboard, gamepads,
+      on-screen touch buttons; sound through an AudioWorklet; `tools/build-web`
+- [x] `tools/web-test/run`: the recorded session in headless Firefox gives the native frame hashes
+      (234 frames a second on the interpreter)
+- [x] Pages workflow publishes the page (no templates yet)
+- [ ] Played by hand in Chrome and Firefox, on a phone with its gyro
+- [ ] `rc-emit-wasm`: the game's code made as WebAssembly on the page from the player's dump
+- [ ] The converter page: packages for every system of `platforms.json` (M7)
 
 ### M9 – Release v1.0
 
@@ -292,7 +297,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The VIP's output is layers, its picture the reference**: the hardware's frame buffers stay the reference (frame hashes, difftests); for the screen the VIP also hands over its worlds and objects as quads with parallax over an atlas of their pictures (`rc_hw::scene`). `scene::compose` turns layers into an eye's picture as the hardware would, and the renderer must match it pixel for pixel at 1× (a test on a real adapter). First the worlds are rendered on the CPU into the atlas and the GPU only places them; drawing characters on the GPU waits until something needs it (larger than 1×). |
 | 2026-12-03 | **Colour packs are VBoyColor's, fetched, never shipped**: VBoyColor (GPL-3.0) publishes a `.vbcp` per game. The manifest pins ours by a raw URL at a fixed commit, size and SHA-256; its host sends `Access-Control-Allow-Origin: *` (checked 2026-12-02), so the browser page fetches it too. The CLI downloads with curl as TechnoMageRecomp's `recomp download`. A pack goes into a package only on the player's machine, as the ROM does. |
 | 2026-12-03 | **The `.vbcp` reader is clean-room**: written from the format's public description (`docs/COLOR_PACKS.md` in VBoyColor) and from measuring pack files, never from VBoyColor's source, which is GPL-3.0 while this project is MIT. Findings are recorded in RESEARCH.md with how they were measured. |
-| 2026-12-03 | **The browser draws with the same renderer**: as in the sister projects the runtime module uses plain imports and suspends with JSPI at each frame; the renderer is a second module (`rc-render` with wgpu, built with wasm-bindgen, which wgpu needs on the web), to which `web/player.js` hands each frame's scene. |
+| 2026-12-03 | **The browser draws with the same renderer**, and runs as one wasm-bindgen module (runtime, hardware, renderer): unlike the sister projects no JSPI is needed, because a frame returns with nothing of the guest on the host's stack (lifted code never nests guest calls). This replaces the earlier plan of a JSPI runtime module beside a renderer module. |
 | 2026-12-03 | **Pacing by presentation**: the surface presents with the display (FIFO, no tearing); a game frame lasts 20 ms and is presented as often as the display refreshes in that time, each time with the current tilt, so the layers follow the gyro at the display's rate while the game runs at the Virtual Boy's. Sound rate control as WarioLand3Recomp keeps the two clocks together. |
 | 2026-12-03 | **The interpreter first** (M1), as in WarioLand3Recomp: the reference for difftests and frame comparisons, the source of run traces, the fallback for code in RAM. |
 | 2026-12-03 | **The timer's interrupt is a request, not the zero status**: the game acknowledges it by writing `TCR` with the interrupt disabled and never clears the zero status; tying the request to the status re-entered the handler forever. The request is raised when the counter reaches zero and cleared by that write or by Z-Stat-Clr. |

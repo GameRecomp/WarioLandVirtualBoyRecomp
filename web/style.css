@@ -9,3 +9,17 @@ button { font-size: 1.1em; padding: .4em 1.4em; }
 #screen { width: 100%; height: 100%; display: block; touch-action: none; }
 #bar { position: fixed; top: .5em; right: .5em; opacity: .5; }
 #bar:hover { opacity: 1; }
+#touch { position: fixed; inset: 0; pointer-events: none; }
+#touch b { pointer-events: auto; position: absolute; display: grid; place-items: center; width: 3.2em;
+  height: 3.2em; border-radius: 50%; background: #fff2; color: #fff9; font-weight: normal;
+  user-select: none; -webkit-user-select: none; touch-action: none; }
+#touch b.on { background: #fff5; }
+.pad { position: absolute; left: 1.5em; bottom: 1.5em; width: 10em; height: 10em; }
+.pad b:nth-child(1) { left: 3.4em; top: 0; } .pad b:nth-child(2) { left: 0; top: 3.4em; }
+.pad b:nth-child(3) { right: 0; top: 3.4em; } .pad b:nth-child(4) { left: 3.4em; bottom: 0; }
+.ab { position: absolute; right: 1.5em; bottom: 2.5em; width: 8em; height: 6em; }
+.ab b:nth-child(1) { left: 0; bottom: 0; } .ab b:nth-child(2) { right: 0; top: 0; }
+.shoulder { position: absolute; top: 1em; } .shoulder.l { left: 1.5em; } .shoulder.r { right: 1.5em; }
+.shoulder b { position: static; }
+.menu { position: absolute; bottom: .8em; left: 50%; transform: translateX(-50%); display: flex; gap: 1em; }
+.menu b { position: static; width: 4.5em; height: 2em; border-radius: 1em; font-size: .8em; }

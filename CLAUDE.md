@@ -9,11 +9,12 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 
 ## State (2026-12-03)
 
-M0 done except CI on GitHub (not pushed). M1 nearly: the interpreter and the whole Virtual Boy play the game
-into its first level (scripted), in colour, with sound. M2/M3: `recomp discover` and `recomp lift` turn
-traces into lifted Rust (`generated/`, never committed); the lifted program gives the same frame hashes as
-the interpreter over a recorded session, at ~500 frames a second. Next: traces of a whole playthrough
-(M2/M4), saves, then the converter (M7) and the browser (M8).
+M1 nearly done: the interpreter and the whole Virtual Boy play the game into its first level (scripted),
+in colour, with sound. M2/M3: `recomp discover|seeds|lift` (seeds.txt lets the discovery find all code
+without traces); lifted code gives the same frame hashes as the interpreter at ~500 frames a second. M8:
+the browser player (one wasm-bindgen module, interpreter) gives the native hashes in headless Firefox.
+Next: a whole playthrough traced and seeded (M2/M4), saves, the converter and native packages (M7),
+`rc-emit-wasm` for the browser.
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb
