@@ -7,7 +7,7 @@
 #
 #   tools/build-web SITE_DIR [TEMPLATES_DIR]
 #
-# TEMPLATES_DIR: the release's shell templates (template-<system>.zip), for the converter page.
+# TEMPLATES_DIR: the shell templates (template-<system>.zip; templates.yml), for the start page.
 #
 # Needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130.
 set -euo pipefail

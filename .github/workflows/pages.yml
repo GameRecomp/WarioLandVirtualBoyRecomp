@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: MIT
-# The browser player and the converter page on GitHub Pages: the pages, the player module, the
-# converter module and the shell templates of the latest release; nothing of the game (the player
-# brings the dump; the pages fetch the colour pack from its own home).
+# The start page and the browser player on GitHub Pages: web/, the two WebAssembly modules and the
+# shell templates of every system offered, built from this commit (templates.yml; the page converts
+# with them for the native systems). Nothing of the game: the player brings the dump, the pages
+# fetch the colour pack from its own home.
 name: pages
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -19,8 +18,16 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  RC_NO_GENERATED: '1'
+
 jobs:
+  templates:
+    uses: ./.github/workflows/templates.yml
+
   build:
+    needs: templates
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,20 +35,27 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - name: The latest release's templates
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: template-*
+          merge-multiple: true
+          path: build/templates
+      - name: Every system platforms.json offers has its template
         run: |
-          mkdir -p templates
-          if gh release download --repo "${{ github.repository }}" \
-               --pattern 'WarioLandVirtualBoyRecomp-converter-linux.zip' --dir dl 2>/dev/null; then
-            unzip -q -j dl/WarioLandVirtualBoyRecomp-converter-linux.zip 'templates/*' -d templates
-          fi
-      - run: tools/build-web site templates
+          ls build/templates
+          missing=""
+          for s in $(jq -r 'to_entries[] | select(.value == true) | .key' platforms.json); do
+            [ "$s" = web ] || [ -f "build/templates/template-$s.zip" ] || missing="$missing $s"
+          done
+          [ -z "$missing" ] || { echo "no template for:$missing"; exit 1; }
+      - run: tools/build-web build/site build/templates
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: build/site
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
