@@ -133,12 +133,14 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
-the volume and colour on or off; it is written with explanations on the first start. The command line
+the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync and the
+keyboard (`key_a = X`, several keys separated by commas, by SDL's key names; a name SDL does not know is
+reported when the window opens); it is written with explanations on the first start. The command line
 wins over it. Headless runs ignore it unless `RC_USER_DIR` is set.
 
 ## Keys
 
-Left pad: arrows · right pad: I J K L · A: X · B: Z · L: Q · R: W · Start: Enter · Select: Backspace ·
+The defaults (the settings change them): left pad: arrows · right pad: I J K L · A: X · B: Z · L: Q · R: W · Start: Enter · Select: Backspace ·
 Tab (held): fast forward · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
 Escape: leave full screen. Gamepads: the d-pad or the left stick is the left pad, the right stick the right
 pad; A right (east), B below (south), the shoulders L and R, Start, Back as Select, the right trigger fast

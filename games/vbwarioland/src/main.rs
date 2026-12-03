@@ -63,6 +63,8 @@ OPTIONS:
     --integer-scale   whole multiples only
     --view V          layers (default), left, right, anaglyph, side-by-side, cross-eyed (V switches)
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
+    --tilt T          what tilts the layers: auto (default), gyro, mouse, off
+    --no-vsync        one picture per game frame, not in step with the display
     --colorpack FILE  the colour pack (.vbcp)
     --no-colorpack    the original red
     --check           identify the ROM and the colour pack and stop
@@ -123,6 +125,12 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => a.options.fullscreen = true,
             "--integer-scale" => a.options.integer_scale = true,
             "--depth" => a.options.depth = num(it.next(), "--depth")? as f32,
+            "--no-vsync" => a.options.vsync = false,
+            "--tilt" => {
+                let v = it.next().unwrap_or_default();
+                a.options.tilt = rc_platform::TiltSource::from_name(&v)
+                    .ok_or(format!("--tilt {v:?}: auto, gyro, mouse or off"))?;
+            }
             "--view" => {
                 let v = it.next().unwrap_or_default();
                 a.options.view = View::from_name(&v).ok_or(format!("--view {v:?}: unknown"))?;

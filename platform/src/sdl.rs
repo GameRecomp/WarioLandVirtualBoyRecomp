@@ -10,7 +10,9 @@
 
 use crate::handles::{self, Handles};
 use crate::tilt::Tilt;
-use crate::{keypad, Host, Input, Options, Scene, View, AUDIO_RATE, FRAME_NANOS};
+use crate::{
+    keypad, Button, Host, Input, Options, Scene, TiltSource, View, AUDIO_RATE, FRAME_NANOS,
+};
 use rc_hw::scene::{EYE_H, EYE_W};
 use rc_render::{Camera, Renderer, Target};
 use sdl3_sys::everything::*;
@@ -38,6 +40,10 @@ pub struct Window {
     tilt: Tilt,
     view: View,
     depth: f32,
+    /// The keyboard (from the settings).
+    keys: Vec<(SDL_Scancode, Button)>,
+    tilt_source: TiltSource,
+    vsync: bool,
     fullscreen: bool,
     quit: bool,
     /// When the current game frame is due to end.
@@ -49,24 +55,6 @@ fn error(what: &str) -> String {
     let msg = unsafe { CStr::from_ptr(SDL_GetError()) };
     format!("{what}: {}", msg.to_string_lossy())
 }
-
-/// The keyboard: (scancode, keypad bit). The left pad on the arrows, the right pad on I J K L.
-const KEYS: [(SDL_Scancode, u16); 14] = [
-    (SDL_SCANCODE_UP, keypad::LEFT_UP),
-    (SDL_SCANCODE_DOWN, keypad::LEFT_DOWN),
-    (SDL_SCANCODE_LEFT, keypad::LEFT_LEFT),
-    (SDL_SCANCODE_RIGHT, keypad::LEFT_RIGHT),
-    (SDL_SCANCODE_I, keypad::RIGHT_UP),
-    (SDL_SCANCODE_K, keypad::RIGHT_DOWN),
-    (SDL_SCANCODE_J, keypad::RIGHT_LEFT),
-    (SDL_SCANCODE_L, keypad::RIGHT_RIGHT),
-    (SDL_SCANCODE_X, keypad::A),
-    (SDL_SCANCODE_Z, keypad::B),
-    (SDL_SCANCODE_Q, keypad::L),
-    (SDL_SCANCODE_W, keypad::R),
-    (SDL_SCANCODE_RETURN, keypad::START),
-    (SDL_SCANCODE_BACKSPACE, keypad::SELECT),
-];
 
 /// Gamepad buttons by position: A right, B below, as the Virtual Boy's controller has them.
 const BUTTONS: [(SDL_GamepadButton, u16); 10] = [
@@ -150,7 +138,11 @@ impl Window {
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: w,
             height: h,
-            present_mode: wgpu::PresentMode::Fifo,
+            present_mode: if options.vsync {
+                wgpu::PresentMode::Fifo
+            } else {
+                wgpu::PresentMode::AutoNoVsync
+            },
             desired_maximum_frame_latency: 2,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -180,6 +172,9 @@ impl Window {
             tilt: Tilt::default(),
             view: options.view,
             depth: options.depth,
+            keys: scancodes(&options.keys),
+            tilt_source: options.tilt,
+            vsync: options.vsync,
             fullscreen: options.fullscreen,
             quit: false,
             next: Instant::now(),
@@ -212,6 +207,9 @@ impl Window {
     /// A gyro sample (rad/s about x, y, z) at `at` ns; `device`: the phone itself, held
     /// in landscape, else a gamepad held flat.
     fn gyro(&mut self, data: [f32; 3], at: u64, device: bool) {
+        if !self.tilt_source.gyro() {
+            return;
+        }
         let dt = self
             .gyro_at
             .map_or(0.0, |t| at.saturating_sub(t) as f32 * 1e-9);
@@ -300,12 +298,14 @@ impl Window {
             let mut n = 0;
             let state = SDL_GetKeyboardState(&mut n);
             let held = |sc: SDL_Scancode| sc.0 < n && *state.add(sc.0 as usize);
-            for (sc, bit) in KEYS {
+            for &(sc, button) in &self.keys {
                 if held(sc) {
-                    input.keys |= bit;
+                    match button {
+                        Button::Pad(bits) => input.keys |= bits,
+                        Button::FastForward => input.fast_forward = true,
+                    }
                 }
             }
-            input.fast_forward = held(SDL_SCANCODE_TAB);
             for &(_, pad) in &self.gamepads {
                 for (b, bit) in BUTTONS {
                     if SDL_GetGamepadButton(pad, b) {
@@ -357,7 +357,7 @@ impl Window {
             let (mut w, mut h) = (0, 0);
             SDL_GetWindowSize(self.window, &mut w, &mut h);
             self.tilt.point(
-                (buttons & SDL_BUTTON_RMASK != 0 && w > 0 && h > 0)
+                (self.tilt_source.mouse() && buttons & SDL_BUTTON_RMASK != 0 && w > 0 && h > 0)
                     .then(|| [x / w as f32 * 2.0 - 1.0, y / h as f32 * 2.0 - 1.0]),
             );
         }
@@ -411,6 +411,22 @@ impl Window {
         self.queue.present(texture);
         true
     }
+}
+
+/// The keys' names as scancodes; a name SDL does not know is reported and left out.
+fn scancodes(keys: &[(String, Button)]) -> Vec<(SDL_Scancode, Button)> {
+    keys.iter()
+        .filter_map(|(name, button)| {
+            let c = CString::new(name.as_str()).ok()?;
+            // SAFETY: a NUL-terminated string; SDL only reads it.
+            let sc = unsafe { SDL_GetScancodeFromName(c.as_ptr()) };
+            if sc == SDL_SCANCODE_UNKNOWN {
+                eprintln!("settings: no key is called {name:?}");
+                return None;
+            }
+            Some((sc, *button))
+        })
+        .collect()
 }
 
 fn pixel_size(window: *mut SDL_Window) -> (u32, u32) {
@@ -500,8 +516,12 @@ impl Host for Window {
             if now >= self.next {
                 return input;
             }
-            if !shown {
+            // Without vsync presenting returns at once: one picture per game frame, then wait
+            // (the input is read again when the frame is due).
+            if !shown || !self.vsync {
                 std::thread::sleep(self.next - now);
+                self.events();
+                return self.input();
             }
         }
     }

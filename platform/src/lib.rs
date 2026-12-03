@@ -51,6 +51,55 @@ pub struct Options {
     pub depth: f32,
     /// Sound volume, 0 to 100.
     pub volume: u32,
+    /// The keyboard: a key's name (as SDL names keys: `Up`, `X`, `Return`, `Left Shift`) and what
+    /// it does.
+    pub keys: Vec<(String, Button)>,
+    /// What tilts the layers.
+    pub tilt: TiltSource,
+    /// Present in step with the display (no tearing); off: one picture per game frame, at once.
+    pub vsync: bool,
+}
+
+/// What a key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// Holds these [`keypad`] bits.
+    Pad(u16),
+    /// Held: run as fast as possible.
+    FastForward,
+}
+
+/// What tilts the layers in [`View::Layers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TiltSource {
+    /// The device's gyros, the gamepads' gyros and the mouse (right button held).
+    Auto,
+    /// The device's and the gamepads' gyros only.
+    Gyro,
+    /// The mouse only.
+    Mouse,
+    /// Nothing: the layers stay in place.
+    Off,
+}
+
+impl TiltSource {
+    pub fn from_name(name: &str) -> Option<TiltSource> {
+        Some(match name {
+            "auto" => TiltSource::Auto,
+            "gyro" => TiltSource::Gyro,
+            "mouse" => TiltSource::Mouse,
+            "off" => TiltSource::Off,
+            _ => return None,
+        })
+    }
+
+    pub fn gyro(self) -> bool {
+        matches!(self, TiltSource::Auto | TiltSource::Gyro)
+    }
+
+    pub fn mouse(self) -> bool {
+        matches!(self, TiltSource::Auto | TiltSource::Mouse)
+    }
 }
 
 impl Default for Options {
@@ -63,6 +112,9 @@ impl Default for Options {
             view: View::Layers,
             depth: 1.5,
             volume: 100,
+            keys: settings::Settings::default().keys,
+            tilt: TiltSource::Auto,
+            vsync: true,
         }
     }
 }

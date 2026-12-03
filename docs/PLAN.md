@@ -192,7 +192,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       presentation (code done, checked on a Linux desktop without gyros only)
 - [x] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, colour, scale, full
       screen, integer scaling, volume; the command line over it
-- [ ] Settings: key bindings, the tilt source, vsync
+- [x] Settings: the keyboard (by SDL's key names, several per button; gamepads by position need none), the
+      tilt source (`auto`, `gyro`, `mouse`, `off`), vsync (off: one picture per game frame); `--tilt`,
+      `--no-vsync`
 - [x] Sound: an SDL audio stream at the VSU's rate (SDL converts), its rate nudged by the queue, volume
 - [ ] Touch in the native shell: both pads, A, B, L, R, Start, Select drawn by the renderer over the picture
       (the browser page has HTML buttons already)
