@@ -22,6 +22,10 @@ USAGE:
                                        download the colour pack the manifest pins (curl), checked
                                        by SHA-256 (default destination: orig/)
     recomp colorpack info PACK         what a .vbcp holds
+    recomp discover [--trace FILE]... ROM
+                                       the code map: what the descent and the run traces find
+    recomp lift [--trace FILE]... ROM  the code map as Rust into generated/<game>/ (never commit it);
+                                       the next build of the shell includes it
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
                                        commit, paste or upload it (CONTRIBUTING.md)";
 
@@ -192,6 +196,92 @@ fn colorpack(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// What the discovery works from.
+struct CodeInput {
+    rom: Vec<u8>,
+    seeds: Vec<u32>,
+    trace: rc_discover::trace::Trace,
+    /// The manifest's bytes (for `lift-inputs.txt`).
+    toml: Vec<u8>,
+}
+
+/// The pinned dump named in `args`, its manifest's seeds, and the traces given.
+fn load_code(args: &[String]) -> Result<CodeInput, String> {
+    let mut trace = rc_discover::trace::Trace::default();
+    let mut rom = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--trace" {
+            let f = it.next().ok_or("--trace needs a file")?;
+            trace
+                .parse(&std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?)
+                .map_err(|e| format!("{f}: {e}"))?;
+        } else {
+            rom = Some(a.clone());
+        }
+    }
+    let rom = rom.ok_or(USAGE)?;
+    let b = read(Path::new(&rom))?;
+    let c = catalog()?;
+    let hit = c
+        .identify(&b)
+        .ok_or_else(|| format!("{rom}: not a pinned dump"))?;
+    let seeds = hit.game.discover.seed_list()?;
+    let toml = std::fs::read(Path::new("games").join(&hit.game.game.id).join("game.toml"))
+        .unwrap_or_default();
+    Ok(CodeInput {
+        rom: b,
+        seeds,
+        trace,
+        toml,
+    })
+}
+
+fn discover(args: &[String]) -> Result<(), String> {
+    let c = load_code(args)?;
+    let map = rc_discover::discover(&c.rom, &c.seeds, &c.trace);
+    print!("{}", map.report());
+    Ok(())
+}
+
+fn lift(args: &[String]) -> Result<(), String> {
+    let CodeInput {
+        rom,
+        seeds,
+        trace,
+        toml,
+    } = load_code(args)?;
+    let c = catalog()?;
+    let game = c
+        .identify(&rom)
+        .ok_or("not a pinned dump")?
+        .game
+        .game
+        .id
+        .clone();
+    let map = rc_discover::discover(&rom, &seeds, &trace);
+    print!("{}", map.report());
+    let out = rc_emit_rust::emit(&map, &format!("{game}_shard"));
+    let dir = Path::new("generated").join(&game);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (name, text) in &out.files {
+        let path = dir.join(name);
+        // Unchanged files keep their time, so cargo rebuilds only the shards that changed.
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    let inputs = format!("game.toml sha256 {}\n", rc_manifest::sha256_hex(&toml));
+    std::fs::write(dir.join("lift-inputs.txt"), inputs).map_err(|e| e.to_string())?;
+    println!(
+        "{} functions in {} shards: {}",
+        out.functions,
+        rc_emit_rust::SHARDS,
+        dir.display()
+    );
+    Ok(())
+}
+
 fn disasm(rom: &str, addr: &str, count: Option<&String>) -> Result<(), String> {
     let b = read(Path::new(rom))?;
     let rom = rc_vb::Rom::new(&b)?;
@@ -221,6 +311,8 @@ fn main() -> ExitCode {
         Some("identify") if args.len() > 1 => identify(&args[1..]),
         Some("info") if args.len() == 2 => info(&args[1]),
         Some("colorpack") => colorpack(&args[1..]),
+        Some("discover") => discover(&args[1..]),
+        Some("lift") => lift(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");

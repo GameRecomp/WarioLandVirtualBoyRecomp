@@ -730,6 +730,8 @@ name = "rc-cli"
 version = "0.1.0"
 dependencies = [
  "rc-colorpack",
+ "rc-discover",
+ "rc-emit-rust",
  "rc-manifest",
  "rc-v810",
  "rc-vb",
@@ -746,6 +748,9 @@ version = "0.1.0"
 [[package]]
 name = "rc-discover"
 version = "0.1.0"
+dependencies = [
+ "rc-v810",
+]
 
 [[package]]
 name = "rc-emit-native"
@@ -754,6 +759,10 @@ version = "0.1.0"
 [[package]]
 name = "rc-emit-rust"
 version = "0.1.0"
+dependencies = [
+ "rc-discover",
+ "rc-v810",
+]
 
 [[package]]
 name = "rc-emit-wasm"
@@ -807,6 +816,7 @@ name = "rc-runtime"
 version = "0.1.0"
 dependencies = [
  "rc-abi",
+ "rc-discover",
  "rc-hw",
  "rc-v810",
 ]
@@ -1104,6 +1114,70 @@ dependencies = [
  "rc-render",
  "rc-runtime",
  "rc-vb",
+ "vbwarioland-shard-00",
+ "vbwarioland-shard-01",
+ "vbwarioland-shard-02",
+ "vbwarioland-shard-03",
+ "vbwarioland-shard-04",
+ "vbwarioland-shard-05",
+ "vbwarioland-shard-06",
+ "vbwarioland-shard-07",
+]
+
+[[package]]
+name = "vbwarioland-shard-00"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-01"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-02"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-03"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-04"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-05"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-06"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
+]
+
+[[package]]
+name = "vbwarioland-shard-07"
+version = "0.1.0"
+dependencies = [
+ "rc-runtime",
 ]
 
 [[package]]

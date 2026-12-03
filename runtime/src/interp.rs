@@ -6,7 +6,7 @@
 
 use crate::machine::Machine;
 use rc_abi::{ops, psw, sysreg};
-use rc_v810::{decode, is_long, BitString, Op};
+use rc_v810::{decode, is_long, BitString, Insn, Op, OPS};
 
 /// Cycles of the instructions whose count does not depend on the operands.
 fn cycles(op: Op) -> u64 {
@@ -75,7 +75,6 @@ impl Machine {
             0
         };
         let i = decode(h0, h1);
-        self.instructions += 1;
         if let Some(t) = &mut self.trace {
             t.executed.insert(pc);
             match i.op {
@@ -88,19 +87,45 @@ impl Machine {
                 _ => {}
             }
         }
+        self.exec(pc, i);
+    }
+
+    /// Executes the decoded instruction `i` at `pc` (dispatching on its kind).
+    pub fn exec(&mut self, pc: u32, i: Insn) {
+        self.instructions += 1;
+        macro_rules! dispatch {
+            ($($k:literal)*) => {
+                match i.op.index() {
+                    $($k => self.exec_op::<$k>(pc, i),)*
+                    _ => unreachable!(),
+                }
+            };
+        }
+        dispatch!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+            31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
+            61 62 63 64 65);
+    }
+
+    /// Executes instruction `i` of kind `K` ([`Op::index`]) at `pc`: its effect, its cycles and
+    /// the next `pc`. The interpreter reaches it through [`Machine::exec`]; the lifted code calls it
+    /// directly with `i` a constant, so each kind is compiled once and folded to what that
+    /// instruction does, and lifted and interpreted runs cannot differ.
+    #[inline(always)]
+    pub fn exec_op<const K: u8>(&mut self, pc: u32, i: Insn) {
+        let op = const { OPS[K as usize] };
         let mut next = pc.wrapping_add(i.len);
-        let mut cyc = cycles(i.op);
+        let mut cyc = cycles(op);
         let (r1, r2) = (self.r(i.reg1), self.r(i.reg2));
         let imm = i.imm as u32;
         let is_load = matches!(
-            i.op,
+            op,
             Op::LdB | Op::LdH | Op::LdW | Op::InB | Op::InH | Op::InW
         );
         let is_store = matches!(
-            i.op,
+            op,
             Op::StB | Op::StH | Op::StW | Op::OutB | Op::OutH | Op::OutW
         );
-        match i.op {
+        match op {
             Op::Mov => self.set(i.reg2, r1),
             Op::Add => {
                 let v = ops::add(&mut self.cpu, r2, r1);
@@ -127,7 +152,7 @@ impl Machine {
             }
             Op::Jmp => next = r1 & !1,
             Op::Mul | Op::Mulu => {
-                let (lo, hi) = if i.op == Op::Mul {
+                let (lo, hi) = if op == Op::Mul {
                     ops::mul(&mut self.cpu, r2, r1)
                 } else {
                     ops::mulu(&mut self.cpu, r2, r1)
@@ -141,7 +166,7 @@ impl Machine {
                     self.cpu.cycles += cyc;
                     return;
                 }
-                let (q, rem) = if i.op == Op::Div {
+                let (q, rem) = if op == Op::Div {
                     ops::div(&mut self.cpu, r2, r1)
                 } else {
                     ops::divu(&mut self.cpu, r2, r1)
@@ -189,7 +214,10 @@ impl Machine {
                 let v = ops::sar(&mut self.cpu, r2, imm);
                 self.set(i.reg2, v)
             }
-            Op::Cli => self.cpu.psw &= !psw::ID,
+            Op::Cli => {
+                self.cpu.psw &= !psw::ID;
+                self.irq_check = true;
+            }
             Op::Sei => self.cpu.psw |= psw::ID,
             Op::Trap => {
                 let handler = if imm < 16 { 0xffff_ffa0 } else { 0xffff_ffb0 };
@@ -198,6 +226,7 @@ impl Machine {
                 return;
             }
             Op::Reti => {
+                self.irq_check = true;
                 let c = &mut self.cpu;
                 if c.psw & psw::NP != 0 {
                     next = c.fepc;
@@ -213,7 +242,10 @@ impl Machine {
                 let v = self.stsr(imm as u8);
                 self.set(i.reg2, v)
             }
-            Op::BitString(b) => {
+            Op::BitString(_) => {
+                let Op::BitString(b) = i.op else {
+                    unreachable!()
+                };
                 if !self.bit_string(b) {
                     next = pc;
                 }
@@ -249,7 +281,7 @@ impl Machine {
             Op::Movhi => self.set(i.reg2, r1.wrapping_add(imm << 16)),
             Op::LdB | Op::InB => {
                 let b = self.read8(r1.wrapping_add(imm));
-                let v = if i.op == Op::LdB {
+                let v = if op == Op::LdB {
                     b as i8 as u32
                 } else {
                     u32::from(b)
@@ -258,7 +290,7 @@ impl Machine {
             }
             Op::LdH | Op::InH => {
                 let h = self.read16(r1.wrapping_add(imm));
-                let v = if i.op == Op::LdH {
+                let v = if op == Op::LdH {
                     h as i16 as u32
                 } else {
                     u32::from(h)
@@ -302,7 +334,7 @@ impl Machine {
             | Op::CvtWs
             | Op::CvtSw
             | Op::TrncSw => {
-                if let Err(code) = self.float(i.op, i.reg2, r1, r2) {
+                if let Err(code) = self.float(op, i.reg2, r1, r2) {
                     self.exception(code, 0xffff_ff60, pc);
                     self.cpu.cycles += cyc;
                     return;
@@ -332,6 +364,7 @@ impl Machine {
     }
 
     fn ldsr(&mut self, reg: u8, v: u32) {
+        self.irq_check = true;
         let c = &mut self.cpu;
         match reg {
             sysreg::EIPC => c.eipc = v & !1,

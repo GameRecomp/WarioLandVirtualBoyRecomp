@@ -13,6 +13,36 @@ use std::process::ExitCode;
 
 const MANIFEST: &str = include_str!("../game.toml");
 
+// The shards define the lifted functions the table names; linking them in is all they need.
+use vbwarioland_shard_00 as _;
+use vbwarioland_shard_01 as _;
+use vbwarioland_shard_02 as _;
+use vbwarioland_shard_03 as _;
+use vbwarioland_shard_04 as _;
+use vbwarioland_shard_05 as _;
+use vbwarioland_shard_06 as _;
+use vbwarioland_shard_07 as _;
+
+/// The lifted code's table, when `recomp lift` made it (generated/, never committed).
+#[cfg(rc_lifted)]
+mod lifted {
+    #![allow(clippy::all)]
+    include!(concat!(env!("RC_GENERATED"), "/table.rs"));
+}
+
+/// The lifted code, unless `RC_MODE=interp` asks for the interpreter.
+fn use_lifted(machine: &mut rc_runtime::Machine) {
+    if std::env::var("RC_MODE").is_ok_and(|m| m == "interp") {
+        return;
+    }
+    #[cfg(rc_lifted)]
+    {
+        machine.set_lifted(lifted::ENTRIES);
+        eprintln!("lifted code: {} blocks", lifted::ENTRIES.len());
+    }
+    let _ = machine;
+}
+
 const USAGE: &str = "\
 vbwarioland - Virtual Boy Wario Land, recompiled
 
@@ -211,13 +241,15 @@ fn run() -> Result<(), String> {
     }
 
     let mut machine = rc_runtime::Machine::new(rom);
+    use_lifted(&mut machine);
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
     }
     let save = rc_platform::user_dir().join(format!("{}.sav", hit.game.game.stem));
     let saving = !args.headless || std::env::var_os("RC_USER_DIR").is_some();
-    if let Ok(b) = std::fs::read(&save) {
+    // Headless runs neither read nor write the player's save unless RC_USER_DIR says where.
+    if let Some(b) = saving.then(|| std::fs::read(&save).ok()).flatten() {
         let n = b.len().min(machine.sram.len());
         machine.sram[..n].copy_from_slice(&b[..n]);
         eprintln!("save: {}", save.display());
@@ -229,7 +261,14 @@ fn run() -> Result<(), String> {
         machine.pc_counts = Some(Default::default());
     }
     if trace("code") {
+        // The trace sees what the interpreter runs: run it alone.
+        machine.lifted = None;
         machine.trace = Some(Default::default());
+    }
+    if trace("misses") {
+        if let Some(l) = &mut machine.lifted {
+            l.misses = Some(Default::default());
+        }
     }
     let hashes = std::env::var("RC_FRAMEHASH").ok();
     let mut hash_log = String::new();
@@ -315,6 +354,14 @@ fn run() -> Result<(), String> {
     }
     if let (Some(path), Some(samples)) = (&wav_path, &wav) {
         std::fs::write(path, wav_file(samples)).map_err(|e| format!("{path}: {e}"))?;
+    }
+    if let Some(l) = &machine.lifted {
+        eprintln!("interpreted instructions (misses): {}", l.miss_count);
+        if let Some(m) = &l.misses {
+            for pc in m.iter().take(40) {
+                eprintln!("  miss {pc:08x}");
+            }
+        }
     }
     if let Some(counts) = &machine.pc_counts {
         let mut v: Vec<_> = counts.iter().collect();

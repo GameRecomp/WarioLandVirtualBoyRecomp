@@ -17,6 +17,8 @@ rc-vb.workspace = true
 rc-manifest.workspace = true
 rc-colorpack.workspace = true
 rc-v810.workspace = true
+rc-discover.workspace = true
+rc-emit-rust.workspace = true
 
 [lints]
 workspace = true

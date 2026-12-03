@@ -25,6 +25,14 @@ rc-manifest.workspace = true
 rc-colorpack.workspace = true
 rc-hw.workspace = true
 rc-runtime.workspace = true
+vbwarioland-shard-00 = { path = "lifted/shard00" }
+vbwarioland-shard-01 = { path = "lifted/shard01" }
+vbwarioland-shard-02 = { path = "lifted/shard02" }
+vbwarioland-shard-03 = { path = "lifted/shard03" }
+vbwarioland-shard-04 = { path = "lifted/shard04" }
+vbwarioland-shard-05 = { path = "lifted/shard05" }
+vbwarioland-shard-06 = { path = "lifted/shard06" }
+vbwarioland-shard-07 = { path = "lifted/shard07" }
 rc-render.workspace = true
 rc-platform.workspace = true
 

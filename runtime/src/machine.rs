@@ -35,6 +35,10 @@ pub struct Machine {
     ccsr: u8,
     cdtr: u8,
     pub halted: bool,
+    /// Whether an interrupt may have become acceptable since the last check: set when the hardware
+    /// catches up, on writes to its registers and when the PSW changes. Checking only then is
+    /// exactly as checking after every instruction, and cheaper for the lifted code.
+    pub irq_check: bool,
     /// A fatal exception stopped the CPU until reset.
     pub fatal: bool,
     /// The cycle the hardware has been caught up to.
@@ -47,6 +51,8 @@ pub struct Machine {
     pub(crate) last_load: bool,
     pub(crate) stores: u8,
     pub instructions: u64,
+    /// The lifted code, when the program has some and runs it.
+    pub lifted: Option<Box<crate::lifted::Lifted>>,
     /// `RC_TRACE=code`: what ran (for the discovery).
     pub trace: Option<crate::trace::Trace>,
     /// `RC_TRACE=pc`: how often each address ran.
@@ -77,6 +83,7 @@ impl Machine {
             ccsr: 0xff,
             cdtr: 0,
             halted: false,
+            irq_check: true,
             fatal: false,
             synced: 0,
             tick_at: TICK_CYCLES,
@@ -86,6 +93,7 @@ impl Machine {
             instructions: 0,
             pc_counts: None,
             trace: None,
+            lifted: None,
         };
         m.schedule();
         m
@@ -134,7 +142,10 @@ impl Machine {
     pub fn write8(&mut self, a: u32, v: u8) {
         let a = a & 0x07ff_ffff;
         match a >> 24 {
-            0 => self.vip.write8(a, v),
+            0 => {
+                self.irq_check |= a & 0x7_ffff >= 0x5_e000;
+                self.vip.write8(a, v)
+            }
             1 => {
                 self.sync();
                 self.vsu.write8(a, v)
@@ -152,7 +163,10 @@ impl Machine {
     pub fn write16(&mut self, a: u32, v: u16) {
         let a = a & 0x07ff_fffe;
         match a >> 24 {
-            0 => self.vip.write16(a, v),
+            0 => {
+                self.irq_check |= a & 0x7_ffff >= 0x5_e000;
+                self.vip.write16(a, v)
+            }
             // The VSU and the control registers take bytes; a wider write gives them its low one.
             1 | 2 => self.write8(a, v as u8),
             5 | 6 => {
@@ -195,6 +209,7 @@ impl Machine {
             return;
         }
         self.sync();
+        self.irq_check = true;
         match r {
             0x00 => self.ccr = v & 0x90,
             0x04 => self.ccsr = (self.ccsr & 0x05) | (v & 0x9a),
@@ -211,6 +226,7 @@ impl Machine {
 
     /// Catches the hardware up to the CPU's cycle count.
     pub fn sync(&mut self) {
+        self.irq_check = true;
         let now = self.cpu.cycles;
         if now > self.synced {
             let mut left = now - self.synced;
@@ -283,6 +299,7 @@ impl Machine {
 
     /// Exception processing: regular, duplexed (during another), or fatal (during a duplexed one).
     pub(crate) fn exception(&mut self, code: u16, handler: u32, restore: u32) {
+        self.irq_check = true;
         let c = &mut self.cpu;
         if c.psw & psw::NP != 0 {
             let (p, pc) = (c.psw, c.pc);
@@ -316,11 +333,27 @@ impl Machine {
                 self.interrupts();
                 continue;
             }
-            self.step();
+            match self.lifted.as_ref().and_then(|l| l.lookup(self.cpu.pc)) {
+                Some(f) => f(self),
+                None => {
+                    if let Some(l) = &mut self.lifted {
+                        l.miss_count += 1;
+                        if let Some(m) = &mut l.misses {
+                            if (self.cpu.pc >> 24) & 7 == 7 {
+                                m.insert(self.cpu.pc);
+                            }
+                        }
+                    }
+                    self.step();
+                }
+            }
             if self.cpu.cycles >= self.next_event {
                 self.sync();
             }
-            self.interrupts();
+            if self.irq_check {
+                self.irq_check = false;
+                self.interrupts();
+            }
         }
     }
 

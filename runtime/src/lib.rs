@@ -4,9 +4,13 @@
 //! interpreter. The dispatcher for lifted code joins in M3.
 
 pub mod interp;
+pub mod lifted;
 pub mod machine;
-pub mod trace;
+pub use rc_discover::trace;
 
+pub use lifted::LiftedFn;
 pub use machine::Machine;
 pub use rc_abi::Cpu;
 pub use rc_hw::keypad;
+/// For the generated code.
+pub use rc_v810::{BitString, Insn, Op};

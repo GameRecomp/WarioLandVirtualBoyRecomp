@@ -14,6 +14,7 @@ members = [
   "platform",
   "games/vbwarioland",
   "games/vbwarioland-web",
+  "games/vbwarioland/lifted/shard*",
 ]
 
 [workspace.package]
@@ -29,6 +30,8 @@ rc-manifest = { path = "recomp/crates/rc-manifest" }
 rc-abi = { path = "runtime/abi" }
 rc-runtime = { path = "runtime" }
 rc-v810 = { path = "recomp/crates/rc-v810" }
+rc-discover = { path = "recomp/crates/rc-discover" }
+rc-emit-rust = { path = "recomp/crates/rc-emit-rust" }
 rc-hw = { path = "hw" }
 rc-colorpack = { path = "colorpack" }
 rc-render = { path = "render" }
@@ -81,3 +84,22 @@ opt-level = 2
 
 [profile.dev.package.rc-colorpack]
 opt-level = 2
+
+# The lifted code is large and machine-generated: optimised a little even in dev builds, or the
+# game runs too slowly to test.
+[profile.dev.package.vbwarioland-shard-00]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-01]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-02]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-03]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-04]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-05]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-06]
+opt-level = 1
+[profile.dev.package.vbwarioland-shard-07]
+opt-level = 1
