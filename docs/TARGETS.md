@@ -1,5 +1,7 @@
 # Targets
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 What the project runs, pinned by hash in `games/vbwarioland/game.toml`. Only these are accepted: the
 recompiler's seeds and hints are addresses in exactly this code.
 

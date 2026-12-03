@@ -1,5 +1,7 @@
 # Development
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 ## Setup
 
 ```sh
@@ -53,7 +55,7 @@ out, as CI does.
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
 | `recomp native [--target T] [-o FILE] ROM` | the game's code as a native blob (Cranelift) for T (default this machine) |
 | `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
-| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`): zip, AppImage, signed APK or IPA |
+| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `android`; `macos` and `ios` are switched off in `platforms.json`): zip, AppImage or signed APK, with native code |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
 
 `recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
@@ -128,11 +130,11 @@ cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a 
 |--------|---------|
 | `ROM` (argument), `RC_ROM` | the dump to run; else the first pinned one in `orig/`, then in `data/` beside the program |
 | `--colorpack FILE`, `RC_COLORPACK` | the colour pack; else the manifest's file name beside the ROM, in `orig/`, `data/` and the user directory |
-| `--no-colorpack` | the original red |
+| `--color`, `--no-colorpack` | in colour from the colour pack, or the original red (default: the setting `color`, off) |
 | `--headless`, `RC_HEADLESS` | no window (the null backend) |
 | `--frames N`, `RC_FRAMES` | stop after N frames |
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
-| `--view V`, `--depth X` | the view (RENDERING.md) and how far layers move at full tilt |
+| `--view V`, `--depth X` | the view (RENDERING.md; default `left`) and how far layers move at full tilt |
 | `--check` | identify the dump and the colour pack and stop |
 | `--demo` | the renderer's test scene instead of the game |
 | `RC_INPUT=N:keys:frames,...` | hold keys from frame N (`u d l r` left pad, `U D L R` right pad, `a b`, `q w` L and R, `s` start, `e` select) |
@@ -161,15 +163,26 @@ cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a 
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
-the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch buttons (`touch`) and the
-keyboard (`key_a = X`, several keys separated by commas, by SDL's key names; a name SDL does not know is
-reported when the window opens); it is written with explanations on the first start. The command line
-wins over it. Headless runs ignore it unless `RC_USER_DIR` is set.
+the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
+buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`) and the keyboard (`key_a = X`, several
+keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
+it is written with explanations on the first start. The command line wins over it. Headless runs ignore
+it unless `RC_USER_DIR` is set.
+
+**The original by default**: `view = left` (one eye, as the hardware draws it) and `color = false` (the
+red); everything that is not the original is a setting (README.md, "As the original, unless you choose
+otherwise"). Fast forward and the menu are on by default: neither changes the game.
+
+**The menu** (F1, or Back and Start on a gamepad; `menu = false` turns it off) shows the settings over the
+game, which waits while it is open: the arrows or the d-pad choose and change, Enter or A confirms,
+Escape, Backspace or B closes without saving, "save and close" writes the file. Changes apply at once,
+the colour pack at the next start. `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
+picture of it, then it closes).
 
 ## Keys
 
 The defaults (the settings change them): left pad: arrows · right pad: I J K L · A: X · B: Z · L: Q · R: W · Start: Enter · Select: Backspace ·
-Tab (held): fast forward · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
+Tab (held): fast forward · F1: the menu · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
 Escape: leave full screen. Gamepads: the d-pad or the left stick is the left pad, the right stick the right
 pad; A right (east), B below (south), the shoulders L and R, Start, Back as Select, the right trigger fast
 forward; a gamepad's gyro tilts the layers. Touch screens: buttons drawn over the picture appear with the
@@ -192,7 +205,7 @@ first touch (the left pad, B, A, L, R, Select, Start, as on the browser page).
 
 ## Continuous integration
 
-- `ci.yml` (every push): the audit; fmt, clippy and the tests on Linux, Windows and macOS with SDL3 built from
+- `ci.yml` (every push): the audit; fmt, clippy and the tests on Linux and Windows (macOS switched off) with SDL3 built from
   source (a software Vulkan on Linux for the renderer's test); clippy for the browser's crates; and that the
   colour pack's pinned URL still serves the same file with CORS.
 - `pages.yml` (pushes to `main`): `tools/build-web` and GitHub Pages.

@@ -1,8 +1,11 @@
 # WarioLandVirtualBoyRecomp
 
-**Play *Virtual Boy Wario Land* natively on Windows, Linux (x86-64 and ARM64), macOS, Android and iOS, or right
-in your browser, from your own cartridge dump: in 3D as the Virtual Boy showed it, or with its depth as layers
-that move apart when you tilt your phone, and in colour.**
+<p align="center"><img src="tools/icons/vbwarioland.svg" width="128" height="128" alt=""></p>
+
+**Play *Virtual Boy Wario Land* natively on Windows, Linux (x86-64 and ARM64) and Android, or right in your
+browser, from your own cartridge dump: as the Virtual Boy showed it, and if you like in 3D on a flat screen,
+with its depth as layers that move apart when you tilt your phone, or in colour.** (macOS and iOS are switched
+off for now.)
 
 WarioLandVirtualBoyRecomp is an unofficial project that rebuilds the game as a native program: no emulator. The
 game's own code is translated ahead of time ("static recompilation") into native code and runs on a small Rust
@@ -21,26 +24,58 @@ and [TechnoMageRecomp](https://github.com/GameRecomp/TechnoMageRecomp), and like
 
 Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refuses any other file.
 
+## Playing (once it is ready)
+
+1. Download the converter for your system from the releases, or open the converter page.
+2. `recomp convert "Virtual Boy Wario Land (JU) [!].vb" --system linux` (or `windows`, `android`,
+   `linux-arm64`, `windows-arm64`) writes the game ready to run (Linux: an AppImage; Android: an APK).
+3. Or play on the browser page: your dump stays in your browser.
+4. Options are in `WarioLandVirtualBoyRecomp.cfg`, written with explanations on the first start, or in the
+   menu (F1, or Back and Start on a gamepad) ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Settings").
+
+## As the original, unless you choose otherwise
+
+Out of the box the game looks, sounds and plays as on a Virtual Boy, as far as a flat screen can: one eye's
+picture exactly as the hardware draws it, in its red. Everything that is not the original is a setting (in
+`WarioLandVirtualBoyRecomp.cfg` or the menu), off unless noted:
+
+| Setting | What it changes | Default |
+|---|---|---|
+| `view` | `left` or `right`: one eye, as on the hardware; `anaglyph`, `side-by-side`, `cross-eyed`: both eyes for red/cyan glasses or stereo viewing; `layers`: one picture whose layers move apart as you tilt (a new view) | `left` |
+| `color` | the hand-painted colour pack instead of the red | off |
+| `depth`, `tilt` | how far the layers move, and what tilts them (gyros, the mouse) in the layers view | 1.5, auto |
+| `fast_forward` | fast forward while Tab or the right trigger is held | on |
+| `menu` | the settings menu over the game | on |
+| `touch` | on-screen buttons on touch screens | on (when touched) |
+
+What the runtime does to run faster (lifted and native code, skipped waiting loops) gives the original's
+pictures frame for frame and needs no setting.
+
 ## 3D and colour
 
 The Virtual Boy's 3D picture is made of layers placed with a small offset per eye. The program keeps them as
-layers ([docs/RENDERING.md](docs/RENDERING.md)) and shows them:
-
-- as either eye's picture, exactly as on the hardware;
-- in red and cyan for anaglyph glasses, or side by side (VR viewers, cross-eyed or parallel viewing);
-- as one picture whose layers move apart by their depth when you tilt the phone (gyro), a gamepad with a
-  gyro, or move the mouse.
+layers ([docs/RENDERING.md](docs/RENDERING.md)) and can show them as either eye's picture (exactly as on the
+hardware), for anaglyph glasses, side by side, or as one picture whose layers move apart by their depth when
+you tilt the phone, a gamepad with a gyro, or move the mouse.
 
 Colour comes from the hand-painted colour pack of [VBoyColor](https://github.com/yuk27/VBoyColor) (GPL-3.0).
 It is not part of this project or its downloads: `recomp colorpack fetch` or the browser page downloads it
 for you from VBoyColor's repository and checks it, or you pick the `.vbcp` file yourself.
 
+## Saves
+
+`vbwlsave` (in this repository, `cargo run --release -p vbwarioland-save -- help`) shows and edits a save:
+the three files, their copies and checksums, coins, lives, play time and the rest by name
+([docs/SAVES.md](docs/SAVES.md)).
+
 ## State
 
-**In development, not released yet.** The game runs from your dump natively and in the browser, in colour,
-with sound, in every view: on the interpreter, or (built by a developer) lifted to native code that gives
-the interpreter's pictures frame for frame. The converter makes packages for Linux, Windows and macOS;
-native code in packages, Android, iOS and a whole playthrough are next. See [docs/PLAN.md](docs/PLAN.md).
+**In development, not released yet.** The game runs from your dump natively and in the browser, in every
+view, in red or in colour, with sound: on the interpreter, on native code the converter makes (Cranelift), or
+in the browser on WebAssembly made from your dump; each gives the interpreter's pictures frame for frame.
+The converter (command line and page) makes packages for Linux (AppImage), Windows and Android (APK). Not
+played through yet; the Windows and Android packages are untested on their systems. See
+[docs/PLAN.md](docs/PLAN.md).
 
 ## For developers
 

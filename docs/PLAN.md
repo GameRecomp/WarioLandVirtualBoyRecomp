@@ -1,5 +1,7 @@
 # Plan
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 ## Goals
 
 1. **Virtual Boy Wario Land runs natively** from the player's own cartridge dump: *Virtual Boy Wario Land*
@@ -217,6 +219,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       presentation (code done, checked on a Linux desktop without gyros only)
 - [x] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, colour, scale, full
       screen, integer scaling, volume; the command line over it
+- [x] A settings menu over the game (`rc_platform::menu`, F1 or Back and Start; the game waits), drawn by
+      the renderer over the game's place; changes apply at once, "save and close" writes the file;
+      `fast_forward` and `menu` settings; the original (left eye, red) by default
 - [x] Settings: the keyboard (by SDL's key names, several per button; gamepads by position need none), the
       tilt source (`auto`, `gyro`, `mouse`, `off`), vsync (off: one picture per game frame); `--tilt`,
       `--no-vsync`
@@ -383,3 +388,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Public test programs**: Pizza Gauntlet (a V810 CPU test, git.virtual-boy.com) is the only one found: assembly source, no licence, no built ROM; using it needs a V810 assembler of our own (open). |
 | 2026-12-03 | **Native code exact by construction**: every instruction native code does not do itself goes through the executor; what it does itself (register operations, forward branches, WRAM loads and stores) mirrors `exec_op` and `rc_abi::ops`, and the service is due only by `cycles` in between (helpers keep `Cpu::deadline`). The frame hashes of the recorded session check all three back ends against each other. |
 | 2026-12-03 | **No layers drawn larger than 1×**: the renderer places quads in output pixels, so tilt already moves the layers smoothly at any window size; drawing the characters larger would add only detail the pixel art does not have. |
+| 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` marks them off; the converter (command line and page) refuses them, the release workflow and CI skip their jobs. Their code stays (the app bundle, the IPA with native code in the program's section), so switching them on is that file and the workflows' marked lines. |
+| 2026-12-03 | **The original by default** (the maintainer's call): out of the box one eye's picture as the hardware draws it, in red; the stereo views, the layers view, colour, fast forward, the touch buttons and the menu are settings (fast forward, touch and the menu on, as they change nothing of the game). A settings menu over the game (F1, Back and Start), as WarioLand3Recomp's. |

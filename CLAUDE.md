@@ -9,17 +9,14 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 
 ## State (2026-12-03)
 
-M1 nearly done: the interpreter and the whole Virtual Boy play the game into its first level (scripted),
-in colour, with sound; a save is made and loaded. M2/M3: `recomp discover|seeds|lift` (seeds.txt lets the
-discovery find all code without traces; `codemap.json` and coverage per region); lifted code gives the same
-frame hashes as the interpreter. M5: waiting loops skipped exactly (`rc_runtime::idle`). M6b: the layers
-equal the frame buffers over a session (`RC_CHECK_LAYERS`); colour step 3 (the right eye's own pictures).
-M8: the browser player gives the native hashes in headless Firefox. M7: `recomp convert` makes zips for
-Linux, Windows and macOS; a release workflow builds the templates. M6: settings (keys, tilt source, vsync),
-touch buttons drawn by the renderer. The recorded session lives in `traces/` (git-ignored: make it again
-with the `RC_INPUT` script in RESEARCH.md if it is gone). Next: a whole playthrough traced and seeded
-(M2/M4), Android and iOS packages, `rc-emit-native` and `rc-emit-wasm`, colour pack step 2, the VIP's
-drawing time, CI on GitHub (not pushed yet).
+The game runs from the dump natively and in the browser, as the original by default (one eye, red; colour,
+the stereo views and the layers view are settings, also in the menu, F1). Interpreter, lifted Rust, native
+code (Cranelift, made by the converter) and the browser's WebAssembly module give the same frame hashes over
+the recorded session. The converter (command line and page) makes AppImage, zip and APK packages; macOS and
+iOS are switched off (`platforms.json`). Saves: format known, `vbwlsave` edits them. Waiting loops skipped
+exactly; the VIP's drawing time by content; colour packs steps 1–3 (contexts `VBGOCTX1` open). The recorded
+session lives in `traces/` (git-ignored: make it again with the `RC_INPUT` script in RESEARCH.md). Next: a
+whole playthrough traced and seeded (by hand), devices (Android, Windows), CI on GitHub (not pushed yet).
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb
@@ -46,8 +43,11 @@ tools/audit.sh                                # what the pre-commit hook runs
   (`RC_FRAMEHASH`) of a recorded session must stay identical in both modes after every change.
 - The guest runs on the main thread; `Machine::run_frame` runs one 20 ms display frame and returns with no
   guest frame on the host stack (every guest call goes through the dispatcher), so the browser needs no JSPI.
-- Packages and the browser run the interpreter (generated code is never shipped); `seeds.txt` (addresses
-  only, committed) lets the discovery find all code without traces.
+- Generated code is never shipped: the converter makes native code (Cranelift) on the player's machine or
+  page, the browser player makes its WebAssembly module from the dump; `seeds.txt` (addresses only,
+  committed, also built into the converter and the page) lets the discovery find all code without traces.
+- Everything that is not the original is a setting, off by default unless it changes nothing of the game
+  (README.md, "As the original, unless you choose otherwise").
 
 ## Conventions (same as the sister projects)
 

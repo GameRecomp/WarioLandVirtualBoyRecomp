@@ -1,5 +1,7 @@
 # Contributing
 
+<p align="center"><img src="tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 Thanks for helping. Please read this first. Rule 1 protects the project.
 
 ## Setup

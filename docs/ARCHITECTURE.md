@@ -1,5 +1,7 @@
 # Architecture
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 ## Overview
 
 ```
@@ -75,7 +77,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | discover | `rc-discover` | Code is keyed by **ROM offset** (the CPU sees the image mirrored; the game runs in the `0xFFF…` mirror). Executed addresses from the traces first, then recursive descent from the reset vector, interrupt entries, seeds and call targets, following branches, jumps and the traced targets of `JMP [reg]`; `HALT` and `TRAP` continue after themselves. Overlaps and illegal opcodes are reported with where the path came from. The result: instructions, block starts, entries, jump tables. |
 | seeds | `rc-cli` (`recomp seeds`) | The fewest roots (traced jump-table targets and interrupt entries, then whatever is still missing) with which the discovery finds the traced code **without traces**, written to `games/vbwarioland/seeds.txt`. The converter has no traces. |
 | lift, emit | `rc-emit-rust` | Blocks are grouped into functions: each entry owns the blocks it reaches by falling through, branching, jumping, through jump tables and past its calls. A function is `loop { match pc & mask }` over its blocks; each instruction is `m.exec_op::<K>(pc, Insn { … })`, the runtime's own executor for that kind with the instruction as a constant, followed by `if m.need_service() && m.service() { return; }`. Functions are spread over eight shard files balanced by size; `table.rs` maps every block start to its function. Deterministic. |
-| convert | `rc-convert` | A zip per system: `VBWarioLand/vbwarioland[.exe]` and `data/` with the dump and the colour pack (Linux, Windows), or `VBWarioLand.app` (macOS). The shell finds both in `data/` beside itself. |
+| convert | `rc-convert` | Templates (`recomp template`) and packages from them: a zip (Windows), an AppImage (Linux), a signed APK (Android); `data/` holds the dump, the colour pack and the native code (`code-<target>.bin`). macOS's app bundle and iOS's IPA are there but switched off (`platforms.json`). |
 
 ## Runtime model (runtime/, crates `rc-runtime` and `rc-abi`)
 

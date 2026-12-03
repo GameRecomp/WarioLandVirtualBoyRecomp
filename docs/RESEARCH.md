@@ -1,5 +1,7 @@
 # Research
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 Findings about the game, the hardware and the colour packs, in our own words, with how they were measured.
 Unknowns are marked **(open)**. No disassembly, no listings, no game text.
 

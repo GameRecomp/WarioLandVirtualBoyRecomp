@@ -1,5 +1,7 @@
 # Virtual Boy Wario Land's saves
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 The cartridge RAM, as found by watching the game save and load (`RC_TRACE=sram`), by following where it
 copies from, and by changing single values (`RC_POKE`, edited saves) and looking at what the game shows
 (2026-12-03). The editor `vbwlsave` (`games/vbwarioland-save`) reads and writes all of it; its in-game

@@ -1,5 +1,7 @@
 # Rendering: layers, depth and colour
 
+<p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
+
 The Virtual Boy shows each eye a 384 × 224 picture in four shades of red. Its 3D effect is nothing but
 horizontal offsets: the VIP draws a frame as up to 32 **worlds** (back to front, world 31 first), each placed
 at `x − p` for the left eye and `x + p` for the right, `p` being the world's parallax; objects carry a
