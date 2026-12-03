@@ -132,7 +132,10 @@ impl Machine {
         let a = a & 0x07ff_ffff;
         match a >> 24 {
             0 => self.vip.write8(a, v),
-            1 => self.vsu.write8(a, v),
+            1 => {
+                self.sync();
+                self.vsu.write8(a, v)
+            }
             2 => self.misc_write(a, v),
             5 => self.wram[a as usize & (WRAM_SIZE - 1)] = v,
             6 => {
@@ -211,6 +214,7 @@ impl Machine {
             while left > 0 {
                 let step = left.min(u64::from(u32::MAX));
                 self.vip.advance(step as u32);
+                self.vsu.advance(step as u32);
                 left -= step;
             }
             while self.tick_at <= now {
@@ -312,6 +316,12 @@ impl Machine {
             }
             self.interrupts();
         }
+    }
+
+    /// The sound made since the last call (interleaved stereo at [`rc_hw::vsu::RATE`]).
+    pub fn take_audio(&mut self, into: &mut Vec<i16>) {
+        self.sync();
+        self.vsu.take(into);
     }
 
     /// The frame on display, as layers.
