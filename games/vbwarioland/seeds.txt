@@ -1,7 +1,9 @@
 # Block starts the run traces saw that the descent cannot reach alone (recomp seeds).
+fff2b83c
 fff2b844
 fff2b864
 fff2b874
+fff2b87c
 fff2b8b4
 fff2b8bc
 fff2b8ec
@@ -10,12 +12,14 @@ fff2b94c
 fff2c186
 fff2fec0
 fff2ff1c
+fff2ff76
 fff311c8
 fff311cc
 fff311e4
 fff31376
 fff31392
 fff319ec
+fff31d7e
 fff3242c
 fff32430
 fff32440
@@ -41,6 +45,7 @@ fff3721a
 fff3a1c2
 fff3a1e2
 fff3a1ea
+fff3a1fa
 fff3a226
 fff3a262
 fff3a286
@@ -96,6 +101,8 @@ fff578b6
 fff578de
 fff7ed4c
 fff7ee74
+fff7ef90
+fff7f04a
 fff822a2
 fff822c2
 fff822cc

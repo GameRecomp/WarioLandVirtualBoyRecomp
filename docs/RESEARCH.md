@@ -76,6 +76,14 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
   the timer interrupt enters (`INTENB` stays 0: the game uses no VIP interrupt there). The discovery finds
   59 028 instructions (195 KB), 17 121 blocks and 615 entries with no problems; with the 193 seeds of
   `seeds.txt` it finds the same without traces.
+- **Code (second session, 2026-12-03: into the first level, then walking, jumping and turning there)**:
+  22 581 addresses executed; the discovery finds 59 405 instructions (196 KB) with the trace, and the same
+  without it after 7 more seeds (200). Lifted, 13 522 instructions of the session still run interpreted.
+- **Where the code lies** (`recomp discover`, per 64 KiB region): all of it in `0x120000..0x1F0000` of the
+  image (up to 57 % of a region), the reset jump at the very end; the first 1.1 MiB holds no code the
+  discovery finds and little fill (graphics, maps and sound data, by its look: **(open)** whether any code
+  is copied out of it to WRAM). About 56 KB of the image is fill (`0xFF`/`0x00` runs), most in the last
+  two regions.
 - **Instructions used** (the executed addresses, decoded): no floating point, no bit strings, no `HALT`,
   `TRAP` or `CAXI`; `DIV`/`DIVU` at 106 places, `MUL` at 29, `LDSR` at 2, one `RETI`, one `CLI`, one `SEI`. The
   game waits by polling, not with `HALT` (relevant for skipping idle time, M5).
