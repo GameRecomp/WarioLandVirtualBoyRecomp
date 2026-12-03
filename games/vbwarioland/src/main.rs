@@ -228,6 +228,13 @@ fn run() -> Result<(), String> {
     if trace("pc") {
         machine.pc_counts = Some(Default::default());
     }
+    if trace("code") {
+        machine.trace = Some(Default::default());
+    }
+    let hashes = std::env::var("RC_FRAMEHASH").ok();
+    let mut hash_log = String::new();
+    let record = std::env::var("RC_RECORD").ok();
+    let mut record_log = String::new();
     let mut scene = rc_hw::scene::Scene::default();
     let mut audio = Vec::new();
     let wav_path = std::env::var("RC_WAV").ok();
@@ -237,7 +244,11 @@ fn run() -> Result<(), String> {
     let mut held = 0u16;
     let mut written_at = None;
     loop {
-        machine.set_keys(held | script.keys(frame));
+        let keys = held | script.keys(frame);
+        machine.set_keys(keys);
+        if record.is_some() {
+            record_log.push_str(&format!("{keys:04x}\n"));
+        }
         machine.run_frame();
         if machine.fatal {
             return Err(format!(
@@ -245,6 +256,9 @@ fn run() -> Result<(), String> {
             ));
         }
         machine.scene(&mut scene);
+        if hashes.is_some() {
+            hash_log.push_str(&format!("{:016x}\n", machine.frame_hash()));
+        }
         if trace_state && frame.is_multiple_of(50) {
             let c = &machine.cpu;
             eprintln!(
@@ -284,6 +298,20 @@ fn run() -> Result<(), String> {
     }
     if saving && written_at.is_some() {
         write_save(&save, &machine.sram);
+    }
+    for (path, text) in [(&hashes, &hash_log), (&record, &record_log)] {
+        if let Some(path) = path {
+            std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))?;
+        }
+    }
+    if let Some(t) = &machine.trace {
+        let path = std::env::var("RC_TRACE_OUT")
+            .unwrap_or_else(|_| format!("traces/run-{}.txt", std::process::id()));
+        if let Some(dir) = Path::new(&path).parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        std::fs::write(&path, t.text()).map_err(|e| format!("{path}: {e}"))?;
+        eprintln!("trace: {path} ({} addresses)", t.executed.len());
     }
     if let (Some(path), Some(samples)) = (&wav_path, &wav) {
         std::fs::write(path, wav_file(samples)).map_err(|e| format!("{path}: {e}"))?;
@@ -341,6 +369,8 @@ fn write_save(path: &Path, sram: &[u8]) {
 struct Script {
     /// (first frame, frames, keys)
     holds: Vec<(u64, u64, u16)>,
+    /// A recorded session (`RC_INPUT=@file`): the keys of every frame.
+    replay: Vec<u16>,
     shots: Vec<(u64, String)>,
 }
 
@@ -348,7 +378,17 @@ impl Script {
     fn from_env() -> Result<Script, String> {
         use rc_runtime::keypad as k;
         let mut s = Script::default();
-        if let Ok(v) = std::env::var("RC_INPUT") {
+        if let Some(file) = std::env::var("RC_INPUT")
+            .ok()
+            .and_then(|v| v.strip_prefix('@').map(String::from))
+        {
+            let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                s.replay.push(
+                    u16::from_str_radix(line.trim(), 16).map_err(|e| format!("{file}: {e}"))?,
+                );
+            }
+        } else if let Ok(v) = std::env::var("RC_INPUT") {
             for item in v.split(',').filter(|i| !i.is_empty()) {
                 let parts: Vec<&str> = item.split(':').collect();
                 let [at, keys, n] = parts[..] else {
@@ -396,10 +436,13 @@ impl Script {
     }
 
     fn keys(&self, frame: u64) -> u16 {
-        self.holds
-            .iter()
-            .filter(|(at, n, _)| (*at..at + n).contains(&frame))
-            .fold(0, |k, h| k | h.2)
+        let recorded = self.replay.get(frame as usize).copied().unwrap_or(0);
+        recorded
+            | self
+                .holds
+                .iter()
+                .filter(|(at, n, _)| (*at..at + n).contains(&frame))
+                .fold(0, |k, h| k | h.2)
     }
 
     fn shot(&self, frame: u64) -> Option<&str> {

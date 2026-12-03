@@ -5,6 +5,7 @@
 
 pub mod interp;
 pub mod machine;
+pub mod trace;
 
 pub use machine::Machine;
 pub use rc_abi::Cpu;

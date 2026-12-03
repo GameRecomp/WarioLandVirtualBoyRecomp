@@ -47,6 +47,8 @@ pub struct Machine {
     pub(crate) last_load: bool,
     pub(crate) stores: u8,
     pub instructions: u64,
+    /// `RC_TRACE=code`: what ran (for the discovery).
+    pub trace: Option<crate::trace::Trace>,
     /// `RC_TRACE=pc`: how often each address ran.
     pub pc_counts: Option<std::collections::HashMap<u32, u64>>,
 }
@@ -83,6 +85,7 @@ impl Machine {
             stores: 0,
             instructions: 0,
             pc_counts: None,
+            trace: None,
         };
         m.schedule();
         m
@@ -268,6 +271,9 @@ impl Machine {
         let code = 0xfe00 + u16::from(level) * 0x10;
         let restore = self.cpu.pc;
         self.exception(code, 0xffff_fe00 + u32::from(level) * 0x10, restore);
+        if let Some(t) = &mut self.trace {
+            t.entries.insert(self.cpu.pc);
+        }
         let p = &mut self.cpu.psw;
         *p = (*p & !psw::I_MASK) | (u32::from(level + 1).min(15) << psw::I_SHIFT);
         *p |= psw::ID;
@@ -322,6 +328,17 @@ impl Machine {
     pub fn take_audio(&mut self, into: &mut Vec<i16>) {
         self.sync();
         self.vsu.take(into);
+    }
+
+    /// A hash of both eyes' frame buffers on display (FNV-1a, 64 bit): equal pictures, equal hashes.
+    pub fn frame_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for right in [false, true] {
+            for p in self.vip.frame_buffer(right) {
+                h = (h ^ u64::from(p)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        h
     }
 
     /// The frame on display, as layers.

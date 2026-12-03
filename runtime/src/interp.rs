@@ -76,6 +76,18 @@ impl Machine {
         };
         let i = decode(h0, h1);
         self.instructions += 1;
+        if let Some(t) = &mut self.trace {
+            t.executed.insert(pc);
+            match i.op {
+                Op::Jal => {
+                    t.calls.insert(pc.wrapping_add(i.imm as u32) & !1);
+                }
+                Op::Jmp if i.reg1 != 31 => {
+                    t.jumps.insert((pc, self.cpu.r[usize::from(i.reg1)] & !1));
+                }
+                _ => {}
+            }
+        }
         let mut next = pc.wrapping_add(i.len);
         let mut cyc = cycles(i.op);
         let (r1, r2) = (self.r(i.reg1), self.r(i.reg2));
