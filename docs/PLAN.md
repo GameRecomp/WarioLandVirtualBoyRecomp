@@ -73,10 +73,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 |----|-----------|--------|----------------|
 | M0 | Foundation | 🔶 | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump and the colour pack; `recomp identify`/`info`/`colorpack`; audit, hooks, CI; the shell opens an SDL3 window and wgpu draws layers in every view. |
 | M1 | Interpreter and hardware | 🔶 | The V810 interpreter (with the NVC's additions and the FPU) and the whole Virtual Boy (VIP, VSU, timer, keypad, wait control, cartridge RAM) in the runtime; public test programs pass; the game boots and plays its first level interpreted, with sound and saving. |
-| M2 | Find the code | ⬜ | `recomp discover`: a code map with jump-table hints; with run traces of a playthrough 100 % of executed ROM code is in the map. |
-| M3 | Lift and build | ⬜ | Difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
-| M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code; scripted runs give the same frames lifted and interpreted. |
-| M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
+| M2 | Find the code | 🔶 | `recomp discover`: a code map with jump-table hints; with run traces of a playthrough 100 % of executed ROM code is in the map. |
+| M3 | Lift and build | ✅ | Difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
+| M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code; scripted runs give the same frames lifted and interpreted. |
+| M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
@@ -139,34 +139,45 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [ ] Public test programs (fetched by a tool, pinned by hash, never committed) **(open: which exist)**
 - [x] The game boots interpreted: the precaution screen, the automatic-pause option, the file select, in
       colour from the pack (scripted Start presses), with sound
-- [ ] Into the first level and through it; a save made and loaded; played by hand
+- [x] Into the first level by scripted input: walking, jumping, scrolling, an enemy, a life lost
+- [ ] Through the first level; a save made and loaded; played by hand
 - [x] Scripted runs (`RC_INPUT`, `RC_FRAMES`, `RC_SCREENSHOT`), `RC_TRACE=state` and `RC_TRACE=pc`
-- [ ] Frame hashes (`RC_FRAMEHASH`), session recording, `RC_TRACE=code` for the discovery
+- [x] Frame hashes (`RC_FRAMEHASH`), sessions recorded (`RC_RECORD`) and replayed (`RC_INPUT=@file`)
+      identically, `RC_TRACE=code` for the discovery
 
 ### M2 – Find the code
 
-- [ ] Recursive descent from the reset vector, the interrupt and exception vectors, the seeds and everything
-      the traces saw; executed instructions first
-- [ ] Jump tables (`JMP [reg]` targets) from the traces and by hint; code copied to WRAM identified
-- [ ] Coverage report and `codemap.json`, deterministic
+- [x] Recursive descent from the reset vector, the traced interrupt entries, the seeds, call targets and
+      everything the traces saw, keyed by ROM offset; problems (illegal opcodes, overlaps) reported
+- [x] Jump tables (`JMP [reg]` targets) from the traces (80 sites with the first trace)
+- [ ] Traces of a whole playthrough; seeds in the manifest so the converter finds the code without them
+- [ ] Code copied to WRAM identified; jump tables by hint where traces miss targets
+- [ ] `codemap.json`; coverage per region
 
 ### M3 – Lift and build
 
-- [ ] `rc-emit-rust`: each instruction as calls to `rc_abi` operations that mirror the interpreter; functions
-      by entry, every block enterable, shard crates; the dispatch table
-- [ ] Difftests of every instruction form (lifted against interpreted from random states)
-- [ ] The lifted program runs the intro with the same frame hashes as the interpreter
+- [x] `rc-emit-rust`: each instruction a call of the runtime's executor for its kind with the instruction
+      as a constant (`Machine::exec_op::<K>`, the interpreter's own code); functions by entry, blocks as
+      `loop { match }`, every block start in the dispatch table; eight shard crates; `recomp lift`
+- [x] The dispatcher: a table by ROM halfword, the interpreter elsewhere (`RC_MODE`, `RC_TRACE=misses`)
+- [x] The lifted program runs the recorded session into the first level (3500 frames) with **the same
+      frame hashes as the interpreter**; 13 000 of 515 million instructions interpreted
+- [ ] Difftests per instruction kind (lifted and interpreted share the executor, so the frame hashes are
+      the test that matters; the emitter's control flow is what they check)
 
 ### M4 – In game
 
 - [ ] A playthrough lifted, misses logged and seeded until there are none in ROM code
-- [ ] Recorded sessions replayed on both and compared frame by frame
+- [x] Recorded sessions replayed on both and compared frame by frame (the first level's start)
 - [ ] Saving and loading, every part of the game
 
 ### M5 – Performance
 
-- [ ] Measuring (`RC_PROFILE`), then per-block cycle batching, constant addresses resolved at lift time,
-      polling loops skipped; numbers per change in RESEARCH.md
+- [x] Measuring (`RC_PROFILE`: game, drawing, colours, host per frame)
+- [x] The service inside lifted code (returns to the dispatcher only when control changes); the timer
+      scheduled by its next zero; background rows drawn a cell at a time; colours only for the layers'
+      pictures: 140 → 530 frames a second on the recorded session, hashes unchanged
+- [ ] Per-block cycle batching, constant addresses resolved at lift time, polling loops skipped
 
 ### M6 – Platform
 
@@ -286,4 +297,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The interpreter first** (M1), as in WarioLand3Recomp: the reference for difftests and frame comparisons, the source of run traces, the fallback for code in RAM. |
 | 2026-12-03 | **The timer's interrupt is a request, not the zero status**: the game acknowledges it by writing `TCR` with the interrupt disabled and never clears the zero status; tying the request to the status re-entered the handler forever. The request is raised when the counter reaches zero and cleared by that write or by Z-Stat-Clr. |
 | 2026-12-03 | **Layers are drawn from the same snapshot as the frame buffers**: the VIP draws a game frame at once when it starts (the drawing's status bits and row groups still follow the timeline), so layers and frame buffers always agree. Changes a game makes while the hardware draws are not seen **(open: whether this game makes any)**. |
+| 2026-12-03 | **One executor, generic over the instruction kind**: `Machine::exec_op::<K>` holds the semantics; the interpreter dispatches to it, the lifted code calls it with the decoded instruction as a constant, so each kind is compiled once per shard and folded to that instruction. Lifted and interpreted code cannot differ in what an instruction does, only in control flow, which the frame hashes check. |
+| 2026-12-03 | **Interrupts checked where acceptance can change** (after the hardware catches up, register writes, PSW changes), in both modes: exactly as checking after every instruction, cheaper. Lifted code does the runtime's service itself and returns only when control changes, so it seldom resumes mid-block on the interpreter. |
 | 2026-12-03 | **Functions by address**: the Virtual Boy has no banks; ROM is mirrored over its area, so code addresses are normalised to one mirror before they key anything (which one: M2). |

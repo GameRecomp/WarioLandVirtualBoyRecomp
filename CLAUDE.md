@@ -9,10 +9,11 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 
 ## State (2026-12-03)
 
-M0 done except CI on GitHub (not pushed). M1 well on: the V810 interpreter, the memory map, exceptions, the VIP (worlds
-as layers, equal to its frame buffers), the timer, the pad and the VSU run the game interpreted at ~300
-frames a second: precaution screen, options, file select, in colour from the pack, with sound. Next: into
-the first level by scripted input, saves, frame hashes and recordings, then M2 (discovery).
+M0 done except CI on GitHub (not pushed). M1 nearly: the interpreter and the whole Virtual Boy play the game
+into its first level (scripted), in colour, with sound. M2/M3: `recomp discover` and `recomp lift` turn
+traces into lifted Rust (`generated/`, never committed); the lifted program gives the same frame hashes as
+the interpreter over a recorded session, at ~500 frames a second. Next: traces of a whole playthrough
+(M2/M4), saves, then the converter (M7) and the browser (M8).
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb
@@ -33,6 +34,8 @@ tools/audit.sh                                # what the pre-commit hook runs
 - The tile key of a pack is FNV-1a over the character's 16 bytes (measured, docs/RESEARCH.md).
 - No banks: functions by address; ROM is mirrored over `0x0700_0000..0x0800_0000`, reset at `0xFFFF_FFF0`.
 - The VIP's output is `rc_hw::scene::Scene` (layers with parallax); its frame buffers stay the reference.
+- Lifted and interpreted code share the executor (`Machine::exec_op::<K>`); the frame hashes
+  (`RC_FRAMEHASH`) of a recorded session must stay identical in both modes after every change.
 - The guest runs on the main thread and is paced in `rc_platform::Host::frame`; the browser suspends there
   with JSPI.
 

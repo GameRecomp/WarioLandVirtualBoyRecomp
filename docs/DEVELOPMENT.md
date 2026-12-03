@@ -41,6 +41,21 @@ cargo clippy --target wasm32-unknown-unknown -p rc-web -p vbwarioland-web -p rc-
   -p rc-manifest -p rc-platform --no-default-features -- -D warnings   # the browser side
 ```
 
+Discovery and lifting (M2, M3): record a session and its trace, build the code map, lift it, build the
+shell with it, and compare it with the interpreter:
+
+```sh
+RC_RECORD=traces/s.txt cargo run --release -p vbwarioland            # play; the buttons are recorded
+RC_INPUT=@traces/s.txt RC_TRACE=code RC_TRACE_OUT=traces/s-code.txt RC_FRAMEHASH=traces/s-interp.hash \
+  cargo run --release -p vbwarioland -- --headless --frames N         # the trace and the reference
+cargo run --release -p rc-cli -- discover --trace traces/s-code.txt orig/*.vb
+cargo run --release -p rc-cli -- lift --trace traces/s-code.txt orig/*.vb   # generated/ (never commit)
+RC_INPUT=@traces/s.txt RC_FRAMEHASH=/tmp/l.hash RC_TRACE=misses \
+  cargo run --release -p vbwarioland -- --headless --frames N && cmp /tmp/l.hash traces/s-interp.hash
+```
+
+Without `generated/` (or with `RC_NO_GENERATED=1`, as CI) the shell runs the interpreter.
+
 `recomp disasm ROM ADDR [COUNT]` prints the code at a CPU address (hex). Disassembly is for looking only:
 never commit, paste or upload it (CONTRIBUTING.md).
 
@@ -65,6 +80,13 @@ Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (
 | `RC_WAV=file.wav` | the sound of the run |
 | `RC_TRACE=state` | CPU and VIP state every 50 frames |
 | `RC_TRACE=pc` | the most executed addresses at the end |
+| `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (interpreter only; default `traces/run-<pid>.txt`) |
+| `RC_TRACE=misses` | ROM addresses the interpreter ran in lifted mode |
+| `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
+| `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
+| `RC_MODE=interp` | the interpreter even when lifted code is built in |
+| `RC_PROFILE=1` | where a frame's time goes |
+| `RC_NO_GENERATED=1` (build) | build without `generated/` |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory) |
 
 ## Keys

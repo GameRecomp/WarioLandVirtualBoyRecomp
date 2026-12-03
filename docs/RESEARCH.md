@@ -62,6 +62,14 @@ Known from public documentation, to be confirmed by the interpreter and test pro
   interrupt every 20 ms), and its handler first writes `TCR` with the interrupt disabled (that acknowledges
   it), drives the VSU's six channels and enables the interrupt again. It never uses Z-Stat-Clr.
 - The interpreter runs about 300 frames a second here (release build), some 145 000 instructions a frame.
+- Entering a file: the title takes A or Start, the file select Up (or Start) on the left pad; the story
+  scene follows, then the first level's cave (timer from 20:00).
+- **Code (first trace, into the first level)**: all of it runs in the `0xFFF…` mirror of the ROM; 22 279
+  instructions executed, 337 call targets, one jump table site (in the trace), only the timer interrupt
+  enters (the game does not enable VIP interrupts there). The discovery finds 59 028 instructions
+  (195 KB), 17 121 blocks and 615 entries with no problems.
+- **Speed (lifted, release, the recorded session)**: 530 frames a second; per frame about 0.5 ms the
+  game's code, 0.8 ms drawing, 0.4 ms colours.
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 
