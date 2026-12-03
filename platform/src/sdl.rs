@@ -9,6 +9,8 @@
 //! game keeps the Virtual Boy's.
 
 use crate::handles::{self, Handles};
+use crate::menu::{Effect, Menu, Outcome, Press};
+use crate::settings::Settings;
 use crate::tilt::Tilt;
 use crate::touch::Touch;
 use crate::{
@@ -59,6 +61,15 @@ pub struct Window {
     shot_renderer: Option<Renderer>,
     /// When the current game frame is due to end.
     next: Instant,
+    /// The settings as read (the menu changes and saves them), whether the menu and fast
+    /// forward are allowed.
+    settings: Settings,
+    menu_enabled: bool,
+    fast_forward: bool,
+    /// The settings menu while it is open; the game waits.
+    menu: Option<Menu>,
+    /// `RC_MENU=N`: the menu opens at frame N (checking it with `RC_WINDOW_SHOT`).
+    menu_at: Option<u64>,
 }
 
 fn error(what: &str) -> String {
@@ -197,6 +208,11 @@ impl Window {
                 Some((n.parse().ok()?, path.to_string()))
             }),
             shot_renderer: None,
+            settings: options.settings.clone().unwrap_or_default(),
+            menu_enabled: options.menu,
+            fast_forward: options.fast_forward,
+            menu: None,
+            menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
             next: Instant::now(),
         };
         w.open_sensors();
@@ -261,10 +277,33 @@ impl Window {
                 let ty = SDL_EventType(ev.r#type);
                 if ty == SDL_EVENT_QUIT {
                     self.quit = true;
+                } else if ty == SDL_EVENT_KEY_DOWN && self.menu.is_some() {
+                    let sc = ev.key.scancode;
+                    let press = match sc {
+                        s if s == SDL_SCANCODE_UP => Some(Press::Up),
+                        s if s == SDL_SCANCODE_DOWN => Some(Press::Down),
+                        s if s == SDL_SCANCODE_LEFT => Some(Press::Left),
+                        s if s == SDL_SCANCODE_RIGHT => Some(Press::Right),
+                        s if s == SDL_SCANCODE_RETURN || s == SDL_SCANCODE_SPACE => {
+                            Some(Press::Confirm)
+                        }
+                        s if s == SDL_SCANCODE_ESCAPE
+                            || s == SDL_SCANCODE_BACKSPACE
+                            || s == SDL_SCANCODE_F1 =>
+                        {
+                            Some(Press::Back)
+                        }
+                        _ => None,
+                    };
+                    if let Some(p) = press {
+                        self.menu_press(p);
+                    }
                 } else if ty == SDL_EVENT_KEY_DOWN && !ev.key.repeat {
                     let alt = (ev.key.r#mod & SDL_KMOD_ALT) != 0;
                     let sc = ev.key.scancode;
-                    if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
+                    if sc == SDL_SCANCODE_F1 && self.menu_enabled {
+                        self.menu = Some(Menu::new(self.settings.clone()));
+                    } else if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
                         self.fullscreen = !self.fullscreen;
                         SDL_SetWindowFullscreen(self.window, self.fullscreen);
                     } else if sc == SDL_SCANCODE_ESCAPE && self.fullscreen {
@@ -273,6 +312,37 @@ impl Window {
                     } else if sc == SDL_SCANCODE_V {
                         self.view = self.view.next();
                         eprintln!("view: {}", self.view.name());
+                    }
+                } else if ty == SDL_EVENT_GAMEPAD_BUTTON_DOWN {
+                    let b = SDL_GamepadButton(i32::from(ev.gbutton.button));
+                    if self.menu.is_some() {
+                        let press = match b {
+                            x if x == SDL_GAMEPAD_BUTTON_DPAD_UP => Some(Press::Up),
+                            x if x == SDL_GAMEPAD_BUTTON_DPAD_DOWN => Some(Press::Down),
+                            x if x == SDL_GAMEPAD_BUTTON_DPAD_LEFT => Some(Press::Left),
+                            x if x == SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Some(Press::Right),
+                            x if x == SDL_GAMEPAD_BUTTON_EAST || x == SDL_GAMEPAD_BUTTON_START => {
+                                Some(Press::Confirm)
+                            }
+                            x if x == SDL_GAMEPAD_BUTTON_SOUTH || x == SDL_GAMEPAD_BUTTON_BACK => {
+                                Some(Press::Back)
+                            }
+                            _ => None,
+                        };
+                        if let Some(p) = press {
+                            self.menu_press(p);
+                        }
+                    } else if self.menu_enabled
+                        && (b == SDL_GAMEPAD_BUTTON_START || b == SDL_GAMEPAD_BUTTON_BACK)
+                    {
+                        // Back and Start together open the menu.
+                        let pad = SDL_GetGamepadFromID(ev.gbutton.which);
+                        if !pad.is_null()
+                            && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)
+                            && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)
+                        {
+                            self.menu = Some(Menu::new(self.settings.clone()));
+                        }
                     }
                 } else if ty == SDL_EVENT_GAMEPAD_ADDED {
                     let id = ev.gdevice.which;
@@ -401,6 +471,9 @@ impl Window {
         if let Some(t) = &self.touch {
             input.keys |= t.keys(self.config.width as f32, self.config.height as f32);
         }
+        if !self.fast_forward {
+            input.fast_forward = false;
+        }
         input.keys |= keypad::SIGNATURE;
         input
     }
@@ -432,6 +505,75 @@ impl Window {
                 self.surface = Some(s);
             }
             Err(e) => eprintln!("the surface could not be made again: {e}"),
+        }
+    }
+
+    /// A press in the menu: changes take effect as far as they can now.
+    fn menu_press(&mut self, p: Press) {
+        let Some(m) = self.menu.as_mut() else {
+            return;
+        };
+        match m.press(p) {
+            Outcome::Stay => {}
+            Outcome::Changed(e) => {
+                let s = m.settings.clone();
+                self.take_settings(&s, e);
+            }
+            Outcome::Close { save } => {
+                if save {
+                    let s = m.settings.clone();
+                    self.settings = s.clone();
+                    match s.save(&crate::user_dir()) {
+                        Ok(()) => eprintln!("settings saved"),
+                        Err(e) => eprintln!("settings: {e}"),
+                    }
+                } else {
+                    // Closed without saving: back to the settings as they were.
+                    let s = self.settings.clone();
+                    self.take_settings(&s, Effect::Window);
+                }
+                self.menu = None;
+            }
+        }
+    }
+
+    /// Takes over settings: what the window shows and reads at once, the window's size and full
+    /// screen when `e` asks for it. The colour pack waits for the next start.
+    fn take_settings(&mut self, s: &Settings, e: Effect) {
+        self.view = s.view;
+        self.depth = s.depth;
+        self.tilt_source = s.tilt;
+        self.volume = s.volume.min(100) as f32 / 100.0;
+        self.fast_forward = s.fast_forward;
+        self.renderer.integer_scale = s.integer_scale;
+        match (&self.touch, s.touch) {
+            (None, true) => self.touch = Some(Touch::default()),
+            (Some(_), false) => self.touch = None,
+            _ => {}
+        }
+        if self.vsync != s.vsync {
+            self.vsync = s.vsync;
+            self.config.present_mode = if s.vsync {
+                wgpu::PresentMode::Fifo
+            } else {
+                wgpu::PresentMode::AutoNoVsync
+            };
+            if let Some(surface) = &self.surface {
+                surface.configure(&self.device, &self.config);
+            }
+        }
+        if e == Effect::Window {
+            // SAFETY: the window is alive.
+            unsafe {
+                if self.fullscreen != s.fullscreen {
+                    self.fullscreen = s.fullscreen;
+                    SDL_SetWindowFullscreen(self.window, s.fullscreen);
+                }
+                if !self.fullscreen {
+                    let k = s.scale.max(1) as i32;
+                    SDL_SetWindowSize(self.window, EYE_W as i32 * k, EYE_H as i32 * k);
+                }
+            }
         }
     }
 
@@ -481,6 +623,18 @@ impl Window {
             let circles = t.circles(target.width as f32, target.height as f32);
             self.renderer
                 .draw_overlay(&self.queue, &mut encoder, &target, &circles);
+        }
+        if let Some(m) = &self.menu {
+            let px = m.draw();
+            self.renderer.draw_image(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &target,
+                self.view,
+                &px,
+                (crate::menu::W as u32, crate::menu::H as u32),
+            );
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(texture);
@@ -544,6 +698,10 @@ impl Window {
             .touch
             .as_ref()
             .map_or(Vec::new(), |t| t.circles(w as f32, h as f32));
+        let menu = self.menu.as_ref().map(|m| m.draw());
+        let image = menu
+            .as_deref()
+            .map(|px| (px, crate::menu::W as u32, crate::menu::H as u32));
         let px = crate::offscreen::draw_to_pixels(
             &self.device,
             &self.queue,
@@ -552,6 +710,7 @@ impl Window {
             self.view,
             camera,
             &circles,
+            image,
             w,
             h,
         );
@@ -631,6 +790,32 @@ impl Host for Window {
 
     fn frame(&mut self, scene: &Scene) -> Input {
         self.frames += 1;
+        if self.menu_at == Some(self.frames) && self.menu_enabled {
+            self.menu = Some(Menu::new(self.settings.clone()));
+        }
+        // The menu is open: the game waits (this frame is shown under it) until it closes.
+        if self.menu.is_some() {
+            self.renderer.prepare(&self.device, &self.queue, scene);
+            let shot_now = self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames);
+            if shot_now {
+                self.save_shot(scene);
+            }
+            while self.menu.is_some() && !self.quit {
+                self.events();
+                let shown = self.present();
+                if !shown || !self.vsync {
+                    std::thread::sleep(Duration::from_millis(16));
+                }
+                if shot_now {
+                    // A scripted look at the menu: close it again after the shot.
+                    self.menu = None;
+                }
+            }
+            if shot_now {
+                self.shot = None;
+            }
+            self.next = Instant::now();
+        }
         // The frames before the shot run unpaced and undrawn (but the last few).
         let to_shot = self
             .shot

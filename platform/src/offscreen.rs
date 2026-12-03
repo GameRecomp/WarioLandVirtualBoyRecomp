@@ -56,6 +56,7 @@ impl Offscreen {
             view,
             camera,
             circles,
+            None,
             w,
             h,
         )
@@ -73,6 +74,7 @@ pub fn draw_to_pixels(
     view: View,
     camera: Camera,
     circles: &[rc_render::Circle],
+    image: Option<(&[u32], u32, u32)>,
     w: u32,
     h: u32,
 ) -> Vec<u32> {
@@ -100,6 +102,9 @@ pub fn draw_to_pixels(
     };
     renderer.draw(queue, &mut enc, &target, view, camera);
     renderer.draw_overlay(queue, &mut enc, &target, circles);
+    if let Some((px, iw, ih)) = image {
+        renderer.draw_image(device, queue, &mut enc, &target, view, px, (iw, ih));
+    }
     let row = (w * 4).div_ceil(256) * 256;
     let out = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,

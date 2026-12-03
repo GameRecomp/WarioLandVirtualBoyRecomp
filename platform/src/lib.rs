@@ -19,6 +19,7 @@ pub mod sdl;
 pub mod offscreen;
 
 pub mod icon;
+pub mod menu;
 pub mod null;
 pub mod png;
 pub mod settings;
@@ -62,6 +63,13 @@ pub struct Options {
     pub vsync: bool,
     /// On-screen buttons, shown with the first touch.
     pub touch: bool,
+    /// Fast forward while its key or the right trigger is held.
+    pub fast_forward: bool,
+    /// The settings menu (F1, Back and Start).
+    pub menu: bool,
+    /// The settings as read, for the menu to change and save (none: the menu changes nothing on
+    /// disk).
+    pub settings: Option<settings::Settings>,
 }
 
 /// What a key does.
@@ -87,6 +95,22 @@ pub enum TiltSource {
 }
 
 impl TiltSource {
+    pub const ALL: [TiltSource; 4] = [
+        TiltSource::Auto,
+        TiltSource::Gyro,
+        TiltSource::Mouse,
+        TiltSource::Off,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TiltSource::Auto => "auto",
+            TiltSource::Gyro => "gyro",
+            TiltSource::Mouse => "mouse",
+            TiltSource::Off => "off",
+        }
+    }
+
     pub fn from_name(name: &str) -> Option<TiltSource> {
         Some(match name {
             "auto" => TiltSource::Auto,
@@ -113,13 +137,16 @@ impl Default for Options {
             scale: 2,
             fullscreen: false,
             integer_scale: false,
-            view: View::Layers,
+            view: View::Left,
             depth: 1.5,
             volume: 100,
             keys: settings::Settings::default().keys,
             tilt: TiltSource::Auto,
             vsync: true,
             touch: true,
+            fast_forward: true,
+            menu: true,
+            settings: None,
         }
     }
 }

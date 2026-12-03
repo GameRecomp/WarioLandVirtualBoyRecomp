@@ -17,7 +17,7 @@
   <ol>
     <li><label>Your cartridge dump (<code>.vb</code>): <input type="file" id="rom" accept=".vb,.VB"></label>
       <span id="rom-state"></span></li>
-    <li><label><input type="checkbox" id="color" checked> In colour</label>:
+    <li><label><input type="checkbox" id="color"> In colour</label> (not the original, which is red):
       the hand-painted colour pack of <a id="pack-source" href="#">VBoyColor</a>
       (<span id="pack-license"></span>) is downloaded from its home and checked.
       Or your own: <input type="file" id="pack" accept=".vbcp"> <span id="pack-state"></span></li>
@@ -38,8 +38,8 @@
   </div>
   <div id="bar">
     <select id="view">
+      <option value="left" selected>Left eye (the original)</option>
       <option value="layers">Layers (tilt)</option>
-      <option value="left">Left eye</option>
       <option value="right">Right eye</option>
       <option value="anaglyph">Anaglyph (red/cyan)</option>
       <option value="side-by-side">Side by side</option>

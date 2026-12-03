@@ -198,11 +198,13 @@ OPTIONS:
     --scale N         window size as a multiple of 384x224 (default 2)
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
-    --view V          layers (default), left, right, anaglyph, side-by-side, cross-eyed (V switches)
+    --view V          left (default: one eye, as the hardware draws it), right, anaglyph,
+                      side-by-side, cross-eyed, layers (V switches)
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
     --tilt T          what tilts the layers: auto (default), gyro, mouse, off
     --no-vsync        one picture per game frame, not in step with the display
-    --colorpack FILE  the colour pack (.vbcp)
+    --color           in colour from the colour pack (default: the original red; setting `color`)
+    --colorpack FILE  the colour pack (.vbcp), in colour
     --no-colorpack    the original red
     --check           identify the ROM and the colour pack and stop
     --demo            the renderer's test scene instead of the game
@@ -273,8 +275,10 @@ fn parse_args() -> Result<Args, String> {
                 a.options.view = View::from_name(&v).ok_or(format!("--view {v:?}: unknown"))?;
             }
             "--colorpack" => {
-                a.colorpack = Some(it.next().ok_or("--colorpack needs a file")?.into())
+                a.colorpack = Some(it.next().ok_or("--colorpack needs a file")?.into());
+                a.no_colorpack = false;
             }
+            "--color" => a.no_colorpack = false,
             "--no-colorpack" => a.no_colorpack = true,
             "--check" => a.check = true,
             "--demo" => a.demo = true,

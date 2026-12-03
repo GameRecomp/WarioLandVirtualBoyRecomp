@@ -8,57 +8,53 @@ use crate::{keypad, Button, Options, TiltSource, View};
 /// The file's name in the user directory.
 pub const FILE: &str = "WarioLandVirtualBoyRecomp.cfg";
 
-const DEFAULTS: &str = "\
+/// The file's text, `{name}` standing for each value ([`Settings::to_text`]).
+const TEMPLATE: &str = "\
 # Virtual Boy Wario Land, recompiled: settings. Lines are `key = value`; # starts a comment.
+# Out of the box the game is shown as the original shows it: one eye's picture, in red. Everything
+# else is a choice made here or in the menu (F1, or Back and Start on a gamepad).
 
-# How the two eyes' pictures are shown: layers (one picture whose layers move apart when you tilt
-# the device, a gamepad with a gyro, or move the mouse with the right button held), left, right,
-# anaglyph (red/cyan glasses), side-by-side, cross-eyed. V switches while playing.
-view = layers
+# How the two eyes' pictures are shown: left (one eye, as the hardware draws it), right, anaglyph
+# (red/cyan glasses), side-by-side, cross-eyed (both eyes, for stereo viewing), or layers (one
+# picture whose layers move apart when you tilt the device, a gamepad with a gyro, or move the mouse
+# with the right button held: not the original). V switches while playing.
+view = {view}
 
-# How far the layers move at full tilt, in screen pixels per pixel of the game's parallax.
-depth = 1.5
+# How far the layers move at full tilt, in screen pixels per pixel of the game's parallax (layers).
+depth = {depth}
 
 # The window: its size as a multiple of 384 x 224, full screen, whole multiples only.
-scale = 2
-fullscreen = false
-integer_scale = false
+scale = {scale}
+fullscreen = {fullscreen}
+integer_scale = {integer_scale}
 
 # Sound volume, 0 to 100.
-volume = 100
+volume = {volume}
 
-# Colour from the colour pack (when it is there): true, or false for the original red.
-color = true
+# Colour from the colour pack (when it is there; not the original): true, or false for the
+# original red. Takes effect at the next start.
+color = {color}
 
 # What tilts the layers: auto (gyros and the mouse), gyro, mouse, or off.
-tilt = auto
+tilt = {tilt}
 
 # Show pictures in step with the display (no tearing). false: one picture per game frame, at once.
-vsync = true
+vsync = {vsync}
 
 # On-screen buttons for touch screens, shown with the first touch: true, or false for none.
-touch = true
+touch = {touch}
+
+# Fast forward while the fast-forward key (Tab) or the right trigger is held (not the original).
+fast_forward = {fast_forward}
+
+# The settings menu over the game (F1, or Back and Start on a gamepad).
+menu = {menu}
 
 # The keyboard. Keys by name as SDL names them (Up, X, Return, Left Shift, Keypad 8, ...); several
 # keys for one button separated by commas; nothing after `=` leaves a button without a key.
 # Gamepads need no setting: the d-pad and the left stick are the left pad, the right stick the
 # right pad, A and B where they sit on the Virtual Boy's controller, the right trigger fast forward.
-key_left_up = Up
-key_left_down = Down
-key_left_left = Left
-key_left_right = Right
-key_right_up = I
-key_right_down = K
-key_right_left = J
-key_right_right = L
-key_a = X
-key_b = Z
-key_l = Q
-key_r = W
-key_start = Return
-key_select = Backspace
-key_fast_forward = Tab
-";
+{keys}";
 
 /// The `key_` settings, what they do and their default key.
 const KEYS: [(&str, Button, &str); 15] = [
@@ -92,36 +88,41 @@ pub struct Settings {
     pub tilt: TiltSource,
     pub vsync: bool,
     pub touch: bool,
+    pub fast_forward: bool,
+    pub menu: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
 
 impl Default for Settings {
+    /// The original: one eye's picture, in red; the conveniences that do not change the game on.
     fn default() -> Settings {
-        Settings::parse(DEFAULTS).0
+        Settings {
+            view: View::Left,
+            depth: 1.5,
+            scale: 2,
+            fullscreen: false,
+            integer_scale: false,
+            volume: 100,
+            color: false,
+            tilt: TiltSource::Auto,
+            vsync: true,
+            touch: true,
+            fast_forward: true,
+            menu: true,
+            keys: KEYS
+                .iter()
+                .map(|&(_, b, key)| (key.to_string(), b))
+                .collect(),
+        }
     }
 }
 
 impl Settings {
     /// The settings in `text` and the problems found (a bad line keeps the default).
     pub fn parse(text: &str) -> (Settings, Vec<String>) {
-        let mut s = Settings {
-            view: View::Layers,
-            depth: 1.5,
-            scale: 2,
-            fullscreen: false,
-            integer_scale: false,
-            volume: 100,
-            color: true,
-            tilt: TiltSource::Auto,
-            vsync: true,
-            touch: true,
-            // A file from before the key settings keeps the default keys.
-            keys: KEYS
-                .iter()
-                .map(|&(_, b, key)| (key.to_string(), b))
-                .collect(),
-        };
+        // A file from before a setting keeps its default (the keys too).
+        let mut s = Settings::default();
         let mut problems = Vec::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim();
@@ -167,6 +168,8 @@ impl Settings {
                     .ok_or("auto, gyro, mouse or off"),
                 "vsync" => flag(v).map(|b| s.vsync = b).ok_or("true or false"),
                 "touch" => flag(v).map(|b| s.touch = b).ok_or("true or false"),
+                "fast_forward" => flag(v).map(|b| s.fast_forward = b).ok_or("true or false"),
+                "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
                 _ => match k
                     .strip_prefix("key_")
                     .and_then(|name| KEYS.iter().find(|(n, ..)| *n == name))
@@ -204,11 +207,46 @@ impl Settings {
                 s
             }
             Err(_) => {
-                let _ = std::fs::create_dir_all(dir);
-                let _ = std::fs::write(&path, DEFAULTS);
-                Settings::default()
+                let s = Settings::default();
+                let _ = s.save(dir);
+                s
             }
         }
+    }
+
+    /// The file's text for these settings (explanations included).
+    pub fn to_text(&self) -> String {
+        let b = |x: bool| if x { "true" } else { "false" };
+        let mut keys = String::new();
+        for (name, button, _) in KEYS {
+            let names: Vec<&str> = self
+                .keys
+                .iter()
+                .filter(|(_, b)| *b == button)
+                .map(|(n, _)| n.as_str())
+                .collect();
+            keys.push_str(&format!("key_{name} = {}\n", names.join(", ")));
+        }
+        TEMPLATE
+            .replace("{view}", self.view.name())
+            .replace("{depth}", &self.depth.to_string())
+            .replace("{scale}", &self.scale.to_string())
+            .replace("{fullscreen}", b(self.fullscreen))
+            .replace("{integer_scale}", b(self.integer_scale))
+            .replace("{volume}", &self.volume.to_string())
+            .replace("{color}", b(self.color))
+            .replace("{tilt}", self.tilt.name())
+            .replace("{vsync}", b(self.vsync))
+            .replace("{touch}", b(self.touch))
+            .replace("{fast_forward}", b(self.fast_forward))
+            .replace("{menu}", b(self.menu))
+            .replace("{keys}", &keys)
+    }
+
+    /// Writes the file into the user directory.
+    pub fn save(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join(FILE), self.to_text())
     }
 
     /// The window's options from these settings.
@@ -222,7 +260,10 @@ impl Settings {
         o.tilt = self.tilt;
         o.vsync = self.vsync;
         o.touch = self.touch;
+        o.fast_forward = self.fast_forward;
+        o.menu = self.menu;
         o.keys = self.keys.clone();
+        o.settings = Some(self.clone());
     }
 }
 
@@ -231,22 +272,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_defaults_parse_cleanly() {
-        let (s, problems) = Settings::parse(DEFAULTS);
+    fn the_defaults_are_the_original_and_round_trip() {
+        let d = Settings::default();
+        let text = d.to_text();
+        let (s, problems) = Settings::parse(&text);
         assert!(problems.is_empty(), "{problems:?}");
-        // The file's text says what the table says.
+        assert_eq!(s, d, "the written file reads back the same");
         for (name, _, key) in KEYS {
-            assert!(
-                DEFAULTS.contains(&format!("\nkey_{name} = {key}\n")),
-                "{name}"
-            );
+            assert!(text.contains(&format!("\nkey_{name} = {key}\n")), "{name}");
         }
-        assert_eq!(s.view, View::Layers);
-        assert_eq!(s.scale, 2);
-        assert_eq!(s.keys.len(), KEYS.len());
-        assert!(s
-            .keys
-            .contains(&("Return".into(), Button::Pad(keypad::START))));
+        assert_eq!(s.view, View::Left);
+        assert!(!s.color);
+        assert!(s.fast_forward && s.menu);
+        // Changed values round-trip too.
+        let mut c = d.clone();
+        c.view = View::Layers;
+        c.color = true;
+        c.depth = 2.5;
+        c.keys.push(("Space".into(), Button::Pad(keypad::A)));
+        let mut back = Settings::parse(&c.to_text()).0;
+        // The file lists keys by button: the same keys, perhaps in another order.
+        let order = |k: &mut Vec<(String, Button)>| k.sort_by(|a, b| a.0.cmp(&b.0));
+        order(&mut back.keys);
+        order(&mut c.keys);
+        assert_eq!(back, c);
     }
 
     #[test]

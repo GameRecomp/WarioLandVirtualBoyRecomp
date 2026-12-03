@@ -163,6 +163,92 @@ pub struct Renderer {
     count: u32,
     pub integer_scale: bool,
     overlay: Overlay,
+    image: Picture,
+}
+
+/// The pipeline for a picture over the game's place ([`Renderer::draw_image`]), and its texture
+/// (made for the size last drawn).
+struct Picture {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    place: wgpu::Buffer,
+    texture: Option<(wgpu::Texture, wgpu::BindGroup, u32, u32)>,
+}
+
+impl Picture {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Picture {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("image"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("image.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("image"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(32),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let place = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("image place"),
+            size: 32,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("image"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("image"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Picture {
+            pipeline,
+            layout,
+            place,
+            texture: None,
+        }
+    }
 }
 
 /// The overlay's pipeline and buffers.
@@ -381,6 +467,7 @@ impl Renderer {
             count: 0,
             integer_scale: false,
             overlay: Overlay::new(device, format),
+            image: Picture::new(device, format),
         }
     }
 
@@ -528,6 +615,105 @@ impl Renderer {
             rp.set_viewport(p.x + column * p.w, p.y, p.w, p.h, 0.0, 1.0);
             rp.draw(0..6, 0..self.count);
         }
+    }
+
+    /// Draws `rgba` (`w × h` pixels, `0xAABBGGRR`) over the game's place in the target, as large
+    /// as the picture (the first one in the side-by-side views), blended by its alpha.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target<'_>,
+        view: View,
+        rgba: &[u32],
+        (w, h): (u32, u32),
+    ) {
+        let pic = &mut self.image;
+        if pic.texture.as_ref().is_none_or(|t| (t.2, t.3) != (w, h)) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("image"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let tv = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("image"),
+                layout: &pic.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: pic.place.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&tv),
+                    },
+                ],
+            });
+            pic.texture = Some((texture, bind, w, h));
+        }
+        let (texture, bind, _, _) = pic.texture.as_ref().unwrap();
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(rgba),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let p = place(
+            target.width,
+            target.height,
+            view.columns(),
+            self.integer_scale,
+        );
+        let (tw, th) = (target.width as f32, target.height as f32);
+        let to_clip = |x: f32, y: f32| [x / tw * 2.0 - 1.0, 1.0 - y / th * 2.0];
+        let [l, t] = to_clip(p.x, p.y);
+        let [r, b] = to_clip(p.x + p.w, p.y + p.h);
+        let uniform = [l, t, r, b, w as f32, h as f32, 0.0, 0.0];
+        queue.write_buffer(&pic.place, 0, bytemuck::cast_slice(&uniform));
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("image"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_pipeline(&pic.pipeline);
+        rp.set_bind_group(0, bind, &[]);
+        rp.draw(0..6, 0..1);
     }
 
     /// Draws circles over what [`Renderer::draw`] drew (at most [`MAX_CIRCLES`]).

@@ -226,7 +226,8 @@ pub async fn create(
         device,
         queue,
         renderer,
-        view: View::Layers,
+        // The original's picture (one eye) until the page chooses another view.
+        view: View::Left,
         depth: 1.5,
         fresh: true,
     })
