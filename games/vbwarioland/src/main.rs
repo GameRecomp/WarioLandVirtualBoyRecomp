@@ -279,6 +279,9 @@ fn run() -> Result<(), String> {
     let wav_path = std::env::var("RC_WAV").ok();
     let mut wav = wav_path.as_ref().map(|_| Vec::<i16>::new());
     let started = std::time::Instant::now();
+    // RC_PROFILE: where a frame's time goes (the game and its drawing, the layers' colours, the
+    // host).
+    let mut profile = [std::time::Duration::ZERO; 3];
     let mut frame = 0u64;
     let mut held = 0u16;
     let mut written_at = None;
@@ -288,13 +291,18 @@ fn run() -> Result<(), String> {
         if record.is_some() {
             record_log.push_str(&format!("{keys:04x}\n"));
         }
+        let t0 = std::time::Instant::now();
         machine.run_frame();
+        let t1 = std::time::Instant::now();
         if machine.fatal {
             return Err(format!(
                 "the CPU stopped (fatal exception) at frame {frame}"
             ));
         }
         machine.scene(&mut scene);
+        let t2 = std::time::Instant::now();
+        profile[0] += t1 - t0;
+        profile[1] += t2 - t1;
         if hashes.is_some() {
             hash_log.push_str(&format!("{:016x}\n", machine.frame_hash()));
         }
@@ -319,7 +327,9 @@ fn run() -> Result<(), String> {
         if let Some(w) = &mut wav {
             w.extend_from_slice(&audio);
         }
+        let t3 = std::time::Instant::now();
         let input = host.frame(&scene);
+        profile[2] += t3.elapsed();
         held = input.keys;
         frame += 1;
         // Cartridge RAM: saved a second after the game last wrote it, and at the end.
@@ -369,6 +379,16 @@ fn run() -> Result<(), String> {
         for (pc, n) in v.iter().take(24) {
             eprintln!("  {pc:08x} {n}");
         }
+    }
+    if std::env::var_os("RC_PROFILE").is_some() {
+        let per = |d: std::time::Duration| d.as_secs_f64() * 1e6 / frame.max(1) as f64;
+        eprintln!(
+            "per frame: game {:.0} µs (of which drawing {:.0} µs), colours {:.0} µs, host {:.0} µs",
+            per(profile[0]),
+            per(machine.vip.draw_time),
+            per(profile[1]),
+            per(profile[2])
+        );
     }
     let secs = started.elapsed().as_secs_f64();
     eprintln!(

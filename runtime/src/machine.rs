@@ -251,8 +251,8 @@ impl Machine {
     fn schedule(&mut self) {
         let now = self.synced;
         let mut next = now + u64::from(self.vip.until_event());
-        if self.timer.running() {
-            next = next.min(self.tick_at);
+        if let Some(n) = self.timer.ticks_until_zero() {
+            next = next.min(self.tick_at + (n - 1) * TICK_CYCLES);
         }
         if let Some(t) = self.pad.busy_until {
             next = next.min(t);

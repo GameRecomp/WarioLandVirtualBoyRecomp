@@ -73,6 +73,24 @@ impl Timer {
         self.enabled()
     }
 
+    /// How many 20 µs ticks from now the counter next reaches zero (the one thing a tick does
+    /// that the CPU sees without reading the registers, which catch the timer up anyway).
+    pub fn ticks_until_zero(&self) -> Option<u64> {
+        if !self.enabled() {
+            return None;
+        }
+        let decrements = match (self.counter, self.reload) {
+            (0, 0) => return None,
+            (0, r) => 1 + u64::from(r),
+            (c, _) => u64::from(c),
+        };
+        if self.tcr & T_CLK_SEL != 0 {
+            Some(decrements)
+        } else {
+            Some((5 - u64::from(self.tick)) + 5 * (decrements - 1))
+        }
+    }
+
     /// Interrupt level 1 requested.
     pub fn irq(&self) -> bool {
         self.request
@@ -157,6 +175,28 @@ mod tests {
         t.write(0x20, T_ENB | TIM_Z_INT | T_CLK_SEL);
         assert!(!t.irq(), "acknowledged, though the zero status stays");
         assert_ne!(t.read(0x20) & Z_STAT, 0);
+    }
+
+    #[test]
+    fn the_next_zero_is_foreseen() {
+        for fast in [false, true] {
+            let mut t = Timer::default();
+            t.write(0x18, 7);
+            t.write(0x20, T_ENB | if fast { T_CLK_SEL } else { 0 });
+            t.tick();
+            t.tick();
+            for _ in 0..3 {
+                let n = t.ticks_until_zero().unwrap();
+                // No new zero before the predicted tick (it may stay 0 until it reloads).
+                for _ in 1..n {
+                    let was = t.counter;
+                    t.tick();
+                    assert!(t.counter != 0 || was == 0, "fast {fast}: early zero");
+                }
+                t.tick();
+                assert_eq!(t.counter, 0, "fast {fast}");
+            }
+        }
     }
 
     #[test]

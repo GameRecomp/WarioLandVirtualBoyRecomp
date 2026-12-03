@@ -205,6 +205,8 @@ pub struct Vip {
     /// The brightest level each shade was shown at (colour packs are painted at full brightness).
     peak: [u32; 4],
     world_img: Vec<u32>,
+    /// Time spent drawing (`RC_PROFILE`).
+    pub draw_time: std::time::Duration,
 }
 
 impl Default for Vip {
@@ -241,6 +243,7 @@ impl Default for Vip {
             chr_written: vec![true; 2048],
             peak: [1; 4],
             world_img: Vec::new(),
+            draw_time: std::time::Duration::ZERO,
         }
     }
 }
@@ -346,7 +349,9 @@ impl Vip {
                 }
                 self.disp_buf = self.draw_buf;
                 self.draw_buf ^= 1;
+                let t = std::time::Instant::now();
                 self.draw(self.draw_buf);
+                self.draw_time += t.elapsed();
                 self.drawing = true;
                 self.intpnd |= int::GAMESTART;
                 self.group(0);
@@ -526,10 +531,46 @@ impl Vip {
 
     /// The background of world `w` at source pixel (sx, sy).
     fn bg_pixel(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> u32 {
+        let cell = self.bg_cell(head, ovr, sx, sy);
+        self.cell_pixel(cell, (sx & 7) as usize, (sy & 7) as usize, &self.gplt)
+    }
+
+    /// A row of a background from source pixel (sx, sy) into `out`, a cell at a time.
+    fn bg_row(&self, head: u16, ovr: u16, mut sx: i32, sy: i32, out: &mut [u32]) {
+        let mut k = 0;
+        while k < out.len() {
+            let cell = self.bg_cell(head, ovr, sx, sy);
+            let first = (sx & 7) as usize;
+            let run = (8 - first).min(out.len() - k);
+            let ch = cell & 0x7ff;
+            let ty = if cell & 0x1000 != 0 {
+                7 - (sy & 7)
+            } else {
+                sy & 7
+            } as usize;
+            let row = self.hw(chr_addr(ch) + ty * 2);
+            let pal = self.gplt[usize::from(cell >> 14)];
+            for (n, slot) in out[k..k + run].iter_mut().enumerate() {
+                let x = first + n;
+                let tx = if cell & 0x2000 != 0 { 7 - x } else { x };
+                let p = ((row >> (tx * 2)) & 3) as u8;
+                *slot = if p == 0 {
+                    0
+                } else {
+                    tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8)
+                };
+            }
+            k += run;
+            sx += run as i32;
+        }
+    }
+
+    /// The background cell at source pixel (sx, sy) (the overplane cell outside it when set).
+    fn bg_cell(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> u16 {
         let scx = u32::from((head >> 10) & 3);
         let scy = u32::from((head >> 8) & 3);
         let (bw, bh) = (512i32 << scx, 512i32 << scy);
-        let cell = if head & 0x80 != 0 && (sx < 0 || sy < 0 || sx >= bw || sy >= bh) {
+        if head & 0x80 != 0 && (sx < 0 || sy < 0 || sx >= bw || sy >= bh) {
             self.hw(0x2_0000 + usize::from(ovr) * 2)
         } else {
             let (sx, sy) = (sx.rem_euclid(bw), sy.rem_euclid(bh));
@@ -549,8 +590,7 @@ impl Vip {
                 + ((sy as usize & 511) >> 3) * 128
                 + ((sx as usize & 511) >> 3) * 2;
             self.hw(a)
-        };
-        self.cell_pixel(cell, (sx & 7) as usize, (sy & 7) as usize, &self.gplt)
+        }
     }
 
     fn param(&self, base: u16, offset: usize) -> u16 {
@@ -670,10 +710,7 @@ impl Vip {
                                 self.hw(0x2_0000 | ((usize::from(param) * 2 + off) & 0x1_ffff) | 2);
                             sx0 += sext(if side == Side::Left { l } else { r }, 13);
                         }
-                        for x in cx0..cx1 {
-                            let t = self.bg_pixel(head, ovr, sx0 + (x - x0), my + j);
-                            img[row + (x - cx0) as usize] = t;
-                        }
+                        self.bg_row(head, ovr, sx0 + (cx0 - x0), my + j, &mut img[row..row + iw]);
                     }
                     _ => {
                         let off = usize::try_from(j).unwrap_or(0) * 16;
@@ -897,23 +934,30 @@ impl Vip {
         }
         let rows = layers.rows;
         let atlas = Arc::make_mut(&mut out.atlas);
-        for (dst, &t) in atlas[..rows * ATLAS]
-            .iter_mut()
-            .zip(&layers.tags[..rows * ATLAS])
-        {
-            *dst = if t & tag::OPAQUE == 0 {
-                0
-            } else {
-                let v = usize::from(tag::shade(t));
-                match tag::ch(t).and_then(|(ch, texel)| self.colors.color(ch, texel)) {
-                    Some([r, g, b]) => {
-                        let k = gains[v];
-                        let c = |x: u8| (f32::from(x) * k) as u32;
-                        0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
-                    }
-                    None => red[v],
+        let colors = &self.colors;
+        let convert = |t: u32| -> u32 {
+            if t & tag::OPAQUE == 0 {
+                return 0;
+            }
+            let v = usize::from(tag::shade(t));
+            match tag::ch(t).and_then(|(ch, texel)| colors.color(ch, texel)) {
+                Some([r, g, b]) => {
+                    let k = gains[v];
+                    let c = |x: u8| (f32::from(x) * k) as u32;
+                    0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
                 }
-            };
+                None => red[v],
+            }
+        };
+        // Only the quads' pictures (nothing else of the atlas is ever sampled).
+        for q in &layers.quads {
+            let (u, w) = (usize::from(q.u), usize::from(q.w));
+            for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
+                let o = y * ATLAS + u;
+                for (dst, &t) in atlas[o..o + w].iter_mut().zip(&layers.tags[o..o + w]) {
+                    *dst = convert(t);
+                }
+            }
         }
         out.atlas_rows = rows;
         out.atlas_changed = true;

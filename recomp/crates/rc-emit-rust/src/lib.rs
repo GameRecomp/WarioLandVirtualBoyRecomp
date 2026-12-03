@@ -6,8 +6,8 @@
 //! traced jump tables and past its calls; blocks no entry reaches become functions of their own.
 //! A function is `loop { match pc }` over its blocks; each instruction is a call of the runtime's
 //! executor for its kind with the decoded instruction as a constant (`Machine::exec_op`), followed
-//! by the check whether the runtime is needed. Control that leaves the function's blocks returns
-//! to the dispatcher. Deterministic: the same map gives the same text.
+//! by the runtime's service when it is due (`Machine::service`), which returns to the dispatcher
+//! only when control changes. Control that leaves the function's blocks returns to the dispatcher. Deterministic: the same map gives the same text.
 
 use rc_discover::CodeMap;
 use rc_v810::{Flow, Insn, Op};
@@ -134,7 +134,7 @@ pub fn emit(map: &CodeMap, krate: &str) -> Output {
                     i.op.index(),
                     insn(&i)
                 );
-                out.push_str("                if m.need_service() {\n                    return;\n                }\n");
+                out.push_str("                if m.need_service() && m.service() {\n                    return;\n                }\n");
                 if matches!(i.op, Op::BitString(_)) && n + 1 < body.len() {
                     let nd = d + i.len;
                     let _ = writeln!(out, "                if m.cpu.pc != pc.wrapping_add({nd}) {{\n                    continue;\n                }}");

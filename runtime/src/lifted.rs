@@ -72,6 +72,27 @@ impl Machine {
         self.cpu.cycles >= self.next_event || self.irq_check || self.halted
     }
 
+    /// What the runtime does after an instruction, done by the lifted code itself: catch the
+    /// hardware up when due, take an acceptable interrupt. True when control must leave the lifted
+    /// code (an interrupt was taken, the frame is done, the CPU halted or stopped); false when it
+    /// goes on with its next instruction, exactly as after a return to the dispatcher.
+    #[cold]
+    #[inline(never)]
+    pub fn service(&mut self) -> bool {
+        if self.halted || self.fatal {
+            return true;
+        }
+        let pc = self.cpu.pc;
+        if self.cpu.cycles >= self.next_event {
+            self.sync();
+        }
+        if self.irq_check {
+            self.irq_check = false;
+            self.interrupts();
+        }
+        self.vip.frame_done || self.halted || self.fatal || self.cpu.pc != pc
+    }
+
     /// Runs lifted code where there is some (see [`Machine::run_frame`]).
     pub fn set_lifted(&mut self, entries: &[(u32, LiftedFn)]) {
         self.lifted = Some(Box::new(Lifted::new(self.rom.len(), entries)));
