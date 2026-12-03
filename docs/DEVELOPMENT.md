@@ -86,6 +86,7 @@ Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
 | `RC_PROFILE=1` | where a frame's time goes |
+| `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |
 | `RC_NO_GENERATED=1` (build) | build without `generated/` |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory) |
 

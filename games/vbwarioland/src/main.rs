@@ -255,6 +255,7 @@ fn run() -> Result<(), String> {
         eprintln!("save: {}", save.display());
     }
     let script = Script::from_env()?;
+    let mut offscreen = None;
     let trace = |t: &str| std::env::var("RC_TRACE").is_ok_and(|v| v.split(',').any(|x| x == t));
     let trace_state = trace("state");
     if trace("pc") {
@@ -315,6 +316,9 @@ fn run() -> Result<(), String> {
                 machine.halted,
                 machine.vip.status()
             );
+        }
+        if let Some(path) = script.render_shot(frame) {
+            render_shot(&mut offscreen, &scene, &args.options, path)?;
         }
         if let Some(path) = script.shot(frame) {
             let px = rc_hw::scene::compose(&scene, rc_hw::scene::Eye::Left);
@@ -422,6 +426,44 @@ fn wav_file(samples: &[i16]) -> Vec<u8> {
     w
 }
 
+/// The renderer's picture of `scene` in the chosen view, at 2× (side by side twice as wide), tilted
+/// by `RC_TILT=x,y` (-1..1).
+#[cfg(feature = "window")]
+fn render_shot(
+    offscreen: &mut Option<rc_platform::offscreen::Offscreen>,
+    scene: &rc_hw::scene::Scene,
+    options: &Options,
+    path: &str,
+) -> Result<(), String> {
+    if offscreen.is_none() {
+        *offscreen = Some(rc_platform::offscreen::Offscreen::new()?);
+    }
+    let o = offscreen.as_mut().unwrap();
+    let tilt = std::env::var("RC_TILT").ok().and_then(|v| {
+        let (x, y) = v.split_once(',')?;
+        Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+    });
+    let camera = rc_render::Camera {
+        tilt: tilt.unwrap_or([0.0, 0.0]),
+        depth: options.depth,
+    };
+    let wide = matches!(options.view, View::SideBySide | View::CrossEyed);
+    let (w, h) = (if wide { 1536 } else { 768 }, 448);
+    let px = o.render(scene, options.view, camera, w, h);
+    let png = rc_platform::png::encode_rgba(w as usize, h as usize, &px);
+    std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))
+}
+
+#[cfg(not(feature = "window"))]
+fn render_shot(
+    _: &mut Option<()>,
+    _: &rc_hw::scene::Scene,
+    _: &Options,
+    path: &str,
+) -> Result<(), String> {
+    Err(format!("{path}: RC_RENDER_SHOT needs the window feature"))
+}
+
 fn write_save(path: &Path, sram: &[u8]) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -439,6 +481,8 @@ struct Script {
     /// A recorded session (`RC_INPUT=@file`): the keys of every frame.
     replay: Vec<u16>,
     shots: Vec<(u64, String)>,
+    /// `RC_RENDER_SHOT`: the renderer's picture (the view, the tilt) at a frame.
+    render_shots: Vec<(u64, String)>,
 }
 
 impl Script {
@@ -488,6 +532,15 @@ impl Script {
                 s.holds.push((num(at)?, num(n)?, bits));
             }
         }
+        if let Ok(v) = std::env::var("RC_RENDER_SHOT") {
+            for item in v.split(',').filter(|i| !i.is_empty()) {
+                let (path, n) = item
+                    .rsplit_once('@')
+                    .ok_or("RC_RENDER_SHOT: file.png@frame")?;
+                let n = n.parse().map_err(|e| format!("RC_RENDER_SHOT: {e}"))?;
+                s.render_shots.push((n, path.into()));
+            }
+        }
         if let Ok(v) = std::env::var("RC_SCREENSHOT") {
             for item in v.split(',').filter(|i| !i.is_empty()) {
                 let (path, n) = item
@@ -510,6 +563,13 @@ impl Script {
                 .iter()
                 .filter(|(at, n, _)| (*at..at + n).contains(&frame))
                 .fold(0, |k, h| k | h.2)
+    }
+
+    fn render_shot(&self, frame: u64) -> Option<&str> {
+        self.render_shots
+            .iter()
+            .find(|s| s.0 == frame)
+            .map(|s| s.1.as_str())
     }
 
     fn shot(&self, frame: u64) -> Option<&str> {
