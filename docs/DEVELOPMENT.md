@@ -104,6 +104,13 @@ Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (
 | `RC_NO_GENERATED=1` (build) | build without `generated/` |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory) |
 
+## Settings
+
+`WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
+`~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
+the volume and colour on or off; it is written with explanations on the first start. The command line
+wins over it. Headless runs ignore it unless `RC_USER_DIR` is set.
+
 ## Keys
 
 Left pad: arrows · right pad: I J K L · A: X · B: Z · L: Q · R: W · Start: Enter · Select: Backspace ·

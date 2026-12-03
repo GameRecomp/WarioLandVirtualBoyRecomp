@@ -20,6 +20,7 @@ pub mod offscreen;
 
 pub mod null;
 pub mod png;
+pub mod settings;
 pub mod tilt;
 
 pub use rc_hw::keypad;
@@ -48,6 +49,8 @@ pub struct Options {
     pub view: View,
     /// Screen pixels a layer moves per pixel of parallax at full tilt ([`View::Layers`]).
     pub depth: f32,
+    /// Sound volume, 0 to 100.
+    pub volume: u32,
 }
 
 impl Default for Options {
@@ -59,6 +62,7 @@ impl Default for Options {
             integer_scale: false,
             view: View::Layers,
             depth: 1.5,
+            volume: 100,
         }
     }
 }

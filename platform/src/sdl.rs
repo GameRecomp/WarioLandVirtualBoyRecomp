@@ -31,6 +31,8 @@ pub struct Window {
     sensors: Vec<*mut SDL_Sensor>,
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
+    /// 0 to 1.
+    volume: f32,
     /// The last gyro sample's time (ns, the sensor's clock).
     gyro_at: Option<u64>,
     tilt: Tilt,
@@ -173,6 +175,7 @@ impl Window {
             gamepads: Vec::new(),
             sensors: Vec::new(),
             audio: open_audio(),
+            volume: options.volume.min(100) as f32 / 100.0,
             gyro_at: None,
             tilt: Tilt::default(),
             view: options.view,
@@ -460,6 +463,14 @@ impl Host for Window {
             }
             let off = ((queued / bytes_per_frame) - 3.0) / 3.0;
             SDL_SetAudioStreamFrequencyRatio(self.audio, 1.0 + 0.01 * off.clamp(-1.0, 1.0));
+            let scaled: Vec<i16>;
+            let samples = if self.volume < 1.0 {
+                let v = self.volume;
+                scaled = samples.iter().map(|&x| (f32::from(x) * v) as i16).collect();
+                &scaled[..]
+            } else {
+                samples
+            };
             SDL_PutAudioStreamData(
                 self.audio,
                 samples.as_ptr().cast(),

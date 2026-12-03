@@ -52,6 +52,8 @@ USAGE:
 ROM is your cartridge image (.vb); without it the program looks at $RC_ROM, then in orig/ and
 data/ beside the program. The colour pack (recomp colorpack fetch) is looked for beside the ROM,
 in orig/, data/ and the user directory, or given with --colorpack or $RC_COLORPACK.
+Settings: WarioLandVirtualBoyRecomp.cfg in the user directory, written with the defaults and
+explanations on the first start; the options below win over it.
 
 OPTIONS:
     --headless        no window (scripted runs)
@@ -82,10 +84,21 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
+    // The settings file first; the command line over it. Headless runs use the defaults unless
+    // RC_USER_DIR says where their settings (and saves) are.
+    let headless =
+        std::env::args().any(|a| a == "--headless") || std::env::var_os("RC_HEADLESS").is_some();
+    let settings = if headless && std::env::var_os("RC_USER_DIR").is_none() {
+        rc_platform::settings::Settings::default()
+    } else {
+        rc_platform::settings::Settings::load(&rc_platform::user_dir())
+    };
+    let mut options = Options::default();
+    settings.apply(&mut options);
     let mut a = Args {
         rom: std::env::var_os("RC_ROM").map(PathBuf::from),
         colorpack: std::env::var_os("RC_COLORPACK").map(PathBuf::from),
-        no_colorpack: false,
+        no_colorpack: !settings.color,
         headless: std::env::var_os("RC_HEADLESS").is_some(),
         frames: std::env::var("RC_FRAMES")
             .ok()
@@ -93,7 +106,7 @@ fn parse_args() -> Result<Args, String> {
             .unwrap_or(0),
         check: false,
         demo: false,
-        options: Options::default(),
+        options,
     };
     let mut it = std::env::args().skip(1);
     let num = |v: Option<String>, what: &str| -> Result<f64, String> {

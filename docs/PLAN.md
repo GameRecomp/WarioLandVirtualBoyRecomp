@@ -77,7 +77,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M3 | Lift and build | ✅ | Difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code; scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
-| M6 | Platform | ⬜ | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
+| M6 | Platform | 🔶 | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the runtime module, the renderer module (wgpu on WebGPU or WebGL2), the converter page; the colour pack fetched by the page; tilt from the device's orientation; plays in Chrome and Firefox. |
@@ -181,9 +181,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M6 – Platform
 
-- [ ] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, tilt source, colour,
-      scale, full screen, vsync, volume, key bindings; the command line over it
-- [ ] Sound: an SDL audio stream at the VSU's rate (SDL converts), its rate nudged by the queue
+- [x] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, colour, scale, full
+      screen, integer scaling, volume; the command line over it
+- [ ] Settings: key bindings, the tilt source, vsync
+- [x] Sound: an SDL audio stream at the VSU's rate (SDL converts), its rate nudged by the queue, volume
 - [ ] Touch: both pads, A, B, L, R, Start, Select drawn by the renderer over the picture
 - [ ] Gyros checked on devices: axes and signs per orientation, recentring **(open)**
 - [ ] Android: the surface made again when the app returns from the background; iOS likewise
