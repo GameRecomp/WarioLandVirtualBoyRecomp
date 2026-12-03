@@ -72,7 +72,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | #  | Milestone | Status | Exit criterion |
 |----|-----------|--------|----------------|
 | M0 | Foundation | 🔶 | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump and the colour pack; `recomp identify`/`info`/`colorpack`; audit, hooks, CI; the shell opens an SDL3 window and wgpu draws layers in every view. |
-| M1 | Interpreter and hardware | ⬜ | The V810 interpreter (with the NVC's additions and the FPU) and the whole Virtual Boy (VIP, VSU, timer, keypad, wait control, cartridge RAM) in the runtime; public test programs pass; the game boots and plays its first level interpreted, with sound and saving. |
+| M1 | Interpreter and hardware | 🔶 | The V810 interpreter (with the NVC's additions and the FPU) and the whole Virtual Boy (VIP, VSU, timer, keypad, wait control, cartridge RAM) in the runtime; public test programs pass; the game boots and plays its first level interpreted, with sound and saving. |
 | M2 | Find the code | ⬜ | `recomp discover`: a code map with jump-table hints; with run traces of a playthrough 100 % of executed ROM code is in the map. |
 | M3 | Lift and build | ⬜ | Difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code; scripted runs give the same frames lifted and interpreted. |
@@ -112,25 +112,36 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M1 – Interpreter and hardware
 
-- [ ] `rc-v810::decode`: formats I–VII, lengths, operands, control flow, the bit-string and floating-point
+- [x] `rc-v810::decode`: formats I–VII, lengths, operands, control flow, the bit-string and floating-point
       sub-opcodes, the NVC's `CLI`, `SEI`, `XB`, `XH`, `REV`, `MPYHW`; `recomp disasm` for looking
-- [ ] `rc-runtime::interp`: the whole instruction set with its flags, the FPU (single precision, its
-      exceptions), the bit-string instructions (interruptible), `HALT`, `TRAP`, `RETI`, `LDSR`/`STSR`, `CAXI`;
-      cycle counts **(open: the timings, the instruction cache's effect)**
-- [ ] Memory map: VIP, VSU, hardware control, cartridge expansion, WRAM, cartridge RAM, cartridge ROM,
-      mirrored over the 27-bit bus; access widths and wait states (`WCR`)
-- [ ] Interrupts and exceptions: the five interrupt levels and their masks, the duplexed exception, the
-      vectors at the top of the address space
-- [ ] `rc-hw::vip`: the drawing process (worlds 31 down to 0, normal, H-bias, affine and object worlds, the
-      four object groups), the display process (left and right frame buffers, two each), brightness,
-      palettes, the column table, the interrupts; the CPU writing the frame buffers itself
-- [ ] `rc-hw::vsu`: five wave channels (the fifth with sweep and modulation) and noise, envelopes, intervals
-- [ ] Timer (two tick rates), keypad (hardware read), wait control, the link port (no partner)
-- [ ] Cartridge RAM with the battery to `<user dir>/VBWarioLand.sav` **(open: its size and width)**
+- [x] `rc-runtime::interp`: the whole instruction set with its flags, the FPU (single precision, its
+      exceptions), the bit-string instructions (a word per step, interruptible), `HALT`, `TRAP`, `RETI`,
+      `LDSR`/`STSR`, `CAXI`; the documented cycle counts **(open: the FPU's and bit strings' exact timings,
+      the instruction cache's effect, wait states)**; integer operations in `rc_abi::ops` for the lifter
+- [x] Memory map: VIP, VSU, hardware control, cartridge expansion, WRAM, cartridge RAM, cartridge ROM,
+      mirrored over the 27-bit bus; word accesses as two halfwords; VIP byte-write quirks
+- [ ] Wait states (`WCR`, ROM and expansion) in the cycle count
+- [x] Interrupts and exceptions: the interrupt levels and their masks, regular, duplexed and fatal
+      exceptions, the vectors at the top of the address space; tests on hand-assembled programs
+- [x] `rc-hw::vip`: the drawing process (worlds 31 down to 0, normal, H-bias, affine and object worlds, the
+      four object groups), the display timeline (frame clock, left and right pictures, two pairs),
+      brightness, palettes, the registers and interrupts; frames the CPU drew itself shown from the frame
+      buffers
+- [ ] VIP details: drawing time by content (now a fixed 2.8 ms), the column table and `REST`, `SBOUT`,
+      mid-drawing changes **(open)**
+- [x] `rc-hw::vsu`: five wave channels (the fifth with sweep and modulation) and noise, envelopes,
+      intervals, the mixer and the high-pass filter; sound through an SDL audio stream with rate control;
+      `RC_WAV` **(open: the output level, checked by ear)**
+- [x] Timer (two tick rates; the interrupt acknowledged by disabling it, as the game does), the pad's
+      hardware read and its interrupt, the link port's registers (no partner)
+- [x] Cartridge RAM with the battery to `<user dir>/VBWarioLand.sav`, written a second after the game
+      writes it and at the end **(open: its real size and width; 64 KiB kept)**
 - [ ] Public test programs (fetched by a tool, pinned by hash, never committed) **(open: which exist)**
-- [ ] The game boots, runs its intro and its first level interpreted, with sound; it saves
-- [ ] Scripted runs (`RC_INPUT`, `RC_FRAMES`, `RC_SCREENSHOT` of either eye), frame hashes (`RC_FRAMEHASH`),
-      `RC_TRACE=code` for the discovery
+- [x] The game boots interpreted: the precaution screen, the automatic-pause option, the file select, in
+      colour from the pack (scripted Start presses), with sound
+- [ ] Into the first level and through it; a save made and loaded; played by hand
+- [x] Scripted runs (`RC_INPUT`, `RC_FRAMES`, `RC_SCREENSHOT`), `RC_TRACE=state` and `RC_TRACE=pc`
+- [ ] Frame hashes (`RC_FRAMEHASH`), session recording, `RC_TRACE=code` for the discovery
 
 ### M2 – Find the code
 
@@ -169,15 +180,18 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M6b – Layers and colour
 
-- [ ] The VIP records, for every world it draws, its picture (shade and source per pixel) into the atlas
-      and a quad with its parallax; objects one quad each with their own parallax; H-bias and affine worlds a
-      quad per eye (their lines differ by eye)
+- [x] The VIP records, for every world it draws, its picture (shade, character and texel per pixel) into
+      the atlas and a quad with its parallax (`GP − MP` for backgrounds); objects one quad each with their
+      own parallax; a quad per eye where the eyes' pictures differ, one for both where they agree; equal to
+      the frame buffers for every world type (unit tests)
 - [ ] Each eye from the layers equals the VIP's frame buffer pixel for pixel over a recorded session
       (a test like WarioLand3Recomp's `tiles.rs`); frames the CPU drew itself fall back to the frame buffer as
       one layer
 - [ ] The layers view for pictures a game draws per eye (a left-only world beside its right partner): depth
       from their disparity **(open)**
-- [ ] Colour packs, step 1: tile colours by key; unpainted pixels in the view's red; brightness and fades
+- [x] Colour packs, step 1: tile colours by key, looked up when a character changes; unpainted pixels red;
+      fades scale the colours by the shade's level against its brightest seen **(open: the pack's
+      reference brightness)**
 - [ ] Step 2: the later sections (palette, map cell and layer colours, per-character contexts, the reference
       brightness), learned from pack files and the public description **(open)**
 - [ ] Step 3: the right eye's own pictures take their left partner's colours
@@ -270,4 +284,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The browser draws with the same renderer**: as in the sister projects the runtime module uses plain imports and suspends with JSPI at each frame; the renderer is a second module (`rc-render` with wgpu, built with wasm-bindgen, which wgpu needs on the web), to which `web/player.js` hands each frame's scene. |
 | 2026-12-03 | **Pacing by presentation**: the surface presents with the display (FIFO, no tearing); a game frame lasts 20 ms and is presented as often as the display refreshes in that time, each time with the current tilt, so the layers follow the gyro at the display's rate while the game runs at the Virtual Boy's. Sound rate control as WarioLand3Recomp keeps the two clocks together. |
 | 2026-12-03 | **The interpreter first** (M1), as in WarioLand3Recomp: the reference for difftests and frame comparisons, the source of run traces, the fallback for code in RAM. |
+| 2026-12-03 | **The timer's interrupt is a request, not the zero status**: the game acknowledges it by writing `TCR` with the interrupt disabled and never clears the zero status; tying the request to the status re-entered the handler forever. The request is raised when the counter reaches zero and cleared by that write or by Z-Stat-Clr. |
+| 2026-12-03 | **Layers are drawn from the same snapshot as the frame buffers**: the VIP draws a game frame at once when it starts (the drawing's status bits and row groups still follow the timeline), so layers and frame buffers always agree. Changes a game makes while the hardware draws are not seen **(open: whether this game makes any)**. |
 | 2026-12-03 | **Functions by address**: the Virtual Boy has no banks; ROM is mirrored over its area, so code addresses are normalised to one mirror before they key anything (which one: M2). |

@@ -41,7 +41,10 @@ cargo clippy --target wasm32-unknown-unknown -p rc-web -p vbwarioland-web -p rc-
   -p rc-manifest -p rc-platform --no-default-features -- -D warnings   # the browser side
 ```
 
-Planned (docs/PLAN.md): `recomp disasm` (M1), `discover` (M2), `lift` (M3), `convert` and `template` (M7),
+`recomp disasm ROM ADDR [COUNT]` prints the code at a CPU address (hex). Disassembly is for looking only:
+never commit, paste or upload it (CONTRIBUTING.md).
+
+Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (M7),
 `tools/build-web` (M8).
 
 ## Run options
@@ -56,6 +59,12 @@ Planned (docs/PLAN.md): `recomp disasm` (M1), `discover` (M2), `lift` (M3), `con
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
 | `--view V`, `--depth X` | the view (RENDERING.md) and how far layers move at full tilt |
 | `--check` | identify the dump and the colour pack and stop |
+| `--demo` | the renderer's test scene instead of the game |
+| `RC_INPUT=N:keys:frames,...` | hold keys from frame N (`u d l r` left pad, `U D L R` right pad, `a b`, `q w` L and R, `s` start, `e` select) |
+| `RC_SCREENSHOT=a.png@N,...` | the left eye at frame N as PNG, composed from the layers (keep them out of the repository) |
+| `RC_WAV=file.wav` | the sound of the run |
+| `RC_TRACE=state` | CPU and VIP state every 50 frames |
+| `RC_TRACE=pc` | the most executed addresses at the end |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory) |
 
 ## Keys

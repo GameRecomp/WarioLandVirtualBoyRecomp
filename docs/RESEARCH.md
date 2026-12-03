@@ -51,6 +51,20 @@ Known from public documentation, to be confirmed by the interpreter and test pro
 - VSU: five wave channels (32 samples of 6 bits; the fifth with sweep and modulation) and a noise channel.
 - Keypad bits (`rc_hw::keypad`): from public documentation **(open: checked by the game in M1)**.
 
+## The game on the interpreter
+
+- 2026-12-03: boots from the reset vector, clears its memory, turns the display on (`DPCTRL`: display,
+  sync, refresh) and drawing (`XPCTRL`), and shows the precaution screen; Start leads to the automatic-pause
+  option and the file select (scripted presses). `FRMCYC` is 0 (a game frame every display frame); the
+  brightness registers are A 21, B 64, C 48 at first, A 32, B 80, C 48 later. The menus use the four object
+  groups and some 160–190 layer quads.
+- **The sound driver runs in the timer interrupt**: the game sets the timer to 200 ticks of 100 µs (one
+  interrupt every 20 ms), and its handler first writes `TCR` with the interrupt disabled (that acknowledges
+  it), drives the VSU's six channels and enables the interrupt again. It never uses Z-Stat-Clr.
+- The interpreter runs about 300 frames a second here (release build), some 145 000 instructions a frame.
+- The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
+  against other sounds **(open: checked by ear)**.
+
 ## Open questions (docs/PLAN.md)
 
 1. **Drawing (open).** Does the game draw into the frame buffers with the CPU? Which world modes does it use

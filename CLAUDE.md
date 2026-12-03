@@ -9,16 +9,16 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 
 ## State (2026-12-03)
 
-M0 nearly done: the workspace builds natively and for wasm; the manifest pins the dump and the colour pack;
-`recomp identify|info|colorpack fetch|colorpack info` work; the shell finds and checks both, opens the SDL3
-window and draws a test scene of layers with wgpu in every view (V switches; right mouse button tilts);
-the renderer equals the reference compositor pixel for pixel per eye (a test on a real adapter). Next: M1, the
-V810 interpreter and the hardware (VIP with its layers first).
+M0 done except CI on GitHub (not pushed). M1 well on: the V810 interpreter, the memory map, exceptions, the VIP (worlds
+as layers, equal to its frame buffers), the timer, the pad and the VSU run the game interpreted at ~300
+frames a second: precaution screen, options, file select, in colour from the pack, with sound. Next: into
+the first level by scripted input, saves, frame hashes and recordings, then M2 (discovery).
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb
 cargo run -p rc-cli -- colorpack fetch        # the pinned .vbcp into orig/
-cargo run -p vbwarioland -- --view anaglyph   # SDL3 window, wgpu
+cargo run --release -p vbwarioland -- --view anaglyph   # SDL3 window, wgpu
+RC_INPUT=200:s:5 RC_SCREENSHOT=/tmp/a.png@400 cargo run --release -p vbwarioland -- --headless --frames 401
 tools/audit.sh                                # what the pre-commit hook runs
 ```
 
