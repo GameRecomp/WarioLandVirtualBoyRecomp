@@ -3,7 +3,8 @@
 The browser site (docs/PLAN.md, M8): one start page for every system, as WarioLand3Recomp's, and the
 player. `tools/build-web SITE [TEMPLATES]` puts these files, the player module (`pkg/`, from
 `games/vbwarioland-web` through wasm-bindgen), the converter module (`rc_web.wasm`), `platforms.json` and the
-release's templates into a site; `.github/workflows/pages.yml` publishes it.
+templates of every system offered into a site; `.github/workflows/pages.yml` builds the templates from the
+same commit (`templates.yml`) and publishes it.
 
 | File | Job |
 |------|-----|
@@ -22,7 +23,7 @@ What the start page does:
   fetches it from the URL the manifest pins (`colorpack()`; the host allows CORS), checks its SHA-256
   (`crypto.subtle`) and that it is the pinned file, and keeps it in OPFS.
 - **Systems**: Windows, Linux (both also ARM64) and Android: the site's template for it
-  (`templates/template-<system>.zip`, the latest release's), the dump and the pack go to the worker, which
+  (`templates/template-<system>.zip`, built from the same commit), the dump and the pack go to the worker, which
   makes the package with the game's code for that machine; the browser saves it (an AppImage, a zip or an
   APK). macOS and iOS are switched off in `platforms.json`. **Play in this browser** opens the player.
 

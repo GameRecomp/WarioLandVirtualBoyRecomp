@@ -294,7 +294,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       on-screen touch buttons; sound through an AudioWorklet; `tools/build-web`
 - [x] `tools/web-test/run`: the recorded session in headless Firefox gives the native frame hashes
       (234 frames a second on the interpreter)
-- [x] Pages workflow publishes the page (no templates yet)
+- [x] Pages workflow publishes the page with the templates of every system offered, built from the same
+      commit (`templates.yml`, shared with the release); its run fails when one is missing
 - [ ] Played by hand in Chrome and Firefox, on a phone with its gyro
 - [x] `rc-emit-wasm`: the game's code made as WebAssembly on the page from the player's dump (0.6 s in
       Firefox), sharing the player module's memory and function table (`web/code.js`); register
@@ -302,7 +303,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       native code does; the session's frame hashes as the native interpreter's, 233 frames a second
       against 192 interpreted. The converter outside a checkout and the page carry the seeds built in
 - [x] The converter page (`convert.html`, `rc-web` in a worker): packages for every system of
-      `platforms.json` from the site's templates (the latest release's, by the Pages workflow), native
+      `platforms.json` from the site's templates (built with it by the Pages workflow), native
       code made with Cranelift in the browser; `tools/web-test/convert`: the page's package is byte for
       byte `recomp convert`'s (Linux, 8.9 s in Firefox)
 - [x] One start page for every system, as WarioLand3Recomp's (`index.html`, `app.js`): the dump, colour,
@@ -395,3 +396,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` marks them off; the converter (command line and page) refuses them, the release workflow and CI skip their jobs. Their code stays (the app bundle, the IPA with native code in the program's section), so switching them on is that file and the workflows' marked lines. |
 | 2026-12-03 | **The original by default** (the maintainer's call): out of the box one eye's picture as the hardware draws it, in red; the stereo views, the layers view, colour, fast forward, the touch buttons and the menu are settings (fast forward, touch and the menu on, as they change nothing of the game). A settings menu over the game (F1, Back and Start), as WarioLand3Recomp's. |
 | 2026-12-03 | **One start page for every system** (as WarioLand3Recomp's): the browser site's first page picks the dump and offers every system `platforms.json` switches on, playing in the browser among them; the player is a page of its own with the same settings as the window's menu, as far as a browser has them. |
+| 2026-12-03 | **The page builds its own templates** (as WarioLand3Recomp's): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page offers what `platforms.json` offers without a release existing, from the same commit; the Pages run fails when a template is missing. |

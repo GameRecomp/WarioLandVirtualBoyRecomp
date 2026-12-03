@@ -83,8 +83,11 @@ The frame hashes of a recorded session must be identical lifted (`RC_MODE` unset
 
 ### Packages (M7)
 
-A template is the shell built without lifted code (the release workflow builds one per system, with
-`--features sdl-static`); `recomp convert` puts your dump and colour pack beside it:
+A template is the shell built without lifted code (with `--features sdl-static`); `recomp convert` puts
+your dump and colour pack beside it. The templates workflow (`templates.yml`) builds every system's template
+on GitHub's runners; the Pages workflow calls it on every push to main, so the page always has a template
+for each system `platforms.json` offers (and fails without one), and the release workflow attaches a
+converter per desktop system with all of them:
 
 ```sh
 RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p vbwarioland --features sdl-static

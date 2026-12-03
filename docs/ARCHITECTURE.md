@@ -186,7 +186,8 @@ page, so the player makes the game's code with `rc-emit-wasm` in the browser fro
 
 ```
 .github/workflows/      ci.yml (audit, fmt/clippy/test on three systems, wasm, the colour pack's URL),
-                        pages.yml (the browser site), release.yml (templates and the converter per system)
+                        templates.yml (every shell template, the converter per desktop system),
+                        pages.yml (the browser site) and release.yml, both calling templates.yml
 Cargo.toml              the workspace
 colorpack/              VBoyColor's .vbcp, read clean-room (rc-colorpack)
 docs/                   PLAN, ARCHITECTURE, RENDERING, DEVELOPMENT, TARGETS, RESEARCH
