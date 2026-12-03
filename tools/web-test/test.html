@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The browser player in a headless browser (tools/web-test/run): the recorded session on the
+     runtime without a picture, its frame hashes posted for comparison with the native ones; then
+     the player on a canvas for a few frames. -->
+<html><body><canvas id="c" width="768" height="448"></canvas>
+<script type="module">
+import init, { Emu, create } from '/pkg/vbwarioland_web.js';
+const post = (name, body) => fetch('/' + name, { method: 'POST', body });
+const log = (m) => post('log', String(m));
+try {
+  await init();
+  const rom = new Uint8Array(await (await fetch(new URLSearchParams(location.search).get('rom'))).arrayBuffer());
+  const input = (await (await fetch('/traces/level1.txt')).text()).trim().split('\n').map((l) => parseInt(l, 16));
+  const frames = Number(new URLSearchParams(location.search).get('frames') || 3500);
+  const emu = new Emu(rom);
+  const t0 = performance.now();
+  const hashes = [];
+  for (let f = 0; f < frames; f++) {
+    hashes.push(emu.frame(input[f] || 0));
+    if (f % 1000 === 0) log(`frame ${f}: ${emu.state()}`);
+  }
+  const secs = (performance.now() - t0) / 1000;
+  log(`emu: ${frames} frames in ${secs.toFixed(2)} s (${(frames / secs).toFixed(0)} frames/s)`);
+  await post('hashes', hashes.join('\n') + '\n');
+  try {
+    const p = await create(document.getElementById('c'), rom, null, null);
+    for (let f = 0; f < 300; f++) { p.frame(0); p.render(768, 448, 0.5, 0); }
+    log(`player: 300 frames on a canvas, view ${p.view()}`);
+  } catch (e) { log(`player: ${e}`); }
+} catch (e) { log(`error: ${e}`); }
+await post('done', 'ok');
+</script></body></html>

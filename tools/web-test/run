@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# The browser player in headless Firefox: builds the site, replays traces/level1.txt on it and
+# compares its frame hashes with traces/level1-interp.hash (the native interpreter's).
+#   tools/web-test/run [FRAMES]
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+frames=${1:-3500}
+# Under target/ (git-ignored): a snap-packaged Firefox reads only the home directory, not /tmp.
+work=target/web-test
+rm -rf "$work"
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+tools/build-web "$work/site" > /dev/null
+mkdir -p "$work/out" "$work/profile"
+cp tools/web-test/firefox-user.js "$work/profile/user.js"
+rom=$(ls orig/*.vb | head -1)
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 tools/web-test/serve.py "$work/site" "$work/out" $port &
+sleep 1
+url="http://127.0.0.1:$port/t/test.html?frames=$frames&rom=/orig/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$(basename "$rom")")"
+firefox --headless --no-remote --profile "$work/profile" "$url" > "$work/firefox.log" 2>&1 &
+for _ in $(seq 600); do [ -f "$work/out/done" ] && break; sleep 1; done
+cat "$work/out/log" 2>/dev/null || echo "web-test: no log"
+if head -n "$frames" traces/level1-interp.hash | cmp -s - "$work/out/hashes"; then
+    echo "web-test: $frames frame hashes identical to the native interpreter's"
+else
+    echo "web-test: frame hashes differ (or missing)"; exit 1
+fi

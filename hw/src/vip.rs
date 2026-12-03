@@ -349,9 +349,14 @@ impl Vip {
                 }
                 self.disp_buf = self.draw_buf;
                 self.draw_buf ^= 1;
+                // (No clock in the browser's WebAssembly: there the time is not measured.)
+                #[cfg(not(target_family = "wasm"))]
                 let t = std::time::Instant::now();
                 self.draw(self.draw_buf);
-                self.draw_time += t.elapsed();
+                #[cfg(not(target_family = "wasm"))]
+                {
+                    self.draw_time += t.elapsed();
+                }
                 self.drawing = true;
                 self.intpnd |= int::GAMESTART;
                 self.group(0);

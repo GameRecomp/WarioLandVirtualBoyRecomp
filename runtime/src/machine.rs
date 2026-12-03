@@ -326,6 +326,7 @@ impl Machine {
 
     /// Runs until the VIP finishes a display frame (or the CPU stops for good).
     pub fn run_frame(&mut self) {
+        self.vip.frame_done = false;
         while !self.vip.frame_done && !self.fatal {
             if self.halted {
                 self.cpu.cycles = self.cpu.cycles.max(self.next_event);

@@ -1,6 +1,280 @@
 // SPDX-License-Identifier: MIT
-//! The browser player's runtime module (docs/PLAN.md, M8), as TechnoMageRecomp's
-//! `technomage-web`: the runtime and the hardware built for `wasm32-unknown-unknown` with plain
-//! imports from `web/player.js` (no SDL). The guest runs as a JSPI coroutine that gives way at
-//! every frame; the picture is drawn by the renderer module (`rc-render` with wgpu on WebGPU or
-//! WebGL2, built separately with wasm-bindgen: docs/PLAN.md, decision log).
+//! The browser player (docs/PLAN.md, M8): the runtime, the hardware and the renderer in one
+//! WebAssembly module, built with wasm-bindgen (wgpu needs it on the web). `web/player.js` drives
+//! it: it gives the cartridge image, the colour pack and the save, calls [`Player::frame`] at the
+//! Virtual Boy's 50 Hz and [`Player::render`] at the display's rate with the tilt, and plays the
+//! sound [`Player::audio`] hands back.
+//!
+//! No JSPI is needed: the runtime returns from a frame with nothing of the guest on the host's
+//! stack (lifted code never nests guest calls), so a frame is a plain call. The game runs on the
+//! interpreter here until the converter page makes its code as WebAssembly (`rc-emit-wasm`).
+#![cfg(target_family = "wasm")]
+
+use rc_hw::scene::Scene;
+use rc_render::{Camera, Renderer, Target, View};
+use rc_runtime::Machine;
+use wasm_bindgen::prelude::*;
+
+const MANIFEST: &str = include_str!("../../vbwarioland/game.toml");
+
+fn err(e: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+/// The pinned dump these bytes are (its name), or `undefined`.
+#[wasm_bindgen]
+pub fn identify(bytes: &[u8]) -> Option<String> {
+    let c = rc_manifest::Catalog::from_texts(&[MANIFEST]).ok()?;
+    c.identify(bytes).map(|h| h.rom.name.clone())
+}
+
+/// The colour pack the manifest pins, as JSON: `url`, `sha256`, `size`, `file`, `name`,
+/// `license`, `source` (the page fetches it; its host allows CORS).
+#[wasm_bindgen]
+pub fn colorpack() -> Option<String> {
+    let c = rc_manifest::Catalog::from_texts(&[MANIFEST]).ok()?;
+    let p = c.games.first()?.colorpacks.first()?;
+    let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!(
+        "{{\"url\":\"{}\",\"sha256\":\"{}\",\"size\":{},\"file\":\"{}\",\"name\":\"{}\",\"license\":\"{}\",\"source\":\"{}\"}}",
+        q(&p.url),
+        p.sha256,
+        p.size,
+        q(&p.file),
+        q(&p.name),
+        q(&p.license),
+        q(&p.source)
+    ))
+}
+
+/// Whether bytes are the pinned colour pack.
+#[wasm_bindgen]
+pub fn is_colorpack(bytes: &[u8]) -> bool {
+    rc_manifest::Catalog::from_texts(&[MANIFEST])
+        .ok()
+        .is_some_and(|c| c.identify_colorpack(bytes).is_some())
+}
+
+/// The game without a picture, for tests: frame hashes to compare with the native runtime's.
+#[wasm_bindgen]
+pub struct Emu {
+    machine: Machine,
+}
+
+#[wasm_bindgen]
+impl Emu {
+    #[wasm_bindgen(constructor)]
+    pub fn new(rom: Vec<u8>) -> Result<Emu, JsValue> {
+        if identify(&rom).is_none() {
+            return Err(err("not the pinned dump"));
+        }
+        Ok(Emu {
+            machine: Machine::new(rom),
+        })
+    }
+
+    /// The CPU's state in one line (tests).
+    pub fn state(&self) -> String {
+        let m = &self.machine;
+        format!(
+            "pc={:08x} psw={:08x} fatal={} halted={} instructions={} cycles={} {}",
+            m.cpu.pc,
+            m.cpu.psw,
+            m.fatal,
+            m.halted,
+            m.instructions,
+            m.cpu.cycles,
+            m.vip.status()
+        )
+    }
+
+    /// One display frame with these buttons; the hash of both eyes' frame buffers (hex).
+    pub fn frame(&mut self, keys: u16) -> String {
+        self.machine.set_keys(keys);
+        self.machine.run_frame();
+        format!("{:016x}", self.machine.frame_hash())
+    }
+}
+
+#[wasm_bindgen]
+pub struct Player {
+    machine: Machine,
+    scene: Scene,
+    audio: Vec<i16>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderer: Renderer,
+    view: View,
+    depth: f32,
+    /// The scene changed since it was last given to the renderer.
+    fresh: bool,
+}
+
+/// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
+/// pack and the save when the page has them.
+#[wasm_bindgen]
+pub async fn create(
+    canvas: web_sys::HtmlCanvasElement,
+    rom: Vec<u8>,
+    colorpack: Option<Vec<u8>>,
+    save: Option<Vec<u8>>,
+) -> Result<Player, JsValue> {
+    if identify(&rom).is_none() {
+        return Err(err("not the pinned dump of Virtual Boy Wario Land"));
+    }
+    let instance = wgpu::util::new_instance_with_webgpu_detection(
+        wgpu::InstanceDescriptor::new_without_display_handle(),
+    )
+    .await;
+    let (w, h) = (canvas.width().max(1), canvas.height().max(1));
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
+        .map_err(err)?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: false,
+            compatible_surface: Some(&surface),
+            ..Default::default()
+        })
+        .await
+        .map_err(err)?;
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("vb"),
+            required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                .using_resolution(adapter.limits()),
+            ..Default::default()
+        })
+        .await
+        .map_err(err)?;
+    let caps = surface.get_capabilities(&adapter);
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| !f.is_srgb())
+        .or(caps.formats.first().copied())
+        .ok_or_else(|| err("the canvas offers no format"))?;
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: wgpu::SurfaceColorSpace::Auto,
+        width: w,
+        height: h,
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: caps.alpha_modes[0],
+        view_formats: vec![],
+    };
+    surface.configure(&device, &config);
+    let renderer = Renderer::new(&device, format);
+
+    let mut machine = Machine::new(rom);
+    if let Some(bytes) = &colorpack {
+        let pack = rc_colorpack::Pack::parse(bytes).map_err(err)?;
+        machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
+    }
+    if let Some(b) = save {
+        let n = b.len().min(machine.sram.len());
+        machine.sram[..n].copy_from_slice(&b[..n]);
+    }
+    Ok(Player {
+        machine,
+        scene: Scene::default(),
+        audio: Vec::new(),
+        surface,
+        config,
+        device,
+        queue,
+        renderer,
+        view: View::Layers,
+        depth: 1.5,
+        fresh: true,
+    })
+}
+
+#[wasm_bindgen]
+impl Player {
+    /// One display frame of the game (20 ms) with these buttons held (`rc_hw::keypad` bits).
+    pub fn frame(&mut self, keys: u16) {
+        self.machine.set_keys(keys | rc_hw::keypad::SIGNATURE);
+        self.machine.run_frame();
+        self.machine.scene(&mut self.scene);
+        self.machine.take_audio(&mut self.audio);
+        self.fresh = true;
+    }
+
+    /// Draws the latest frame into the canvas (`width × height` pixels) with the tilt (-1..1).
+    pub fn render(&mut self, width: u32, height: u32, tilt_x: f32, tilt_y: f32) {
+        let (width, height) = (width.max(1), height.max(1));
+        if (width, height) != (self.config.width, self.config.height) {
+            self.config.width = width;
+            self.config.height = height;
+            self.surface.configure(&self.device, &self.config);
+        }
+        if self.fresh {
+            self.renderer
+                .prepare(&self.device, &self.queue, &self.scene);
+            self.fresh = false;
+        }
+        let texture = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            _ => {
+                self.surface.configure(&self.device, &self.config);
+                return;
+            }
+        };
+        let view = texture.texture.create_view(&Default::default());
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let target = Target {
+            view: &view,
+            width,
+            height,
+        };
+        let camera = Camera {
+            tilt: [tilt_x, tilt_y],
+            depth: self.depth,
+        };
+        self.renderer
+            .draw(&self.queue, &mut enc, &target, self.view, camera);
+        self.queue.submit([enc.finish()]);
+        self.queue.present(texture);
+    }
+
+    /// The sound made since the last call: interleaved stereo at [`Player::audio_rate`].
+    pub fn audio(&mut self) -> Vec<i16> {
+        std::mem::take(&mut self.audio)
+    }
+
+    pub fn audio_rate(&self) -> u32 {
+        rc_hw::vsu::RATE
+    }
+
+    /// The view by name (`layers`, `left`, `right`, `anaglyph`, `side-by-side`, `cross-eyed`).
+    pub fn set_view(&mut self, name: &str) -> bool {
+        View::from_name(name).map(|v| self.view = v).is_some()
+    }
+
+    pub fn view(&self) -> String {
+        self.view.name().into()
+    }
+
+    /// The next view (a key cycles through them).
+    pub fn next_view(&mut self) -> String {
+        self.view = self.view.next();
+        self.view()
+    }
+
+    pub fn set_depth(&mut self, depth: f32) {
+        self.depth = depth;
+    }
+
+    /// The cartridge RAM when the game wrote it since the last call (the page stores it).
+    pub fn save(&mut self) -> Option<Vec<u8>> {
+        std::mem::take(&mut self.machine.sram_dirty).then(|| self.machine.sram.clone())
+    }
+}

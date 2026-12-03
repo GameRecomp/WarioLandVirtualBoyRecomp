@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Boy Wario Land, recompiled</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="setup">
+  <h1>Virtual Boy Wario Land, recompiled</h1>
+  <p class="note">An unofficial fan project, not affiliated with Nintendo. Bring your own dump of the
+  cartridge: it stays in this browser, nothing is uploaded.</p>
+  <ol>
+    <li><label>Your cartridge dump (<code>.vb</code>): <input type="file" id="rom" accept=".vb,.VB"></label>
+      <span id="rom-state"></span></li>
+    <li><label><input type="checkbox" id="color" checked> In colour</label>:
+      the hand-painted colour pack of <a id="pack-source" href="#">VBoyColor</a>
+      (<span id="pack-license"></span>) is downloaded from its home and checked.
+      Or your own: <input type="file" id="pack" accept=".vbcp"> <span id="pack-state"></span></li>
+    <li><button id="play" disabled>Play</button></li>
+  </ol>
+  <p class="note">Keys: arrows (left pad), I J K L (right pad), X = A, Z = B, Q = L, W = R, Enter =
+  Start, Backspace = Select, V = next view. Hold the mouse button on the picture and move it to tilt
+  the layers; on a phone, tilt the phone. Gamepads work too.</p>
+</main>
+<div id="game" hidden>
+  <canvas id="screen"></canvas>
+  <div id="bar">
+    <select id="view">
+      <option value="layers">Layers (tilt)</option>
+      <option value="left">Left eye</option>
+      <option value="right">Right eye</option>
+      <option value="anaglyph">Anaglyph (red/cyan)</option>
+      <option value="side-by-side">Side by side</option>
+      <option value="cross-eyed">Cross-eyed</option>
+    </select>
+    <span id="status"></span>
+  </div>
+</div>
+<script type="module" src="player.js"></script>
+</body>
+</html>
