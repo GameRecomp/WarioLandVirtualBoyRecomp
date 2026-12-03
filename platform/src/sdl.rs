@@ -10,6 +10,7 @@
 
 use crate::handles::{self, Handles};
 use crate::tilt::Tilt;
+use crate::touch::Touch;
 use crate::{
     keypad, Button, Host, Input, Options, Scene, TiltSource, View, AUDIO_RATE, FRAME_NANOS,
 };
@@ -38,6 +39,8 @@ pub struct Window {
     /// The last gyro sample's time (ns, the sensor's clock).
     gyro_at: Option<u64>,
     tilt: Tilt,
+    /// The on-screen buttons (shown with the first touch, unless the settings turn them off).
+    touch: Option<Touch>,
     view: View,
     depth: f32,
     /// The keyboard (from the settings).
@@ -170,6 +173,7 @@ impl Window {
             volume: options.volume.min(100) as f32 / 100.0,
             gyro_at: None,
             tilt: Tilt::default(),
+            touch: options.touch.then(Touch::default),
             view: options.view,
             depth: options.depth,
             keys: scancodes(&options.keys),
@@ -279,6 +283,14 @@ impl Window {
                 {
                     let s = ev.gsensor;
                     self.gyro(s.data, s.sensor_timestamp, false);
+                } else if ty == SDL_EVENT_FINGER_DOWN || ty == SDL_EVENT_FINGER_MOTION {
+                    if let Some(t) = &mut self.touch {
+                        t.put(ev.tfinger.fingerID.0, [ev.tfinger.x, ev.tfinger.y]);
+                    }
+                } else if ty == SDL_EVENT_FINGER_UP || ty == SDL_EVENT_FINGER_CANCELED {
+                    if let Some(t) = &mut self.touch {
+                        t.lift(ev.tfinger.fingerID.0);
+                    }
                 } else if ty == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED {
                     self.reconfigure();
                 }
@@ -361,6 +373,9 @@ impl Window {
                     .then(|| [x / w as f32 * 2.0 - 1.0, y / h as f32 * 2.0 - 1.0]),
             );
         }
+        if let Some(t) = &self.touch {
+            input.keys |= t.keys(self.config.width as f32, self.config.height as f32);
+        }
         input.keys |= keypad::SIGNATURE;
         input
     }
@@ -407,6 +422,11 @@ impl Window {
         };
         self.renderer
             .draw(&self.queue, &mut encoder, &target, self.view, camera);
+        if let Some(t) = &self.touch {
+            let circles = t.circles(target.width as f32, target.height as f32);
+            self.renderer
+                .draw_overlay(&self.queue, &mut encoder, &target, &circles);
+        }
         self.queue.submit([encoder.finish()]);
         self.queue.present(texture);
         true

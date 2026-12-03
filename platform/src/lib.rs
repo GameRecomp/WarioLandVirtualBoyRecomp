@@ -22,6 +22,7 @@ pub mod null;
 pub mod png;
 pub mod settings;
 pub mod tilt;
+pub mod touch;
 
 pub use rc_hw::keypad;
 pub use rc_hw::scene::Scene;
@@ -58,6 +59,8 @@ pub struct Options {
     pub tilt: TiltSource,
     /// Present in step with the display (no tearing); off: one picture per game frame, at once.
     pub vsync: bool,
+    /// On-screen buttons, shown with the first touch.
+    pub touch: bool,
 }
 
 /// What a key does.
@@ -115,6 +118,7 @@ impl Default for Options {
             keys: settings::Settings::default().keys,
             tilt: TiltSource::Auto,
             vsync: true,
+            touch: true,
         }
     }
 }

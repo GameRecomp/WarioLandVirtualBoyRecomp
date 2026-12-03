@@ -59,7 +59,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code. |
 | `rc-hw` | `hw` | done | VIP (drawing, display, layers), VSU, timer, game pad, colours from a pack, the scene. |
 | `rc-render` | `render` | done | The wgpu renderer: layers, views, tilt; a test scene. |
-| `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, settings, offscreen rendering, PNG, the null host. |
+| `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
 | `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
 | `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
 
@@ -140,6 +140,8 @@ A small API between the shell and the host; nothing above it names SDL.
   native handles (`handles.rs`: X11, Wayland, Win32, a Metal view on macOS and iOS, the `ANativeWindow` on
   Android); presentation with the display (FIFO) while a game frame lasts 20 ms.
 - **`tilt`**: the camera's tilt from gyro speeds (integrated, settling to the centre) or the pointer.
+- **`touch`**: the on-screen buttons: their layout by window size, fingers to buttons (the left pad with
+  diagonals), the circles the renderer draws over the picture.
 - **`settings`**: `WarioLandVirtualBoyRecomp.cfg` in the user directory.
 - **`offscreen`**, **`png`**: the renderer's picture without a window, and a PNG writer (screenshots).
 - **`null`**: no window, for scripted runs, tests and benchmarks.
@@ -184,7 +186,7 @@ docs/                   PLAN, ARCHITECTURE, RENDERING, DEVELOPMENT, TARGETS, RES
 games/vbwarioland/      game.toml, seeds.txt, the shell, the lifted-code shards
 games/vbwarioland-web/  the browser player
 hw/                     VIP, VSU, timer, pad, colours, the scene (rc-hw)
-platform/               SDL3 I/O, the wgpu surface, tilt, settings, offscreen, null (rc-platform)
+platform/               SDL3 I/O, the wgpu surface, tilt, touch, settings, offscreen, null (rc-platform)
 recomp/crates/          the recompiler and the `recomp` CLI
 render/                 the wgpu renderer (rc-render)
 runtime/                machine, interpreter, dispatcher (rc-runtime); runtime/abi/ (rc-abi)

@@ -80,6 +80,19 @@ pub struct Camera {
     pub depth: f32,
 }
 
+/// A disc drawn over the picture (touch buttons), in target pixels, colour with alpha.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Circle {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub color: [f32; 4],
+}
+
+/// At most this many circles in one overlay.
+pub const MAX_CIRCLES: usize = 64;
+
 /// What the renderer draws into.
 pub struct Target<'a> {
     pub view: &'a wgpu::TextureView,
@@ -144,6 +157,99 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     count: u32,
     pub integer_scale: bool,
+    overlay: Overlay,
+}
+
+/// The overlay's pipeline and buffers.
+struct Overlay {
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+    screen: wgpu::Buffer,
+    circles: wgpu::Buffer,
+}
+
+impl Overlay {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Overlay {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("overlay"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("overlay.wgsl").into()),
+        });
+        // A vec2 padded to 16 bytes (WebGL2's uniform rules).
+        let screen = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("overlay screen"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let circles = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("circles"),
+            size: (MAX_CIRCLES * size_of::<Circle>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("overlay"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(16),
+                },
+                count: None,
+            }],
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("overlay"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: screen.as_entire_binding(),
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("overlay"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("overlay"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Circle>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attributes,
+                })],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Overlay {
+            pipeline,
+            bind_group,
+            screen,
+            circles,
+        }
+    }
 }
 
 impl Renderer {
@@ -269,6 +375,7 @@ impl Renderer {
             instances,
             count: 0,
             integer_scale: false,
+            overlay: Overlay::new(device, format),
         }
     }
 
@@ -412,6 +519,44 @@ impl Renderer {
             rp.set_viewport(p.x + column * p.w, p.y, p.w, p.h, 0.0, 1.0);
             rp.draw(0..6, 0..self.count);
         }
+    }
+
+    /// Draws circles over what [`Renderer::draw`] drew (at most [`MAX_CIRCLES`]).
+    pub fn draw_overlay(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &Target<'_>,
+        circles: &[Circle],
+    ) {
+        let circles = &circles[..circles.len().min(MAX_CIRCLES)];
+        if circles.is_empty() {
+            return;
+        }
+        let o = &self.overlay;
+        let size = [target.width as f32, target.height as f32, 0.0, 0.0];
+        queue.write_buffer(&o.screen, 0, bytemuck::cast_slice(&size));
+        queue.write_buffer(&o.circles, 0, bytemuck::cast_slice(circles));
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_pipeline(&o.pipeline);
+        rp.set_bind_group(0, &o.bind_group, &[]);
+        rp.set_vertex_buffer(0, o.circles.slice(..));
+        rp.draw(0..6, 0..circles.len() as u32);
     }
 }
 

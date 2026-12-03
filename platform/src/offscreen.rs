@@ -36,12 +36,14 @@ impl Offscreen {
         })
     }
 
-    /// The scene drawn at `w × h` in `view` with `camera`, as `0xAABBGGRR` pixels.
+    /// The scene drawn at `w × h` in `view` with `camera`, `circles` over it, as `0xAABBGGRR`
+    /// pixels.
     pub fn render(
         &mut self,
         scene: &Scene,
         view: View,
         camera: Camera,
+        circles: &[rc_render::Circle],
         w: u32,
         h: u32,
     ) -> Vec<u32> {
@@ -69,6 +71,8 @@ impl Offscreen {
         };
         self.renderer
             .draw(&self.queue, &mut enc, &target, view, camera);
+        self.renderer
+            .draw_overlay(&self.queue, &mut enc, &target, circles);
         let row = (w * 4).div_ceil(256) * 256;
         let out = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,

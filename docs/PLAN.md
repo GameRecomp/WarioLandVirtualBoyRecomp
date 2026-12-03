@@ -200,8 +200,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       tilt source (`auto`, `gyro`, `mouse`, `off`), vsync (off: one picture per game frame); `--tilt`,
       `--no-vsync`
 - [x] Sound: an SDL audio stream at the VSU's rate (SDL converts), its rate nudged by the queue, volume
-- [ ] Touch in the native shell: both pads, A, B, L, R, Start, Select drawn by the renderer over the picture
-      (the browser page has HTML buttons already)
+- [x] Touch in the native shell: the left pad (with diagonals), A, B, L, R, Start, Select drawn by the
+      renderer over the picture, as on the browser page; shown with the first touch (`touch = false`: never)
+      **(open: checked on a touch screen; the right pad, which the game may not use)**
 - [ ] Gyros checked on devices: axes and signs per orientation, recentring **(open)**
 - [ ] Android: the surface made again when the app returns from the background; iOS likewise
 - [ ] Windows, Linux, macOS checked by hand; the OpenGL backend where Vulkan, D3D12 and Metal are missing

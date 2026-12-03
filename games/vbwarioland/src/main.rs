@@ -531,7 +531,19 @@ fn render_shot(
     };
     let wide = matches!(options.view, View::SideBySide | View::CrossEyed);
     let (w, h) = (if wide { 1536 } else { 768 }, 448);
-    let px = o.render(scene, options.view, camera, w, h);
+    // RC_TOUCH=x,y: the touch buttons over the picture, with a finger at x, y (0..1).
+    let circles = match std::env::var("RC_TOUCH").ok().and_then(|v| {
+        let (x, y) = v.split_once(',')?;
+        Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+    }) {
+        Some(at) => {
+            let mut t = rc_platform::touch::Touch::default();
+            t.put(0, at);
+            t.circles(w as f32, h as f32)
+        }
+        None => Vec::new(),
+    };
+    let px = o.render(scene, options.view, camera, &circles, w, h);
     let png = rc_platform::png::encode_rgba(w as usize, h as usize, &px);
     std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))
 }

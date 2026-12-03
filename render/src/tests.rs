@@ -19,6 +19,16 @@ fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 fn render(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene, view: View) -> Vec<u32> {
+    render_with(device, queue, scene, view, &[])
+}
+
+fn render_with(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    scene: &Scene,
+    view: View,
+    circles: &[Circle],
+) -> Vec<u32> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let (w, h) = (EYE_W as u32, EYE_H as u32);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -45,6 +55,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene, view: View)
         height: h,
     };
     r.draw(queue, &mut enc, &target, view, Camera::default());
+    r.draw_overlay(queue, &mut enc, &target, circles);
     let out = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: u64::from(w * h * 4),
@@ -89,6 +100,33 @@ fn each_eye_equals_the_reference() {
             .collect();
         let diff = got.iter().zip(&want).filter(|(a, b)| a != b).count();
         assert_eq!(diff, 0, "{view:?}: {diff} pixels differ");
+    }
+}
+
+#[test]
+fn the_overlay_blends_circles_over_the_picture() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let scene = demo::Demo::new().scene(37);
+    let plain = render(&device, &queue, &scene, View::Left);
+    let circle = Circle {
+        x: 100.0,
+        y: 100.0,
+        r: 20.0,
+        color: [1.0, 1.0, 1.0, 0.5],
+    };
+    let got = render_with(&device, &queue, &scene, View::Left, &[circle]);
+    let at = |x: usize, y: usize| y * EYE_W + x;
+    // Outside the circle nothing changes; inside, each channel is halfway to white.
+    assert_eq!(got[at(10, 10)], plain[at(10, 10)]);
+    assert_eq!(got[at(100, 130)], plain[at(100, 130)]);
+    let (g, p) = (got[at(100, 100)], plain[at(100, 100)]);
+    for shift in [0, 8, 16] {
+        let (gc, pc) = ((g >> shift) & 0xff, (p >> shift) & 0xff);
+        let want = (pc + 255) / 2;
+        assert!(gc.abs_diff(want) <= 1, "{g:08x} over {p:08x}");
     }
 }
 

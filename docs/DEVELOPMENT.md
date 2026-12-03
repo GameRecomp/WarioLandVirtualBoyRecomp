@@ -127,6 +127,7 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
 | `RC_PROFILE=1` | where a frame's time goes |
 | `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |
+| `RC_TOUCH=x,y` | the touch buttons over an `RC_RENDER_SHOT`, with a finger at x, y in 0..1 of the picture |
 | `RC_NO_GENERATED=1` (build) | build without `generated/` |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory); headless runs read and write neither unless it is set |
 
@@ -134,7 +135,7 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
-the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync and the
+the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch buttons (`touch`) and the
 keyboard (`key_a = X`, several keys separated by commas, by SDL's key names; a name SDL does not know is
 reported when the window opens); it is written with explanations on the first start. The command line
 wins over it. Headless runs ignore it unless `RC_USER_DIR` is set.
@@ -145,7 +146,8 @@ The defaults (the settings change them): left pad: arrows · right pad: I J K L 
 Tab (held): fast forward · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
 Escape: leave full screen. Gamepads: the d-pad or the left stick is the left pad, the right stick the right
 pad; A right (east), B below (south), the shoulders L and R, Start, Back as Select, the right trigger fast
-forward; a gamepad's gyro tilts the layers.
+forward; a gamepad's gyro tilts the layers. Touch screens: buttons drawn over the picture appear with the
+first touch (the left pad, B, A, L, R, Select, Start, as on the browser page).
 
 ## Testing
 

@@ -72,6 +72,13 @@ checked on devices)**), a gamepad's gyro, or the mouse with the right button hel
 `DeviceOrientationEvent` (relative to a rest position that follows slowly) or the mouse button held on the
 picture. `RC_RENDER_SHOT` with `RC_TILT` draws a frame offscreen in any view and tilt (DEVELOPMENT.md).
 
+**Overlay**: the touch buttons of the native shell (`rc_platform::touch`, laid out as on the browser page)
+are discs in target pixels, drawn after the picture by a second pipeline with alpha blending
+(`Renderer::draw_overlay`, a soft edge one pixel wide). They appear with the first touch; a held button is
+brighter. `RC_TOUCH=x,y` adds them, with a finger at x, y, to an `RC_RENDER_SHOT`. `vsync = false` presents
+once per game frame (`AutoNoVsync`) and sleeps until the next. `tilt = gyro | mouse | off` limits the tilt
+sources.
+
 Later (M6b, if worth it): layers drawn larger than 1× (the characters sampled on the GPU) so that tilt moves
 them in sub-pixel steps without blur.
 

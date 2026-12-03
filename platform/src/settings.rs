@@ -36,6 +36,9 @@ tilt = auto
 # Show pictures in step with the display (no tearing). false: one picture per game frame, at once.
 vsync = true
 
+# On-screen buttons for touch screens, shown with the first touch: true, or false for none.
+touch = true
+
 # The keyboard. Keys by name as SDL names them (Up, X, Return, Left Shift, Keypad 8, ...); several
 # keys for one button separated by commas; nothing after `=` leaves a button without a key.
 # Gamepads need no setting: the d-pad and the left stick are the left pad, the right stick the
@@ -88,6 +91,7 @@ pub struct Settings {
     pub color: bool,
     pub tilt: TiltSource,
     pub vsync: bool,
+    pub touch: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -111,6 +115,7 @@ impl Settings {
             color: true,
             tilt: TiltSource::Auto,
             vsync: true,
+            touch: true,
             // A file from before the key settings keeps the default keys.
             keys: KEYS
                 .iter()
@@ -161,6 +166,7 @@ impl Settings {
                     .map(|t| s.tilt = t)
                     .ok_or("auto, gyro, mouse or off"),
                 "vsync" => flag(v).map(|b| s.vsync = b).ok_or("true or false"),
+                "touch" => flag(v).map(|b| s.touch = b).ok_or("true or false"),
                 _ => match k
                     .strip_prefix("key_")
                     .and_then(|name| KEYS.iter().find(|(n, ..)| *n == name))
@@ -215,6 +221,7 @@ impl Settings {
         o.volume = self.volume;
         o.tilt = self.tilt;
         o.vsync = self.vsync;
+        o.touch = self.touch;
         o.keys = self.keys.clone();
     }
 }
