@@ -186,8 +186,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The service inside lifted code (returns to the dispatcher only when control changes); the timer
       scheduled by its next zero; background rows drawn a cell at a time; colours only for the layers'
       pictures: lifted about 240 → 480–530 frames a second on the recorded session, hashes unchanged
-- [ ] Per-block cycle batching, constant addresses resolved at lift time, polling loops skipped (the game
-      waits by polling, never with `HALT`: RESEARCH.md)
+- [x] Waiting loops skipped (`rc_runtime::idle`): a backward branch whose body only loads and computes, that
+      ends two passes alike with nothing else between, adds the passes up to the next hardware event at once;
+      in the executor, so both modes skip alike; the recorded session's hashes and instruction count are
+      unchanged, 67 % of its cycles skipped (CPU time a frame, lifted: about 1000 → 700 µs)
+- [ ] Per-block cycle batching, constant addresses resolved at lift time; the waiting loop that counts its
+      passes in WRAM (a store each pass) skipped too; the VIP's drawing (now the largest part, ~1.75 ms a frame)
 
 ### M6 – Platform
 

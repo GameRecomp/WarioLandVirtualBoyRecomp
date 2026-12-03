@@ -90,6 +90,13 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 - **Speed (the recorded session, 3500 frames, release build)**: lifted about 480–530 frames a second (from
   about 240 before the measures of M5), the interpreter about 170–260; per frame about 0.5 ms the game's code,
   0.8 ms drawing, 0.4 ms colours (`RC_PROFILE`). In Firefox (WebAssembly, interpreter) 234 frames a second.
+- **Speed (the second session, 2026-12-03, which plays longer in the level)**: lifted about 270 frames a
+  second on this machine: per frame about 0.7 ms the game's code, 1.75 ms drawing (more objects than the
+  first session), 0.9 ms colours (0.15 ms of it step 3).
+- **Waiting**: 44 % of the session's instructions are one loop of four (a pointer loaded from the stack
+  frame, a VIP status halfword through it, two bits tested, back while clear); it waits for the VIP.
+  Skipped up to the next hardware event (`rc_runtime::idle`), 67 % of all cycles go by without running.
+  The next busiest wait counts its passes in a WRAM word (a store each pass) and is not skipped.
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 

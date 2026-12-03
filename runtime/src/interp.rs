@@ -254,6 +254,14 @@ impl Machine {
                 if self.cpu.cond(i.cond) {
                     next = pc.wrapping_add(imm) & !1;
                     cyc = 3;
+                    if next < pc {
+                        self.cpu.pc = next;
+                        self.cpu.cycles += cyc;
+                        self.last_load = false;
+                        self.stores = 0;
+                        self.spin(pc, next);
+                        return;
+                    }
                 }
             }
             Op::Movea => self.set(i.reg2, r1.wrapping_add(imm)),

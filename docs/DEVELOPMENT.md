@@ -125,6 +125,7 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 | `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
+| `RC_NO_IDLE_SKIP=1` | run every pass of the game's waiting loops (they are skipped up to the next hardware event otherwise; the frame hashes are the same) |
 | `RC_PROFILE=1` | where a frame's time goes |
 | `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |
 | `RC_TOUCH=x,y` | the touch buttons over an `RC_RENDER_SHOT`, with a finger at x, y in 0..1 of the picture |

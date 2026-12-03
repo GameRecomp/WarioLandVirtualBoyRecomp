@@ -3,6 +3,7 @@
 //! scheduler that catches the hardware up by CPU cycles, interrupts and exceptions, and the V810
 //! interpreter. The dispatcher for lifted code joins in M3.
 
+pub mod idle;
 pub mod interp;
 pub mod lifted;
 pub mod machine;

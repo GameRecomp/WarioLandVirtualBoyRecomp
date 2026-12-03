@@ -57,6 +57,14 @@ pub struct Machine {
     pub trace: Option<crate::trace::Trace>,
     /// `RC_TRACE=pc`: how often each address ran.
     pub pc_counts: Option<std::collections::HashMap<u32, u64>>,
+    /// Waiting loops skipped up to the next sync ([`crate::idle`]); off for traces.
+    pub skip_idle: bool,
+    pub spin: crate::idle::Spin,
+    /// Reads of the hardware control registers (they catch the hardware up).
+    pub(crate) misc_reads: u64,
+    /// Times the hardware was caught up, and exceptions and interrupts taken ([`crate::idle`]).
+    pub(crate) syncs: u64,
+    pub(crate) exceptions: u64,
 }
 
 impl Machine {
@@ -94,6 +102,11 @@ impl Machine {
             pc_counts: None,
             trace: None,
             lifted: None,
+            skip_idle: true,
+            spin: Default::default(),
+            misc_reads: 0,
+            syncs: 0,
+            exceptions: 0,
         };
         m.schedule();
         m
@@ -190,6 +203,7 @@ impl Machine {
         if r & 3 != 0 {
             return 0;
         }
+        self.misc_reads += 1;
         self.sync();
         match r {
             0x00 => self.ccr | 0x6d,
@@ -227,6 +241,7 @@ impl Machine {
     /// Catches the hardware up to the CPU's cycle count.
     pub fn sync(&mut self) {
         self.irq_check = true;
+        self.syncs += 1;
         let now = self.cpu.cycles;
         if now > self.synced {
             let mut left = now - self.synced;
@@ -300,6 +315,7 @@ impl Machine {
     /// Exception processing: regular, duplexed (during another), or fatal (during a duplexed one).
     pub(crate) fn exception(&mut self, code: u16, handler: u32, restore: u32) {
         self.irq_check = true;
+        self.exceptions += 1;
         let c = &mut self.cpu;
         if c.psw & psw::NP != 0 {
             let (p, pc) = (c.psw, c.pc);

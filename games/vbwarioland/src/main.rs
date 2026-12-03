@@ -313,6 +313,7 @@ fn run() -> Result<(), String> {
 
     let mut machine = rc_runtime::Machine::new(rom);
     use_lifted(&mut machine);
+    machine.skip_idle = std::env::var_os("RC_NO_IDLE_SKIP").is_none();
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
@@ -474,6 +475,10 @@ fn run() -> Result<(), String> {
             per(machine.vip.draw_time),
             per(profile[1]),
             per(profile[2])
+        );
+        eprintln!(
+            "waiting loops skipped: {:.1} % of the cycles",
+            100.0 * machine.spin.skipped as f64 / machine.cpu.cycles.max(1) as f64
         );
     }
     let secs = started.elapsed().as_secs_f64();
