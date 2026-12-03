@@ -229,6 +229,9 @@ fn run() -> Result<(), String> {
         machine.pc_counts = Some(Default::default());
     }
     let mut scene = rc_hw::scene::Scene::default();
+    let mut audio = Vec::new();
+    let wav_path = std::env::var("RC_WAV").ok();
+    let mut wav = wav_path.as_ref().map(|_| Vec::<i16>::new());
     let started = std::time::Instant::now();
     let mut frame = 0u64;
     let mut held = 0u16;
@@ -257,6 +260,12 @@ fn run() -> Result<(), String> {
             let png = rc_platform::png::encode_rgba(rc_hw::scene::EYE_W, rc_hw::scene::EYE_H, &px);
             std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))?;
         }
+        audio.clear();
+        machine.take_audio(&mut audio);
+        host.audio(&audio);
+        if let Some(w) = &mut wav {
+            w.extend_from_slice(&audio);
+        }
         let input = host.frame(&scene);
         held = input.keys;
         frame += 1;
@@ -276,6 +285,9 @@ fn run() -> Result<(), String> {
     if saving && written_at.is_some() {
         write_save(&save, &machine.sram);
     }
+    if let (Some(path), Some(samples)) = (&wav_path, &wav) {
+        std::fs::write(path, wav_file(samples)).map_err(|e| format!("{path}: {e}"))?;
+    }
     if let Some(counts) = &machine.pc_counts {
         let mut v: Vec<_> = counts.iter().collect();
         v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
@@ -290,6 +302,29 @@ fn run() -> Result<(), String> {
         machine.instructions
     );
     Ok(())
+}
+
+/// Interleaved stereo samples at the VSU's rate as a WAV file (`RC_WAV`).
+fn wav_file(samples: &[i16]) -> Vec<u8> {
+    let rate = rc_platform::AUDIO_RATE;
+    let data = samples.len() as u32 * 2;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&rate.to_le_bytes());
+    w.extend_from_slice(&(rate * 4).to_le_bytes());
+    w.extend_from_slice(&4u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        w.extend_from_slice(&s.to_le_bytes());
+    }
+    w
 }
 
 fn write_save(path: &Path, sram: &[u8]) {

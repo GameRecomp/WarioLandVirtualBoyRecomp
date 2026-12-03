@@ -10,7 +10,7 @@
 
 use crate::handles::{self, Handles};
 use crate::tilt::Tilt;
-use crate::{keypad, Host, Input, Options, Scene, View, FRAME_NANOS};
+use crate::{keypad, Host, Input, Options, Scene, View, AUDIO_RATE, FRAME_NANOS};
 use rc_hw::scene::{EYE_H, EYE_W};
 use rc_render::{Camera, Renderer, Target};
 use sdl3_sys::everything::*;
@@ -29,6 +29,8 @@ pub struct Window {
     renderer: Renderer,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
     sensors: Vec<*mut SDL_Sensor>,
+    /// Null when no audio device could be opened: the game runs silently then.
+    audio: *mut SDL_AudioStream,
     /// The last gyro sample's time (ns, the sensor's clock).
     gyro_at: Option<u64>,
     tilt: Tilt,
@@ -170,6 +172,7 @@ impl Window {
             renderer,
             gamepads: Vec::new(),
             sensors: Vec::new(),
+            audio: open_audio(),
             gyro_at: None,
             tilt: Tilt::default(),
             view: options.view,
@@ -414,7 +417,57 @@ fn pixel_size(window: *mut SDL_Window) -> (u32, u32) {
     (w.max(1) as u32, h.max(1) as u32)
 }
 
+/// A stereo stream at the VSU's rate; SDL converts it to the device's.
+fn open_audio() -> *mut SDL_AudioStream {
+    // SAFETY: plain SDL calls; the stream (or null) is owned by the Window, destroyed in Drop.
+    unsafe {
+        if !SDL_InitSubSystem(SDL_INIT_AUDIO) {
+            return std::ptr::null_mut();
+        }
+        let spec = SDL_AudioSpec {
+            format: SDL_AUDIO_S16,
+            channels: 2,
+            freq: AUDIO_RATE as i32,
+        };
+        let s = SDL_OpenAudioDeviceStream(
+            SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+            &spec,
+            None,
+            std::ptr::null_mut(),
+        );
+        if s.is_null() {
+            eprintln!("{}", error("no sound: SDL_OpenAudioDeviceStream"));
+        } else {
+            SDL_ResumeAudioStreamDevice(s);
+        }
+        s
+    }
+}
+
 impl Host for Window {
+    fn audio(&mut self, samples: &[i16]) {
+        if self.audio.is_null() || samples.is_empty() {
+            return;
+        }
+        // SAFETY: the stream is alive; SDL copies the samples.
+        unsafe {
+            // Keep about three frames queued: play a little faster when more piles up, slower
+            // when it runs low (at most one percent), so the clocks never drift apart.
+            let bytes_per_frame = (AUDIO_RATE as f32 / 50.0) * 4.0;
+            let queued = SDL_GetAudioStreamQueued(self.audio).max(0) as f32;
+            if queued > bytes_per_frame * 12.0 {
+                SDL_ClearAudioStream(self.audio);
+            }
+            let off = ((queued / bytes_per_frame) - 3.0) / 3.0;
+            SDL_SetAudioStreamFrequencyRatio(self.audio, 1.0 + 0.01 * off.clamp(-1.0, 1.0));
+            SDL_PutAudioStreamData(
+                self.audio,
+                samples.as_ptr().cast(),
+                (samples.len() * 2) as i32,
+            );
+        }
+    }
+
     fn frame(&mut self, scene: &Scene) -> Input {
         self.renderer.prepare(&self.device, &self.queue, scene);
         let frame = Duration::from_nanos(FRAME_NANOS);
@@ -454,6 +507,9 @@ impl Drop for Window {
             }
             for &s in &self.sensors {
                 SDL_CloseSensor(s);
+            }
+            if !self.audio.is_null() {
+                SDL_DestroyAudioStream(self.audio);
             }
             if !self.handles.metal_view.is_null() {
                 SDL_Metal_DestroyView(self.handles.metal_view);

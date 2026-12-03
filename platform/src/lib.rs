@@ -80,8 +80,8 @@ pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> 
     Ok(Box::new(null::Null::default()))
 }
 
-/// The sample rate of [`Host::audio`] **(open: the VSU's own rate, SDL converts)**.
-pub const AUDIO_RATE: u32 = 41_700;
+/// The sample rate of [`Host::audio`]: the VSU's own (SDL converts to the device's).
+pub const AUDIO_RATE: u32 = rc_hw::vsu::RATE;
 
 /// Time between two frames: the display runs at about 50 Hz **(open: the exact rate,
 /// docs/RESEARCH.md)**.
