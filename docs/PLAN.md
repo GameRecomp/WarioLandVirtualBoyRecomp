@@ -79,7 +79,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
-| M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
+| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the runtime module, the renderer module (wgpu on WebGPU or WebGL2), the converter page; the colour pack fetched by the page; tilt from the device's orientation; plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
 

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: MIT
+# On a version tag: the shell templates (no lifted code, SDL3 linked statically) and the converter
+# for each system, attached to the release. Nothing of the game: the player converts their own
+# dump (`recomp convert ROM --system S --shell vbwarioland-S`).
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, system: linux, exe: '' }
+          - { os: ubuntu-22.04-arm, system: linux-arm64, exe: '' }
+          - { os: windows-latest, system: windows, exe: '.exe' }
+          - { os: windows-11-arm, system: windows-arm64, exe: '.exe' }
+          - { os: macos-latest, system: macos, exe: '' }
+    runs-on: ${{ matrix.os }}
+    env:
+      RC_NO_GENERATED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Headers SDL3 builds in (Linux)
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y cmake libx11-dev libxext-dev libxrandr-dev
+          libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev
+          libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev
+          libdbus-1-dev
+      - run: cargo build --profile dist -p vbwarioland --features sdl-static -p rc-cli
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir out
+          cp target/dist/vbwarioland${{ matrix.exe }} out/vbwarioland-${{ matrix.system }}${{ matrix.exe }}
+          cp target/dist/recomp${{ matrix.exe }} out/recomp-${{ matrix.system }}${{ matrix.exe }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.system }}
+          path: out/*
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

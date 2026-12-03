@@ -730,6 +730,7 @@ name = "rc-cli"
 version = "0.1.0"
 dependencies = [
  "rc-colorpack",
+ "rc-convert",
  "rc-discover",
  "rc-emit-rust",
  "rc-manifest",
@@ -744,6 +745,9 @@ version = "0.1.0"
 [[package]]
 name = "rc-convert"
 version = "0.1.0"
+dependencies = [
+ "rc-vb",
+]
 
 [[package]]
 name = "rc-discover"

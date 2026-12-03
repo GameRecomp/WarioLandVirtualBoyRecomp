@@ -56,6 +56,14 @@ RC_INPUT=@traces/s.txt RC_FRAMEHASH=/tmp/l.hash RC_TRACE=misses \
 
 Without `generated/` (or with `RC_NO_GENERATED=1`, as CI) the shell runs the interpreter.
 
+Packages (M7): a template is the shell built without lifted code (as the release workflow does, with
+`--features sdl-static`); `recomp convert` puts your dump and colour pack beside it:
+
+```sh
+RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p vbwarioland --features sdl-static
+cargo run --release -p rc-cli -- convert orig/*.vb --system linux --shell target/template/dist/vbwarioland --out out
+```
+
 The browser player (M8): `tools/build-web SITE` assembles the page and the module (needs
 `wasm-bindgen-cli` 0.2.130; `PROFILE=release` for a quicker build), served from any static server on
 `localhost` or https (OPFS and `crypto.subtle` need a secure context). `tools/web-test/run [FRAMES]`

@@ -28,6 +28,10 @@ USAGE:
                                        the next build of the shell includes it
     recomp seeds --trace FILE... ROM   the roots the traces add (games/<game>/seeds.txt): with them
                                        the discovery finds the same code without traces
+    recomp convert ROM --system S --shell FILE [--colorpack FILE | --no-colorpack] [--out DIR]
+                                       a package for S (linux, linux-arm64, windows, windows-arm64,
+                                       macos): the shell template (CI's build for S) with your dump
+                                       and the colour pack (default: found beside the dump, in orig/)
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never
                                        commit, paste or upload it (CONTRIBUTING.md)";
 
@@ -341,6 +345,69 @@ fn seeds(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn convert(args: &[String]) -> Result<(), String> {
+    let (mut rom_path, mut system, mut shell, mut pack, mut out) =
+        (None, None, None, None, PathBuf::from("."));
+    let mut no_pack = false;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or(format!("{a} needs a value"));
+        match a.as_str() {
+            "--system" => system = Some(val()?),
+            "--shell" => shell = Some(val()?),
+            "--colorpack" => pack = Some(PathBuf::from(val()?)),
+            "--no-colorpack" => no_pack = true,
+            "--out" => out = PathBuf::from(val()?),
+            _ => rom_path = Some(PathBuf::from(a)),
+        }
+    }
+    let rom_path = rom_path.ok_or(USAGE)?;
+    let system = system.ok_or("--system is needed")?;
+    let system =
+        rc_convert::System::from_name(&system).ok_or(format!("unknown system {system:?}"))?;
+    let rom = read(&rom_path)?;
+    let cat = catalog()?;
+    let hit = cat
+        .identify(&rom)
+        .ok_or_else(|| format!("{}: not a pinned dump", rom_path.display()))?;
+    let shell = read(Path::new(
+        &shell.ok_or("--shell (the template for the system) is needed")?,
+    ))?;
+    let entry = hit.game.colorpacks_for(hit.rom).next();
+    let mut pack_bytes = None;
+    if !no_pack {
+        let candidates: Vec<PathBuf> = match (&pack, entry) {
+            (Some(p), _) => vec![p.clone()],
+            (None, Some(e)) => vec![
+                rom_path.with_file_name(&e.file),
+                Path::new("orig").join(&e.file),
+            ],
+            (None, None) => vec![],
+        };
+        pack_bytes = candidates.iter().find_map(|p| std::fs::read(p).ok());
+        if pack_bytes.is_none() {
+            println!("no colour pack (recomp colorpack fetch): the package plays in red");
+        }
+    }
+    let pack_name = entry.map_or("colorpack.vbcp".to_string(), |e| e.file.clone());
+    let rom_name = rom_path
+        .file_name()
+        .map_or("game.vb".into(), |n| n.to_string_lossy().into_owned());
+    let input = rc_convert::Input {
+        stem: &hit.game.game.stem,
+        title: &hit.game.game.title,
+        shell: &shell,
+        rom: (&rom_name, &rom),
+        colorpack: pack_bytes.as_deref().map(|b| (pack_name.as_str(), b)),
+    };
+    let zip = rc_convert::package(system, &input);
+    std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let path = out.join(format!("{}-{}.zip", hit.game.game.stem, system.name()));
+    std::fs::write(&path, zip).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("{}", path.display());
+    Ok(())
+}
+
 fn disasm(rom: &str, addr: &str, count: Option<&String>) -> Result<(), String> {
     let b = read(Path::new(rom))?;
     let rom = rc_vb::Rom::new(&b)?;
@@ -373,6 +440,7 @@ fn main() -> ExitCode {
         Some("discover") => discover(&args[1..]),
         Some("lift") => lift(&args[1..]),
         Some("seeds") => seeds(&args[1..]),
+        Some("convert") => convert(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {
             println!("{USAGE}");
