@@ -11,12 +11,12 @@
 //! three ways of running the game agree by construction; the frame hashes of a recorded session
 //! check it.
 //!
-//! A native function is `extern "C" fn(machine, helpers, pc)`: the helper table comes as an
+//! A native function is `extern "C" fn(machine, helpers, pc, cpu, wram)`: the helper table comes as an
 //! argument, so the blob is position independent and needs no relocation. Its format:
 //!
 //! ```text
 //! 0   "RCV810NB"
-//! 8   format (1)
+//! 8   format (2)
 //! 12  target id (Target::id)
 //! 16  ROM mask (the image's size minus one)
 //! 20  function count F
@@ -44,7 +44,7 @@ use rc_v810::Op;
 use std::collections::HashMap;
 
 pub const MAGIC: &[u8; 8] = b"RCV810NB";
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// What the step helper returns when control must go back to the dispatcher (no `pc` is odd).
 pub const LEAVE: u32 = 1;
 
@@ -187,6 +187,7 @@ fn function(
     sig.params.push(AbiParam::new(ptr)); // the helper table
     sig.params.push(AbiParam::new(types::I32)); // pc
     sig.params.push(AbiParam::new(ptr)); // the CPU state (rc_abi::Cpu)
+    sig.params.push(AbiParam::new(ptr)); // WRAM (64 KiB)
     let mut service = Signature::new(call_conv);
     service.params.push(AbiParam::new(ptr));
     service.returns.push(AbiParam::new(types::I32));
@@ -215,9 +216,9 @@ fn function(
         .collect();
 
     b.switch_to_block(entry);
-    let (m, table, pc0, cpu) = {
+    let (m, table, pc0, cpu, wram) = {
         let p = b.block_params(entry);
-        (p[0], p[1], p[2], p[3])
+        (p[0], p[1], p[2], p[3], p[4])
     };
     let flags = ir::MemFlagsData::trusted();
     let step_fn = b.ins().load(ptr, flags, table, 0);
@@ -289,6 +290,51 @@ fn function(
             let r = b
                 .ins()
                 .iconst(types::I32, i64::from(raw(rom, map.mask, at)));
+            if is_memory(i.op) {
+                // WRAM in native code, the rest of the bus through the step helper.
+                let base_r = reg(&mut b, cpu, i.reg1);
+                let addr = b.ins().iadd_imm_s(base_r, i64::from(i.imm));
+                let area = b.ins().ushr_imm_u(addr, 24);
+                let area = b.ins().band_imm_u(area, 7);
+                let is_wram = b.ins().icmp_imm_u(IntCC::Equal, area, 5);
+                let fast = b.create_block();
+                let slow = b.create_block();
+                let join = b.create_block();
+                b.append_block_param(join, types::I32);
+                b.ins().brif(is_wram, fast, &[], slow, &[]);
+                b.switch_to_block(fast);
+                let next = wram_access(&mut b, cpu, wram, ipc, addr, i);
+                let cyc = b.ins().load(types::I64, flags, cpu, offset::CYCLES as i32);
+                let dl = b
+                    .ins()
+                    .load(types::I64, flags, cpu, offset::DEADLINE as i32);
+                let due = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, cyc, dl);
+                let serve = b.create_block();
+                b.ins().brif(due, serve, &[], join, &[next.into()]);
+                b.switch_to_block(serve);
+                let call = b.ins().call_indirect(service_ref, service_fn, &[m]);
+                let res = b.inst_results(call)[0];
+                let leave = b.ins().icmp_imm_u(IntCC::Equal, res, i64::from(LEAVE));
+                b.ins().brif(leave, ret, &[], join, &[next.into()]);
+                b.switch_to_block(slow);
+                let call = b.ins().call_indirect(step_ref, step_fn, &[m, ipc, r]);
+                let res = b.inst_results(call)[0];
+                let leave = b.ins().icmp_imm_u(IntCC::Equal, res, i64::from(LEAVE));
+                b.ins().brif(leave, ret, &[], join, &[res.into()]);
+                b.switch_to_block(join);
+                let next = b.block_params(join)[0];
+                if last {
+                    b.ins().jump(dispatch, &[next.into()]);
+                } else {
+                    // A store may have hit the hardware and changed control (the helper's pc).
+                    let expect = b.ins().iadd_imm_s(base, i64::from(d + i.len));
+                    let same = b.ins().icmp(IntCC::Equal, next, expect);
+                    let cont = b.create_block();
+                    b.ins().brif(same, cont, &[], dispatch, &[next.into()]);
+                    b.switch_to_block(cont);
+                }
+                continue;
+            }
             let call = b.ins().call_indirect(step_ref, step_fn, &[m, ipc, r]);
             let next = b.inst_results(call)[0];
             let leave = b.ins().icmp_imm_u(IntCC::Equal, next, i64::from(LEAVE));
@@ -618,6 +664,105 @@ fn inline(
     let cyc = b.ins().iadd(cyc, cycles);
     b.ins().store(flags_mem(), cyc, cpu, offset::CYCLES as i32);
     Some(next)
+}
+
+fn is_memory(op: Op) -> bool {
+    matches!(
+        op,
+        Op::LdB
+            | Op::LdH
+            | Op::LdW
+            | Op::InB
+            | Op::InH
+            | Op::InW
+            | Op::StB
+            | Op::StH
+            | Op::StW
+            | Op::OutB
+            | Op::OutH
+            | Op::OutW
+    )
+}
+
+/// A load or store at `addr` in WRAM, as `Machine::exec_op` does it: the access (little-endian,
+/// halfwords and words aligned down), the register, `pc`, the cycles by the timing state and the
+/// new timing state; the next `pc`.
+fn wram_access(
+    b: &mut FunctionBuilder<'_>,
+    cpu: ir::Value,
+    wram: ir::Value,
+    pc: ir::Value,
+    addr: ir::Value,
+    i: rc_v810::Insn,
+) -> ir::Value {
+    let mf = flags_mem();
+    let (size, store) = match i.op {
+        Op::LdB | Op::InB => (1i64, false),
+        Op::LdH | Op::InH => (2, false),
+        Op::LdW | Op::InW => (4, false),
+        Op::StB | Op::OutB => (1, true),
+        Op::StH | Op::OutH => (2, true),
+        _ => (4, true),
+    };
+    let off = b.ins().band_imm_u(addr, 0xffff & !(size - 1));
+    let ptr_ty = b.func.dfg.value_type(wram);
+    let off = if ptr_ty == types::I64 {
+        b.ins().uextend(types::I64, off)
+    } else {
+        off
+    };
+    let at = b.ins().iadd(wram, off);
+    let t = b.ins().load(types::I32, mf, cpu, offset::TIMING as i32);
+    let cycles;
+    if store {
+        let v = reg(b, cpu, i.reg2);
+        match size {
+            1 => {
+                b.ins().istore8(mf, v, at, 0);
+            }
+            2 => {
+                b.ins().istore16(mf, v, at, 0);
+            }
+            _ => {
+                b.ins().store(mf, v, at, 0);
+            }
+        }
+        // Stores: 1 cycle for the first two in a row, 4 after that.
+        let n = b.ins().ushr_imm_u(t, 8);
+        let n = b.ins().band_imm_u(n, 0xff);
+        let n1 = b.ins().iadd_imm_s(n, 1);
+        let cap = b.ins().iconst(types::I32, 0xff);
+        let n = b.ins().umin(n1, cap);
+        let many = b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, n, 2);
+        let four = b.ins().iconst(types::I64, 4);
+        let one = b.ins().iconst(types::I64, 1);
+        cycles = b.ins().select(many, four, one);
+        let nt = b.ins().ishl_imm_u(n, 8);
+        b.ins().store(mf, nt, cpu, offset::TIMING as i32);
+    } else {
+        let v = match (size, i.op) {
+            (1, Op::LdB) => b.ins().sload8(types::I32, mf, at, 0),
+            (1, _) => b.ins().uload8(types::I32, mf, at, 0),
+            (2, Op::LdH) => b.ins().sload16(types::I32, mf, at, 0),
+            (2, _) => b.ins().uload16(types::I32, mf, at, 0),
+            _ => b.ins().load(types::I32, mf, at, 0),
+        };
+        set_reg(b, cpu, i.reg2, v);
+        // Loads: 5 cycles alone, 4 right after another load.
+        let after = b.ins().band_imm_u(t, 1);
+        let after = b.ins().icmp_imm_u(IntCC::NotEqual, after, 0);
+        let four = b.ins().iconst(types::I64, 4);
+        let five = b.ins().iconst(types::I64, 5);
+        cycles = b.ins().select(after, four, five);
+        let one = b.ins().iconst(types::I32, 1);
+        b.ins().store(mf, one, cpu, offset::TIMING as i32);
+    }
+    let next = b.ins().iadd_imm_s(pc, i64::from(i.len));
+    b.ins().store(mf, next, cpu, offset::PC as i32);
+    let cyc = b.ins().load(types::I64, mf, cpu, offset::CYCLES as i32);
+    let cyc = b.ins().iadd(cyc, cycles);
+    b.ins().store(mf, cyc, cpu, offset::CYCLES as i32);
+    next
 }
 
 fn push32(out: &mut Vec<u8>, v: u32) {

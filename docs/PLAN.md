@@ -247,10 +247,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       Linux and Windows; register-only instructions and forward branches done in native code (flags as
       `rc_abi::ops`), the rest through the step helper (the executor); `rc_runtime::native` loads blobs
       into executable memory; `recomp native`, and `recomp convert` puts the code into every package but
-      iOS's. The recorded session gives the interpreter's frame hashes (also from an AppImage); CPU time a
-      frame about 1.0 ms (interpreter 1.7, lifted Rust 0.7)
-- [ ] Native code: loads and stores from WRAM done in native code; iOS (the code in the program's own
-      section, `rc_convert::macho`); run on ARM64
+      iOS's; loads and stores that hit WRAM in native code too. The recorded session gives the
+      interpreter's frame hashes (also from an AppImage); CPU time a frame about 0.86 ms (interpreter 1.7,
+      lifted Rust 0.7)
+- [ ] Native code on iOS (the code in the program's own section, `rc_convert::macho`); run on ARM64
 - [x] Templates (`recomp template`) and packages from them: AppImage (SquashFS writer of our own; runs
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the

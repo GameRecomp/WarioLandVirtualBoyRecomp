@@ -13,12 +13,13 @@ use crate::lifted::{Code, Lifted};
 use crate::Machine;
 
 pub const MAGIC: &[u8; 8] = b"RCV810NB";
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// The step helper's answer when control must go back to the dispatcher.
 pub const LEAVE: u32 = 1;
 
-/// A native function: the machine, the helper table, the `pc` to start at, the CPU state.
-pub type NativeFn = unsafe extern "C" fn(*mut Machine, *const usize, u32, *mut rc_abi::Cpu);
+/// A native function: the machine, the helper table, the `pc` to start at, the CPU state, WRAM.
+pub type NativeFn =
+    unsafe extern "C" fn(*mut Machine, *const usize, u32, *mut rc_abi::Cpu, *mut u8);
 
 /// The helpers native code reaches through the table it is given.
 unsafe extern "C" fn step(m: *mut Machine, pc: u32, raw: u32) -> u32 {
@@ -67,10 +68,20 @@ pub fn call(f: NativeFn, m: &mut Machine) {
         m.next_event
     };
     let cpu: *mut rc_abi::Cpu = &mut m.cpu;
+    // WRAM is 64 KiB for good (never reallocated).
+    let wram = m.wram.as_mut_ptr();
     // SAFETY: `f` comes from a blob made for this machine (checked by `load`) and kept mapped as
     // long as the dispatch table holds it. It touches the machine only through the helpers, and
     // the CPU state (a field of the machine) only between helper calls, never while one runs.
-    unsafe { f(m as *mut Machine, (&raw const HELPERS).cast(), pc, cpu) }
+    unsafe {
+        f(
+            m as *mut Machine,
+            (&raw const HELPERS).cast(),
+            pc,
+            cpu,
+            wram,
+        )
+    }
 }
 
 /// The target id this machine runs (rc-emit-native's numbering).
