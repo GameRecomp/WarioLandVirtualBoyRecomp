@@ -31,8 +31,20 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
   "painted": painting covers some transparent pixels too (fills), and leaves some pixels unpainted. Colours
   are per pixel, not per shade: only 43 of the 139 have one colour per shade.
 - **ROM record**: `VBGOROM1`, CRC-32 `133e9372`, size 2 MiB: this dump.
-- **After the tiles**: 347 880 bytes, with `VBGOCTX1` at `0x180a8c`; no `VBGOCTXL`, no `VBGOAMB1`. The
-  layout of the palette, map cell and brightness part and of the context section **(open)**.
+- **After the tiles**: 347 880 bytes, with `VBGOCTX1` at `0x180a8c`; no `VBGOCTXL`, no `VBGOAMB1`. Measured
+  (2026-12-03) up to `VBGOCTX1`, each section a `u32` count and records:
+  1. 179 **layer** records of 208 bytes: key, world (`u32`, 17–31 here), mask, 64 colours (174 keys are
+     tiles of the pack);
+  2. 67 records of 12 bytes: key and an 8 × 8 bitmap (`u64`) **(open: meaning)**;
+  3. 35 **palette** records of 208 bytes: key, palette (`u32`, 0–3), mask, 64 colours (all keys tiles);
+  4. 1089 **map cell** records of 216 bytes: a place (`u32`: bits 12–15 the BG map, 0–11 the cell, as the
+     VIP addresses them; the upper half 0, 2 or 3 **(open)**), key, mask, 8 bytes always zero, 64 colours
+     (the colours agree with the mask in every pixel only at that offset);
+  5. a `u32`, 63: the reference brightness **(open: its scale)**.
+  The record size of section 4 was found by searching sizes and key offsets for known keys (216, key at
+  4: 162 of the first 200 known; no other size above 14). The context section `VBGOCTX1` **(open)**.
+- **Step 2 applied** (the public description's order, most specific first: map cell, palette, layer, the
+  tile): pixels still red on the title 1336 → 75, on the file select 768 → 0, in the level 8 → 2.
 
 The pack is served from raw.githubusercontent.com with `Access-Control-Allow-Origin: *` and its full size
 (checked 2026-12-02), byte-identical to a copy the maintainer had.

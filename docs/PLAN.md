@@ -244,7 +244,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Colour packs, step 1: tile colours by key, looked up when a character changes; unpainted pixels red;
       fades scale the colours by the shade's level against its brightest seen **(open: the pack's
       reference brightness)**
-- [ ] Step 2: the later sections (palette, map cell and layer colours, per-character contexts, the reference
+- [x] Step 2, the measured part: layer, palette and map cell colours (RESEARCH.md), chosen while the VIP
+      draws (map cell, then palette, then layer, then the tile) and kept as a set number in the pixel tags
+- [ ] Step 2, the rest: per-character contexts (`VBGOCTX1`), the unknown section, the reference
       brightness), learned from pack files and the public description **(open)**
 - [x] Step 3: the right eye's own pictures take their left partner's colours (by place, kept per character
       texel; the title's figure: from about 15 000 red pixels to about 300)

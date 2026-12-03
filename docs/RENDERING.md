@@ -102,9 +102,12 @@ How it applies, in steps:
 1. **Tiles** (step 1): when the VIP renders a world or object into the atlas, each pixel's character is
    known; its key is looked up once per character change, and painted pixels take the pack's colour, the
    rest the view's red. Brightness (`BRTA..C`) and fades scale the colour as they scale the red.
-2. **More specific colours** (step 2): VBoyColor looks a tile's colours up by map cell, then palette, then
-   layer, then the tile, and gives shared sprite tiles a character's colours when that character's own
-   tiles are drawn nearby. These live in the sections after the tile records **(open)**.
+2. **More specific colours** (step 2): a character can have other colours at one place of a BG map, in one
+   palette, or in one world; the most specific the pack has wins (map cell, then palette, then world,
+   then the tile's own), as the public description orders them. The VIP picks the colour set while it
+   draws, where it knows the cell's map and place, the palette and the world, and keeps its number in the
+   pixel's tag (`Colors::context`); characters without such colours cost one flag test. Not yet: shared
+   sprite tiles taking a character's colours from its markers nearby (`VBGOCTX1`) **(open)**.
 3. **The right eye** (step 3): a picture the game draws for the right eye alone (the title's figure, for
    one) uses characters of its own that the pack does not paint. An unpainted texel of a right-only quad
    takes the colour of what the left eye's own pictures show at the same place: the frontmost left-only

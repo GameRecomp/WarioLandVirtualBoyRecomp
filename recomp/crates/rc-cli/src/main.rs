@@ -198,8 +198,17 @@ fn colorpack(args: &[String]) -> Result<(), String> {
                 "painted    {} pixels",
                 p.tiles().map(|t| t.painted.count_ones()).sum::<u32>()
             );
+            let c = &p.contexts;
             println!(
-                "further    {} bytes (palette and map cell colours, contexts: not read yet)",
+                "contexts   {} layer, {} palette, {} map cell colours; reference brightness {}",
+                c.layers.len(),
+                c.palettes.len(),
+                c.cells.len(),
+                c.reference_brightness
+                    .map_or("none".to_string(), |b| b.to_string())
+            );
+            println!(
+                "further    {} bytes after the tiles (per-character contexts: not read yet)",
                 p.rest.len()
             );
             match p.rom {

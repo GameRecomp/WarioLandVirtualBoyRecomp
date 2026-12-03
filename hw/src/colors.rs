@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Colour from a colour pack (docs/RENDERING.md, "Colour", step 1): each character's colours by its
-//! key, looked up when the character changes, not per pixel.
+//! Colour from a colour pack (docs/RENDERING.md, "Colour"): each character's colours by its key,
+//! looked up when the character changes, not per pixel (step 1); and colours for narrower
+//! contexts, a place in a BG map, a palette, a world (step 2), which the VIP picks while it draws
+//! and records in its pixel tags as a set number ([`Colors::context`]).
 
 use std::collections::HashMap;
 
@@ -23,7 +25,20 @@ pub struct Colors {
     /// Frames shown ([`Colors::tick`]); a search that found nothing is tried again every
     /// [`RETRY`] frames.
     frames: u32,
+    /// Each character's key as its bytes are now.
+    keys: Vec<u32>,
+    /// Step 2: the context colour sets (set `n` is `sets[n - 1]`) and how to find them.
+    sets: Vec<Painted>,
+    by_place: HashMap<(u32, u16), u16>,
+    by_palette: HashMap<(u32, u8), u16>,
+    by_world: HashMap<(u32, u8), u16>,
+    /// Keys that have context sets, and per character whether its key is one of them.
+    with_sets: std::collections::HashSet<u32>,
+    has_sets: Vec<bool>,
 }
+
+/// Context colour sets at most (a set number fits 11 bits of a pixel tag).
+pub const MAX_SETS: usize = 2047;
 
 /// Frames until a texel whose search found nothing is searched again.
 pub const RETRY: u32 = 16;
@@ -57,12 +72,74 @@ impl Colors {
                 },
             );
         }
-        Colors {
+        let mut c = Colors {
             pack: map,
             chars: vec![None; 2048],
             borrowed: vec![0; 2048 * 64],
             frames: 0,
+            keys: vec![0; 2048],
+            ..Colors::default()
+        };
+        // Step 2: the narrower contexts, map cells first (the most specific), as many as fit.
+        let ctx = &pack.contexts;
+        let painted = |t: &rc_colorpack::TileColors<'_>| {
+            let mut rgb = Box::new([0u8; 192]);
+            for i in 0..64 {
+                if let Some(col) = t.color(i % 8, i / 8) {
+                    rgb[i * 3..i * 3 + 3].copy_from_slice(&col);
+                }
+            }
+            Painted {
+                mask: t.painted,
+                rgb,
+            }
+        };
+        for (kind, list) in [(0, &ctx.cells), (1, &ctx.palettes), (2, &ctx.layers)] {
+            for e in list.iter() {
+                if c.sets.len() >= MAX_SETS {
+                    break;
+                }
+                c.sets.push(painted(&e.colors));
+                let id = c.sets.len() as u16;
+                let key = e.colors.key;
+                c.with_sets.insert(key);
+                match kind {
+                    0 => c.by_place.insert((key, e.context as u16), id),
+                    1 => c.by_palette.insert((key, e.context as u8), id),
+                    _ => c.by_world.insert((key, e.context as u8), id),
+                };
+            }
         }
+        c
+    }
+
+    /// The colour set for character `ch` drawn at `place` (a BG map cell: map << 12 | cell; none
+    /// for objects) with `palette` (0–3) in world `world`: the most specific the pack has (place,
+    /// then palette, then world), 0 for the tile's own colours.
+    pub fn context(&self, ch: u16, place: Option<u16>, palette: u8, world: u8) -> u16 {
+        let ch = usize::from(ch & 0x7ff);
+        if !self.has_sets.get(ch).copied().unwrap_or(false) {
+            return 0;
+        }
+        let key = self.keys[ch];
+        place
+            .and_then(|p| self.by_place.get(&(key, p)))
+            .or_else(|| self.by_palette.get(&(key, palette)))
+            .or_else(|| self.by_world.get(&(key, world)))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The painted colour of a texel in context set `set` (1-based), if any.
+    pub fn set_color(&self, set: u16, texel: u8) -> Option<[u8; 3]> {
+        let p = self.sets.get(usize::from(set).checked_sub(1)?)?;
+        let i = usize::from(texel);
+        (p.mask >> i & 1 != 0).then(|| [p.rgb[i * 3], p.rgb[i * 3 + 1], p.rgb[i * 3 + 2]])
+    }
+
+    /// Whether the pack has colours for narrower contexts.
+    pub fn has_contexts(&self) -> bool {
+        !self.sets.is_empty()
     }
 
     pub fn is_loaded(&self) -> bool {
@@ -72,7 +149,13 @@ impl Colors {
     /// Character `ch` now holds these bytes.
     pub fn set_char(&mut self, ch: usize, bytes: &[u8; 16]) {
         if let Some(slot) = self.chars.get_mut(ch) {
-            *slot = self.pack.get(&rc_colorpack::tile_key(bytes)).cloned();
+            let key = rc_colorpack::tile_key(bytes);
+            self.keys[ch] = key;
+            if self.has_sets.len() < 2048 {
+                self.has_sets.resize(2048, false);
+            }
+            self.has_sets[ch] = self.with_sets.contains(&key);
+            *slot = self.pack.get(&key).cloned();
             self.borrowed[ch * 64..ch * 64 + 64].fill(0);
         }
     }
@@ -129,6 +212,8 @@ impl Colors {
             chars: vec![None; 2048],
             borrowed: vec![0; 2048 * 64],
             frames: 0,
+            keys: vec![0; 2048],
+            ..Colors::default()
         };
         c.chars[ch] = Some(Painted {
             mask: u64::MAX,

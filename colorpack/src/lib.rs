@@ -14,7 +14,12 @@
 //! | magic | `VBGOCP03` |
 //! | tile count `n` | `u32` |
 //! | `n` tile records, by key ascending | [`TILE_RECORD`] each: key `u32`, painted mask `u64`, 64 × RGB |
-//! | further sections (palette and map cell colours, brightness, `VBGOCTX1`, `VBGOAMB1`) | kept as bytes, not read yet **(open)** |
+//! | layer colours: count `u32`, then key `u32`, world `u32`, mask `u64`, 64 × RGB each | measured |
+//! | a section of (key `u32`, 8 × 8 bitmap `u64`) records, count first | kept, meaning **(open)** |
+//! | palette colours: count `u32`, then key `u32`, palette `u32` (0–3), mask `u64`, 64 × RGB each | measured |
+//! | map cell colours: count `u32`, then place `u32` (bits 12–15 the BG map, 0–11 the cell; the upper half **(open)**), key `u32`, mask `u64`, 8 bytes (zero), 64 × RGB each | measured |
+//! | the reference brightness `u32` | measured (63 in the pinned pack), its scale **(open)** |
+//! | `VBGOCTX1`, `VBGOAMB1` (per-character contexts, tiles painted two ways) | kept as bytes **(open)** |
 //! | ROM record, always the last 16 bytes | `VBGOROM1`, CRC-32 `u32`, size `u32` |
 //!
 //! A tile's key is the 32-bit FNV-1a hash of the character's 16 bytes as they are in VRAM
@@ -52,11 +57,85 @@ impl TileColors<'_> {
     }
 }
 
+/// Colours a character takes in a narrower context (a world, a palette, a place in a BG map).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextColors<'a> {
+    /// The world (layer colours), the palette (0–3), or the place (BG map << 12 | cell).
+    pub context: u32,
+    pub colors: TileColors<'a>,
+}
+
+/// The sections after the tile records, as measured (docs/RESEARCH.md); empty when a pack does
+/// not follow that layout.
+#[derive(Debug, Clone, Default)]
+pub struct Contexts<'a> {
+    pub layers: Vec<ContextColors<'a>>,
+    pub palettes: Vec<ContextColors<'a>>,
+    pub cells: Vec<ContextColors<'a>>,
+    pub reference_brightness: Option<u32>,
+}
+
+/// A record's colours: its mask at `mask_at`, its 64 colours at `rgb_at`.
+fn colors(r: &[u8], key: u32, mask_at: usize, rgb_at: usize) -> TileColors<'_> {
+    TileColors {
+        key,
+        painted: u64::from_le_bytes(r[mask_at..mask_at + 8].try_into().unwrap()),
+        rgb: &r[rgb_at..rgb_at + 192],
+    }
+}
+
+/// Reads the measured sections from the start of `rest`; none when they do not fit.
+fn contexts(rest: &[u8]) -> Option<Contexts<'_>> {
+    let mut p = 0usize;
+    let take_u32 = |p: &mut usize| -> Option<u32> {
+        let v = rest.get(*p..*p + 4)?;
+        *p += 4;
+        Some(u32::from_le_bytes(v.try_into().ok()?))
+    };
+    let mut c = Contexts::default();
+    // Layers and palettes: key, context, mask, colours (208 bytes).
+    let records = |p: &mut usize, size: usize| -> Option<Vec<&[u8]>> {
+        let n = take_u32(p)? as usize;
+        let all = rest.get(*p..*p + n.checked_mul(size)?)?;
+        *p += n * size;
+        Some(all.chunks_exact(size).collect())
+    };
+    for r in records(&mut p, 208)? {
+        c.layers.push(ContextColors {
+            context: u32_at(r, 4),
+            colors: colors(r, u32_at(r, 0), 8, 16),
+        });
+    }
+    records(&mut p, 12)?;
+    for r in records(&mut p, 208)? {
+        let palette = u32_at(r, 4);
+        if palette > 3 {
+            return None;
+        }
+        c.palettes.push(ContextColors {
+            context: palette,
+            colors: colors(r, u32_at(r, 0), 8, 16),
+        });
+    }
+    for r in records(&mut p, 216)? {
+        c.cells.push(ContextColors {
+            context: u32_at(r, 0) & 0xffff,
+            colors: colors(r, u32_at(r, 4), 8, 24),
+        });
+    }
+    c.reference_brightness = rest.get(p..p + 4).map(|b| u32_at(b, 0));
+    // The per-character contexts follow, under their marker (or nothing).
+    let next = rest.get(p + 4..p + 12);
+    (next.is_none() || next == Some(b"VBGOCTX1") || rest.len() == p + 4).then_some(c)
+}
+
 /// A parsed pack; it borrows the file's bytes.
 #[derive(Debug, Clone)]
 pub struct Pack<'a> {
     tiles: &'a [u8],
     count: usize,
+    /// The colours in narrower contexts (layer, palette, map cell), when the pack has them.
+    pub contexts: Contexts<'a>,
     /// The sections after the tile records, up to the ROM record (not read yet).
     pub rest: &'a [u8],
     /// The ROM it was made for, when the pack records one.
@@ -106,6 +185,7 @@ impl<'a> Pack<'a> {
         Ok(Pack {
             tiles,
             count,
+            contexts: contexts(rest).unwrap_or_default(),
             rest,
             rom,
         })

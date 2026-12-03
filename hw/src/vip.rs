@@ -45,8 +45,9 @@ pub mod int {
 }
 
 /// A layer pixel: bit 31 set when the pixel is drawn (not transparent), bits 0–1 the frame buffer
-/// value, bit 30 set when it comes from a character, then the character (bits 2–12) and the
-/// texel in it after flipping (bits 13–18).
+/// value, bit 30 set when it comes from a character, then the character (bits 2–12), the texel in
+/// it after flipping (bits 13–18) and the colour pack's context set it takes its colours from
+/// (bits 19–29, 0 for the character's own; `Colors::context`).
 pub mod tag {
     pub const OPAQUE: u32 = 1 << 31;
     pub const CHAR: u32 = 1 << 30;
@@ -66,6 +67,36 @@ pub mod tag {
     pub fn ch(t: u32) -> Option<(u16, u8)> {
         (t & CHAR != 0).then_some((((t >> 2) & 0x7ff) as u16, ((t >> 13) & 63) as u8))
     }
+    pub fn set(t: u32) -> u16 {
+        ((t >> 19) & 0x7ff) as u16
+    }
+    pub fn with_set(t: u32, set: u16) -> u32 {
+        (t & !(0x7ff << 19)) | u32::from(set & 0x7ff) << 19
+    }
+}
+
+/// The colours (and keys) of the characters written since they were last looked up.
+fn refresh_chars(colors: &mut Colors, written: &mut [bool], vram: &[u8]) {
+    if colors.is_loaded() {
+        for (ch, w) in written.iter_mut().enumerate() {
+            if *w {
+                *w = false;
+                let a = chr_addr(ch as u16);
+                let bytes: [u8; 16] = vram[a..a + 16].try_into().unwrap();
+                colors.set_char(ch, &bytes);
+            }
+        }
+    }
+}
+
+/// The colour a tag's texel is painted with: its context set's, else its character's.
+fn paint(colors: &Colors, t: u32) -> Option<[u8; 3]> {
+    let (ch, texel) = tag::ch(t)?;
+    match tag::set(t) {
+        0 => None,
+        s => colors.set_color(s, texel),
+    }
+    .or_else(|| colors.color(ch, texel))
 }
 
 /// The layers of one frame buffer pair: tag images packed in shelves, and the quads.
@@ -350,7 +381,7 @@ fn right_from_left(
             let found = BESIDE.iter().find_map(|&d| {
                 let pt = left[(base as i32 + d) as usize];
                 (tag::shade(pt) == shade)
-                    .then(|| tag::ch(pt).and_then(|(c, x)| colors.color(c, x)))
+                    .then(|| paint(colors, pt))
                     .flatten()
             });
             colors.borrow(ch, texel, found);
@@ -858,16 +889,31 @@ impl Vip {
     }
 
     /// The background of world `w` at source pixel (sx, sy).
-    fn bg_pixel(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> u32 {
-        let cell = self.bg_cell(head, ovr, sx, sy);
-        self.cell_pixel(cell, (sx & 7) as usize, (sy & 7) as usize, &self.gplt)
+    fn bg_pixel(&self, head: u16, ovr: u16, sx: i32, sy: i32, world: u8) -> u32 {
+        let (cell, place) = self.bg_cell(head, ovr, sx, sy);
+        let t = self.cell_pixel(cell, (sx & 7) as usize, (sy & 7) as usize, &self.gplt);
+        if t == 0 || !self.colors.has_contexts() {
+            return t;
+        }
+        let set = self
+            .colors
+            .context(cell & 0x7ff, Some(place), (cell >> 14) as u8, world);
+        tag::with_set(t, set)
     }
 
     /// A row of a background from source pixel (sx, sy) into `out`, a cell at a time.
-    fn bg_row(&self, head: u16, ovr: u16, mut sx: i32, sy: i32, out: &mut [u32]) {
+    #[allow(clippy::too_many_arguments)]
+    fn bg_row(&self, head: u16, ovr: u16, mut sx: i32, sy: i32, out: &mut [u32], world: u8) {
+        let contexts = self.colors.has_contexts();
         let mut k = 0;
         while k < out.len() {
-            let cell = self.bg_cell(head, ovr, sx, sy);
+            let (cell, place) = self.bg_cell(head, ovr, sx, sy);
+            let set = if contexts {
+                self.colors
+                    .context(cell & 0x7ff, Some(place), (cell >> 14) as u8, world)
+            } else {
+                0
+            };
             let first = (sx & 7) as usize;
             let run = (8 - first).min(out.len() - k);
             let ch = cell & 0x7ff;
@@ -885,7 +931,7 @@ impl Vip {
                 *slot = if p == 0 {
                     0
                 } else {
-                    tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8)
+                    tag::with_set(tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8), set)
                 };
             }
             k += run;
@@ -894,12 +940,13 @@ impl Vip {
     }
 
     /// The background cell at source pixel (sx, sy) (the overplane cell outside it when set).
-    fn bg_cell(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> u16 {
+    /// The BG cell at (sx, sy) of a world's map, and its place (BG map << 12 | cell).
+    fn bg_cell(&self, head: u16, ovr: u16, sx: i32, sy: i32) -> (u16, u16) {
         let scx = u32::from((head >> 10) & 3);
         let scy = u32::from((head >> 8) & 3);
         let (bw, bh) = (512i32 << scx, 512i32 << scy);
         if head & 0x80 != 0 && (sx < 0 || sy < 0 || sx >= bw || sy >= bh) {
-            self.hw(0x2_0000 + usize::from(ovr) * 2)
+            (self.hw(0x2_0000 + usize::from(ovr) * 2), ovr)
         } else {
             let (sx, sy) = (sx.rem_euclid(bw), sy.rem_euclid(bh));
             let maps = 1usize << (scx + scy);
@@ -913,11 +960,9 @@ impl Vip {
                 base &= !(maps - 1);
                 base + my * (1 << scx) + mx
             };
-            let a = 0x2_0000
-                + (map & 15) * 0x2000
-                + ((sy as usize & 511) >> 3) * 128
-                + ((sx as usize & 511) >> 3) * 2;
-            self.hw(a)
+            let cell = ((sy as usize & 511) >> 3) * 64 + ((sx as usize & 511) >> 3);
+            let a = 0x2_0000 + (map & 15) * 0x2000 + cell * 2;
+            (self.hw(a), ((map & 15) << 12 | cell) as u16)
         }
     }
 
@@ -925,7 +970,16 @@ impl Vip {
         self.hw(0x2_0000 | ((usize::from(base) * 2 + offset) & 0x1_ffff))
     }
 
+    /// The colours (and keys) of the characters written since they were last looked up.
+    fn refresh_chars(&mut self) {
+        refresh_chars(&mut self.colors, &mut self.chr_written, &self.vram);
+    }
+
     fn draw(&mut self, buf: usize) {
+        // The context colour sets are picked while drawing, by the characters' current keys.
+        if self.colors.has_contexts() {
+            self.refresh_chars();
+        }
         let mut fb = [
             vec![self.bkcol; EYE_W * EYE_H],
             vec![self.bkcol; EYE_W * EYE_H],
@@ -1038,7 +1092,14 @@ impl Vip {
                                 self.hw(0x2_0000 | ((usize::from(param) * 2 + off) & 0x1_ffff) | 2);
                             sx0 += sext(if side == Side::Left { l } else { r }, 13);
                         }
-                        self.bg_row(head, ovr, sx0 + (cx0 - x0), my + j, &mut img[row..row + iw]);
+                        self.bg_row(
+                            head,
+                            ovr,
+                            sx0 + (cx0 - x0),
+                            my + j,
+                            &mut img[row..row + iw],
+                            w as u8,
+                        );
                     }
                     _ => {
                         let off = usize::try_from(j).unwrap_or(0) * 16;
@@ -1056,7 +1117,8 @@ impl Vip {
                             };
                             let sx = ((amx << 6) + dx * i) >> 9;
                             let sy = ((amy << 6) + dy * i) >> 9;
-                            img[row + (x - cx0) as usize] = self.bg_pixel(head, ovr, sx, sy);
+                            img[row + (x - cx0) as usize] =
+                                self.bg_pixel(head, ovr, sx, sy, w as u8);
                         }
                     }
                 }
@@ -1123,6 +1185,7 @@ impl Vip {
             }
             let ch = attr & 0x7ff;
             let pal = self.jplt[usize::from(attr >> 14)];
+            let set = self.colors.context(ch, None, (attr >> 14) as u8, world);
             let mut any = false;
             for y in 0..8 {
                 for x in 0..8 {
@@ -1133,7 +1196,7 @@ impl Vip {
                         0
                     } else {
                         any = true;
-                        tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8)
+                        tag::with_set(tag::new((pal >> (p * 2)) & 3, ch, (ty * 8 + tx) as u8), set)
                     };
                 }
             }
@@ -1250,16 +1313,7 @@ impl Vip {
         let red = levels.map(|l| 0xff00_0000 | (l * 2).min(255));
         let gains =
             [0, 1, 2, 3].map(|v| levels[v].min(self.peak[v]) as f32 / self.peak[v].max(1) as f32);
-        if self.colors.is_loaded() {
-            for (ch, written) in self.chr_written.iter_mut().enumerate() {
-                if *written {
-                    *written = false;
-                    let a = chr_addr(ch as u16);
-                    let bytes: [u8; 16] = self.vram[a..a + 16].try_into().unwrap();
-                    self.colors.set_char(ch, &bytes);
-                }
-            }
-        }
+        refresh_chars(&mut self.colors, &mut self.chr_written, &self.vram);
         if self.colors.is_loaded() {
             self.colors.tick();
         }
@@ -1271,7 +1325,7 @@ impl Vip {
                 return 0;
             }
             let v = usize::from(tag::shade(t));
-            match tag::ch(t).and_then(|(ch, texel)| colors.color(ch, texel)) {
+            match paint(colors, t) {
                 Some([r, g, b]) => {
                     let k = gains[v];
                     let c = |x: u8| (f32::from(x) * k) as u32;
@@ -1298,7 +1352,7 @@ impl Vip {
                     *dst = convert(t);
                     if right && t & tag::OPAQUE != 0 {
                         if let Some((ch, texel)) = tag::ch(t) {
-                            if colors.color(ch, texel).is_none() {
+                            if paint(colors, t).is_none() {
                                 match colors.borrowed(ch, texel) {
                                     Borrowed::Color(rgb) => {
                                         *dst = shaded(&gains, tag::shade(t), rgb)
