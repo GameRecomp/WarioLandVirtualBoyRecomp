@@ -23,7 +23,9 @@ USAGE:
                                        by SHA-256 (default destination: orig/)
     recomp colorpack info PACK         what a .vbcp holds
     recomp discover [--trace FILE]... ROM
-                                       the code map: what the descent and the run traces find
+                                       the code map: what the descent and the run traces find, the
+                                       coverage per 64 KiB region (code, run by the traces, fill,
+                                       other) and generated/<game>/codemap.json
     recomp lift [--trace FILE]... ROM  the code map as Rust into generated/<game>/ (never commit it);
                                        the next build of the shell includes it
     recomp seeds --trace FILE... ROM   the roots the traces add (games/<game>/seeds.txt): with them
@@ -209,6 +211,30 @@ struct CodeInput {
     trace: rc_discover::trace::Trace,
     /// The manifest's bytes (for `lift-inputs.txt`).
     toml: Vec<u8>,
+    /// The game's id (`generated/<game>/`).
+    game: String,
+}
+
+impl CodeInput {
+    /// The ROM offsets the traces ran.
+    fn executed(&self) -> std::collections::BTreeSet<u32> {
+        let mask = (self.rom.len() - 1) as u32;
+        self.trace
+            .executed
+            .iter()
+            .filter_map(|&a| rc_discover::rom_offset(a, mask))
+            .collect()
+    }
+
+    /// `generated/<game>/codemap.json` (addresses and counts only, but derived: never commit).
+    fn write_codemap(&self, map: &rc_discover::CodeMap) -> Result<PathBuf, String> {
+        let dir = Path::new("generated").join(&self.game);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join("codemap.json");
+        let json = rc_discover::coverage::json(map, &self.rom, &self.executed());
+        std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    }
 }
 
 /// The pinned dump named in `args`, its manifest's seeds, and the traces given.
@@ -240,6 +266,7 @@ fn load_code(args: &[String]) -> Result<CodeInput, String> {
         seeds,
         trace,
         toml,
+        game: hit.game.game.id.clone(),
     })
 }
 
@@ -247,26 +274,22 @@ fn discover(args: &[String]) -> Result<(), String> {
     let c = load_code(args)?;
     let map = rc_discover::discover(&c.rom, &c.seeds, &c.trace);
     print!("{}", map.report());
+    let executed = c.executed();
+    let regions = rc_discover::coverage::regions(&map, &c.rom, &executed);
+    print!(
+        "{}",
+        rc_discover::coverage::table(&regions, !executed.is_empty())
+    );
+    println!("code map: {}", c.write_codemap(&map)?.display());
     Ok(())
 }
 
 fn lift(args: &[String]) -> Result<(), String> {
-    let CodeInput {
-        rom,
-        seeds,
-        trace,
-        toml,
-    } = load_code(args)?;
-    let c = catalog()?;
-    let game = c
-        .identify(&rom)
-        .ok_or("not a pinned dump")?
-        .game
-        .game
-        .id
-        .clone();
-    let map = rc_discover::discover(&rom, &seeds, &trace);
+    let input = load_code(args)?;
+    let map = rc_discover::discover(&input.rom, &input.seeds, &input.trace);
     print!("{}", map.report());
+    input.write_codemap(&map)?;
+    let CodeInput { toml, game, .. } = input;
     let out = rc_emit_rust::emit(&map, &format!("{game}_shard"));
     let dir = Path::new("generated").join(&game);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -312,11 +335,12 @@ fn seeds(args: &[String]) -> Result<(), String> {
             .copied();
         match missing {
             Some(o) => {
-                roots.insert(0x0700_0000 | (o & mask));
+                // In the mirror at the top of the address space, where the game runs.
+                roots.insert(!mask | (o & mask));
             }
             None => {
                 println!(
-                    "{} seeds: {} instructions found without traces ({} with them)",
+                    "{} roots from the traces: {} instructions found without traces ({} with them)",
                     roots.len(),
                     map.insns.len(),
                     with.insns.len()
@@ -333,10 +357,17 @@ fn seeds(args: &[String]) -> Result<(), String> {
         .game
         .id
         .clone();
+    // The seeds already there stay (their traces may be gone); one address per ROM offset.
+    let mut by_offset = std::collections::BTreeMap::new();
+    for &r in c.seeds.iter().chain(&roots) {
+        by_offset.entry(r & mask).or_insert(r);
+    }
+    let added = by_offset.len() - c.seeds.len();
+    println!("{added} seeds added to {}", c.seeds.len());
     let mut text = String::from(
         "# Block starts the run traces saw that the descent cannot reach alone (recomp seeds).\n",
     );
-    for r in &roots {
+    for r in by_offset.values() {
         text.push_str(&format!("{r:08x}\n"));
     }
     let path = Path::new("games").join(&game).join("seeds.txt");

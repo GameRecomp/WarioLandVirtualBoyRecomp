@@ -157,7 +157,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       the discovery finds all traced code without traces, and code lifted that way gives the same hashes
 - [ ] Traces of a whole playthrough (played by hand), seeds from them
 - [ ] Code copied to WRAM identified; jump tables by hint where traces miss targets
-- [ ] `codemap.json`; coverage per region
+- [x] `codemap.json` (regions, code runs, entries, blocks, jump targets, problems: offsets and counts only);
+      coverage per 64 KiB region (code, run by the traces, fill, other) from `recomp discover`
 
 ### M3 – Lift and build
 

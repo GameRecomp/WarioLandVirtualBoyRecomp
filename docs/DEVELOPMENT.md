@@ -48,8 +48,8 @@ out, as CI does.
 | `recomp info ROM` | header facts, CRC-32, SHA-256 and whether the manifest pins it |
 | `recomp colorpack fetch [--dest DIR] [GAME]` | downloads the pinned colour pack (curl), checks size and SHA-256; default `orig/` |
 | `recomp colorpack info PACK` | what a `.vbcp` holds: tiles, painted pixels, the ROM it was made for |
-| `recomp discover [--trace FILE]... ROM` | the code map's size and problems (the manifest's seeds are always used) |
-| `recomp seeds --trace FILE... ROM` | writes `games/<game>/seeds.txt`: the roots the traces add |
+| `recomp discover [--trace FILE]... ROM` | the code map's size and problems (the manifest's seeds are always used), the coverage per 64 KiB region (code, the part of it the traces ran, fill, other) and `generated/<game>/codemap.json` (also written by `lift`) |
+| `recomp seeds --trace FILE... ROM` | adds to `games/<game>/seeds.txt` the roots the traces add (the seeds there stay) |
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
 | `recomp convert ROM --system S --shell TEMPLATE [--colorpack FILE \| --no-colorpack] [--out DIR]` | a package zip for S: `linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos` |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |

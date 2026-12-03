@@ -8,6 +8,7 @@
 //! jumps take the targets the traces saw. The map knows every instruction and every block start;
 //! problems (overlapping code, illegal opcodes) are reported with where the path came from.
 
+pub mod coverage;
 pub mod trace;
 
 use rc_v810::{decode, Flow, Insn, Op};
