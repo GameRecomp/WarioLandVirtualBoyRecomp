@@ -43,6 +43,54 @@ fn use_lifted(machine: &mut rc_runtime::Machine) {
     let _ = machine;
 }
 
+/// How the frames of an `RC_CHECK_LAYERS` run were shown.
+#[derive(Default)]
+struct LayerStats {
+    layers: u64,
+    fallback: u64,
+    blank: u64,
+}
+
+/// Each eye composed from the layers must equal the VIP's frame buffer on display, pixel for
+/// pixel (in the original red: the run has no colour pack).
+fn check_layers_against_frame_buffers(
+    vip: &rc_hw::vip::Vip,
+    scene: &rc_hw::scene::Scene,
+    frame: u64,
+    stats: &mut LayerStats,
+) -> Result<(), String> {
+    use rc_hw::scene::{compose, Eye, EYE_W};
+    if !vip.showing() {
+        // The display is off: nothing is shown, whatever the frame buffers hold.
+        stats.blank += 1;
+        return Ok(());
+    }
+    if scene.quads.len() == 2 && scene.quads.iter().all(|q| q.w as usize == EYE_W) {
+        stats.fallback += 1;
+    } else {
+        stats.layers += 1;
+    }
+    for (eye, right) in [(Eye::Left, false), (Eye::Right, true)] {
+        let got = compose(scene, eye);
+        let want = vip.frame_buffer(right);
+        if let Some(i) = (0..got.len()).find(|&i| got[i] != vip.red(want[i])) {
+            let differ = (0..got.len())
+                .filter(|&i| got[i] != vip.red(want[i]))
+                .count();
+            return Err(format!(
+                "frame {frame}, {eye:?} eye: {differ} pixels differ from the frame buffer, the \
+                 first at x {} y {} ({:08x}, the frame buffer {:08x}); {} quads",
+                i % EYE_W,
+                i / EYE_W,
+                got[i],
+                vip.red(want[i]),
+                scene.quads.len()
+            ));
+        }
+    }
+    Ok(())
+}
+
 const USAGE: &str = "\
 vbwarioland - Virtual Boy Wario Land, recompiled
 
@@ -238,12 +286,14 @@ fn run() -> Result<(), String> {
         )
     })?;
     eprintln!("ROM: {} ({})", rom_path.display(), hit.rom.name);
-    let colorpack = if args.no_colorpack {
+    // RC_CHECK_LAYERS compares the layers with the frame buffers' red: no colours then.
+    let check_layers = std::env::var_os("RC_CHECK_LAYERS").is_some();
+    let colorpack = if args.no_colorpack || check_layers {
         None
     } else {
         find_colorpack(&hit, &rom_path, &rom, args.colorpack)?
     };
-    if colorpack.is_none() && !args.no_colorpack {
+    if colorpack.is_none() && !args.no_colorpack && !check_layers {
         eprintln!("colour pack: none (`recomp colorpack fetch` downloads it): the original red");
     }
     if args.check {
@@ -307,6 +357,7 @@ fn run() -> Result<(), String> {
     let mut frame = 0u64;
     let mut held = 0u16;
     let mut written_at = None;
+    let mut layer_stats = LayerStats::default();
     loop {
         let keys = held | script.keys(frame);
         machine.set_keys(keys);
@@ -325,6 +376,9 @@ fn run() -> Result<(), String> {
         let t2 = std::time::Instant::now();
         profile[0] += t1 - t0;
         profile[1] += t2 - t1;
+        if check_layers {
+            check_layers_against_frame_buffers(&machine.vip, &scene, frame, &mut layer_stats)?;
+        }
         if hashes.is_some() {
             hash_log.push_str(&format!("{:016x}\n", machine.frame_hash()));
         }
@@ -372,6 +426,13 @@ fn run() -> Result<(), String> {
     }
     if saving && written_at.is_some() {
         write_save(&save, &machine.sram);
+    }
+    if check_layers {
+        eprintln!(
+            "layers: {frame} frames, both eyes equal to the frame buffers ({} from the layers, {} \
+             from the frame buffers, {} with nothing shown)",
+            layer_stats.layers, layer_stats.fallback, layer_stats.blank
+        );
     }
     for (path, text) in [(&hashes, &hash_log), (&record, &record_log)] {
         if let Some(path) = path {

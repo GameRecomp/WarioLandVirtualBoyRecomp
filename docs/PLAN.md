@@ -208,9 +208,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       the atlas and a quad with its parallax (`GP − MP` for backgrounds); objects one quad each with their
       own parallax; a quad per eye where the eyes' pictures differ, one for both where they agree; equal to
       the frame buffers for every world type (unit tests)
-- [ ] Each eye from the layers equals the VIP's frame buffer pixel for pixel over a recorded session
-      (a test like WarioLand3Recomp's `tiles.rs`); frames the CPU drew itself fall back to the frame buffer as
-      one layer
+- [x] Each eye from the layers equals the VIP's frame buffer pixel for pixel over a recorded session
+      (`RC_CHECK_LAYERS`: the 3500 frames into the first level, 3300 of them from the layers); frames the CPU
+      drew itself fall back to the frame buffer as one layer per eye
 - [ ] The layers view for pictures a game draws per eye (a left-only world beside its right partner): depth
       from their disparity **(open)**
 - [x] Colour packs, step 1: tile colours by key, looked up when a character changes; unpainted pixels red;

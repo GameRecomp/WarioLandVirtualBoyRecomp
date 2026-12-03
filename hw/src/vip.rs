@@ -994,6 +994,11 @@ impl Vip {
         )
     }
 
+    /// The display is on: the frame buffers on display are what the eyes see.
+    pub fn showing(&self) -> bool {
+        self.disp && self.synce
+    }
+
     /// The colours the shown frame buffer values have now (for screenshots of the reference).
     pub fn red(&self, v: u8) -> u32 {
         0xff00_0000 | (self.level(v) * 2).min(255)

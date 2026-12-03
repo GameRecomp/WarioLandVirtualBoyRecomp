@@ -121,6 +121,7 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 | `RC_TRACE=pc` | the most executed addresses at the end |
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (interpreter only; default `traces/run-<pid>.txt`) |
 | `RC_TRACE=misses` | ROM addresses the interpreter ran in lifted mode |
+| `RC_CHECK_LAYERS=1` | every frame, both eyes composed from the layers against the VIP's frame buffers, pixel for pixel; stops at the first difference (no colour pack in such a run) |
 | `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
