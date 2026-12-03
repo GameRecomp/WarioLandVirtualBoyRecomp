@@ -9,45 +9,40 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 </head>
 <body>
-<main id="setup">
-  <h1>Virtual Boy Wario Land, recompiled</h1>
-  <p class="note">An unofficial fan project, not affiliated with Nintendo. Bring your own dump of the
-  cartridge: it stays in this browser, nothing is uploaded. Or make a package to install:
-  <a href="convert.html">the converter</a>.</p>
-  <ol>
-    <li><label>Your cartridge dump (<code>.vb</code>): <input type="file" id="rom" accept=".vb,.VB"></label>
-      <span id="rom-state"></span></li>
-    <li><label><input type="checkbox" id="color"> In colour</label> (not the original, which is red):
-      the hand-painted colour pack of <a id="pack-source" href="#">VBoyColor</a>
-      (<span id="pack-license"></span>) is downloaded from its home and checked.
-      Or your own: <input type="file" id="pack" accept=".vbcp"> <span id="pack-state"></span></li>
-    <li><button id="play" disabled>Play</button></li>
-  </ol>
-  <p class="note">Keys: arrows (left pad), I J K L (right pad), X = A, Z = B, Q = L, W = R, Enter =
-  Start, Backspace = Select, V = next view. Hold the mouse button on the picture and move it to tilt
-  the layers; on a phone, tilt the phone. Gamepads work too.</p>
+<main>
+  <h1><img src="icon.svg" alt="">Virtual Boy Wario Land, recompiled</h1>
+  <p class="lead">Virtual Boy Wario Land, recompiled into a native program for your system, or played right
+    here, from <strong>your own</strong> cartridge dump. Everything happens in this browser: the dump is never
+    uploaded.</p>
+
+  <section>
+    <h2>1. Your dump</h2>
+    <p>Choose your <code>Virtual Boy Wario Land (Japan, USA).vb</code> (2 MiB). Only this dump is accepted;
+      it is checked by its SHA-256.</p>
+    <input type="file" id="rom" accept=".vb,.VB">
+    <p id="rom-state" class="note"></p>
+  </section>
+
+  <section>
+    <h2>2. Colour (not the original, which is red)</h2>
+    <label><input type="checkbox" id="color"> With the hand-painted colour pack</label> of
+    <a id="pack-source" href="#">VBoyColor</a> (<span id="pack-license"></span>), downloaded from its home
+    and checked. Or your own: <input type="file" id="pack" accept=".vbcp">
+    <span id="pack-state" class="note"></span>
+  </section>
+
+  <section>
+    <h2>3. Play</h2>
+    <div class="systems" id="systems"></div>
+    <p id="status"></p>
+    <p class="note">Windows and Linux packages run as they are (Linux: an AppImage; start it, or with
+      <code>--appimage-extract-and-run</code> without FUSE). Android: install the APK. macOS and iOS are
+      switched off for now. The browser keeps the dump, the colour pack and the save (its private storage).</p>
+  </section>
+
+  <p class="note">Unofficial fan project, not affiliated with Nintendo. It contains no game code or data.
+    <a href="https://github.com/GameRecomp/WarioLandVirtualBoyRecomp">Source</a> (MIT).</p>
 </main>
-<div id="game" hidden>
-  <canvas id="screen"></canvas>
-  <div id="touch" hidden>
-    <div class="pad left"><b data-k="2048">▲</b><b data-k="512">◀</b><b data-k="256">▶</b><b data-k="1024">▼</b></div>
-    <div class="shoulder l"><b data-k="32">L</b></div>
-    <div class="shoulder r"><b data-k="16">R</b></div>
-    <div class="ab"><b data-k="8">B</b><b data-k="4">A</b></div>
-    <div class="menu"><b data-k="8192">Select</b><b data-k="4096">Start</b></div>
-  </div>
-  <div id="bar">
-    <select id="view">
-      <option value="left" selected>Left eye (the original)</option>
-      <option value="layers">Layers (tilt)</option>
-      <option value="right">Right eye</option>
-      <option value="anaglyph">Anaglyph (red/cyan)</option>
-      <option value="side-by-side">Side by side</option>
-      <option value="cross-eyed">Cross-eyed</option>
-    </select>
-    <span id="status"></span>
-  </div>
-</div>
-<script type="module" src="player.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

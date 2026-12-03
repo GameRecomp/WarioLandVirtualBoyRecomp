@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# The site's own pages in headless Firefox (pages.html): the start page's buttons (one per system
+# of platforms.json), a package for SYSTEM (default linux; a template from this machine's shell
+# build) from its button, then the player page started from "Play in this browser" and its
+# settings changed.
+#   tools/web-test/pages [SYSTEM]
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+system=${1:-linux}
+work=target/web-test-pages
+rm -rf "$work"
+mkdir -p "$work/templates" "$work/out" "$work/profile"
+work=$(cd "$work" && pwd)
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+cargo build -q --release -p rc-cli -p vbwarioland
+target/release/recomp template --system "$system" --shell target/release/vbwarioland \
+    -o "$work/templates/template-$system.zip" > /dev/null
+PROFILE=${PROFILE:-release} tools/build-web "$work/site" "$work/templates" > /dev/null
+cp tools/web-test/firefox-user.js "$work/profile/user.js"
+rom=$(ls orig/*.vb | head -1)
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 tools/web-test/serve.py "$work/site" "$work/out" $port &
+sleep 1
+enc() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+url="http://127.0.0.1:$port/t/pages.html?system=$system&rom=/orig/$(enc "$(basename "$rom")")"
+firefox --headless --no-remote --profile "$work/profile" "$url" > "$work/firefox.log" 2>&1 &
+for _ in $(seq 600); do [ -f "$work/out/done" ] && break; sleep 1; done
+cat "$work/out/log" 2>/dev/null || echo "pages: no log"
+[ "$(cat "$work/out/result" 2>/dev/null)" = ok ] && echo "pages: ok" || { echo "pages: failed"; exit 1; }

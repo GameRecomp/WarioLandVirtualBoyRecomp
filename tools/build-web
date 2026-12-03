@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Assemble the browser site: the page (web/) and the player module (vbwarioland-web, through
-# wasm-bindgen). Nothing of the game is part of it: the player brings the dump, the page fetches
-# the colour pack from its pinned home.
+# Assemble the browser site: the start page (the dump, the colour pack, a button for every system of
+# platforms.json: a package made by the converter module rc-web, or play in the browser), the
+# player page, and the player module (vbwarioland-web, through wasm-bindgen). Nothing of the game
+# is part of it: the player brings the dump, the page fetches the colour pack from its pinned home.
 #
 #   tools/build-web SITE_DIR [TEMPLATES_DIR]
 #
@@ -21,7 +22,7 @@ mkdir -p "$site/pkg"
 # --keep-lld-exports: the function table stays exported (the code module goes into it).
 wasm-bindgen --target web --no-typescript --keep-lld-exports --out-dir "$site/pkg" \
     "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/vbwarioland_web.wasm"
-cp web/index.html web/player.js web/code.js web/style.css web/convert.html web/convert.js web/worker.js "$site/"
+cp web/index.html web/app.js web/play.html web/player.js web/code.js web/style.css web/worker.js "$site/"
 cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/rc_web.wasm" "$site/"
 mkdir -p "$site/templates"
 if [ -n "$templates" ]; then cp "$templates"/template-*.zip "$site/templates/" 2>/dev/null || true; fi

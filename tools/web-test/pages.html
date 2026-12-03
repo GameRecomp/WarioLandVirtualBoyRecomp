@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The site's own pages in a headless browser (tools/web-test/pages): the start page in a frame,
+     without and with a stored dump, a package from its button, then "Play in this browser", the
+     player started and its settings changed. -->
+<html><head><meta charset="utf-8"></head><body><iframe id="f" width="1024" height="640"></iframe>
+<script type="module">
+const post = (name, body) => fetch('/' + name, { method: 'POST', body });
+const log = (m) => post('log', String(m));
+const q = new URLSearchParams(location.search);
+const f = document.getElementById('f');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (what, test, secs = 60) => {
+  for (let i = 0; i < secs * 10; i++) {
+    try { const v = test(); if (v) return v; } catch { /* not yet */ }
+    await sleep(100);
+  }
+  throw new Error(`timed out: ${what}`);
+};
+const open = (url) => new Promise((resolve) => { f.onload = resolve; f.src = url; });
+const doc = () => f.contentDocument;
+const buttons = () => [...doc().querySelectorAll('#systems button')];
+let failed = false;
+const check = (ok, what) => { if (!ok) failed = true; return log(`${ok ? 'ok' : 'FAILED'}: ${what}`); };
+try {
+  const d = await navigator.storage.getDirectory();
+  for (const n of ['rom.vb', 'colorpack.vbcp', 'save.sav']) await d.removeEntry(n).catch(() => {});
+  localStorage.clear();
+  const platforms = await (await fetch('/platforms.json')).json();
+  const on = Object.entries(platforms).filter(([, v]) => v).length;
+
+  await open('/index.html');
+  await until('the system buttons', () => buttons().length);
+  await check(buttons().length === on, `${buttons().length} buttons for ${on} systems: ${buttons().map((b) => b.textContent).join(', ')}`);
+  await check(buttons().every((b) => b.disabled), 'without a dump every button waits');
+
+  const rom = new Uint8Array(await (await fetch(q.get('rom'))).arrayBuffer());
+  const w = await (await d.getFileHandle('rom.vb', { create: true })).createWritable();
+  await w.write(rom); await w.close();
+  await open('/index.html');
+  await until('the buttons enabled', () => buttons().length && buttons().every((b) => !b.disabled));
+  await check(doc().getElementById('rom-state').textContent.startsWith('✓'), `the stored dump: ${doc().getElementById('rom-state').textContent}`);
+
+  // A package: the download is caught at the link's click.
+  const system = q.get('system');
+  if (system) {
+    let got = null;
+    f.contentWindow.HTMLAnchorElement.prototype.click = function () { got = { href: this.href, name: this.download }; };
+    buttons().find((b) => b.textContent === ({ linux: 'Linux' }[system] || system)).click();
+    await until('the package', () => got, 300);
+    const bytes = new Uint8Array(await (await fetch(got.href)).arrayBuffer());
+    await check(bytes.length > 1 << 20, `${got.name}: ${bytes.length} bytes; ${doc().getElementById('status').textContent}`);
+    await until('the buttons back', () => buttons().every((b) => !b.disabled));
+  }
+
+  // Play in this browser.
+  const loaded = new Promise((resolve) => { f.onload = resolve; });
+  buttons().find((b) => b.textContent === 'Play in this browser').click();
+  await loaded;
+  await check(f.contentWindow.location.pathname === '/play.html', 'the player page');
+  const alerts = [];
+  f.contentWindow.alert = (m) => alerts.push(m);
+  await until('the start button', () => !doc().getElementById('go').disabled && doc().getElementById('start-state').textContent);
+  doc().getElementById('go').click();
+  await until('the game started', () => doc().getElementById('start').hidden);
+  await sleep(3000);
+  await check(alerts.length === 0, `no error${alerts.length ? `: ${alerts.join('; ')}` : ''}`);
+  doc().getElementById('settings-open').click();
+  await check(doc().getElementById('settings').open, 'the settings open');
+  const view = doc().querySelector('#settings select[name=view]');
+  await check(view.value === 'left', `the view at first: ${view.value}`);
+  view.value = 'anaglyph';
+  view.form.dispatchEvent(new Event('input'));
+  doc().querySelector('#settings button[value=close]').click();
+  const kept = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
+  await check(kept.view === 'anaglyph', `the view kept: ${kept.view}`);
+  await sleep(1000);
+  await check(alerts.length === 0, 'still no error');
+} catch (e) { failed = true; await log(`error: ${e}`); }
+await post('result', failed ? 'failed' : 'ok');
+await post('done', 'ok');
+</script></body></html>

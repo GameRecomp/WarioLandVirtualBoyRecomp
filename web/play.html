@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Virtual Boy Wario Land</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body class="play">
+<div id="game">
+  <canvas id="screen"></canvas>
+  <div id="touch" hidden>
+    <div class="pad left"><b data-k="2048">▲</b><b data-k="512">◀</b><b data-k="256">▶</b><b data-k="1024">▼</b></div>
+    <div class="shoulder l"><b data-k="32">L</b></div>
+    <div class="shoulder r"><b data-k="16">R</b></div>
+    <div class="ab"><b data-k="8">B</b><b data-k="4">A</b></div>
+    <div class="menu"><b data-k="8192">Select</b><b data-k="4096">Start</b></div>
+  </div>
+  <div id="bar">
+    <button id="full" class="secondary">Full screen</button>
+    <button id="settings-open" class="secondary">Settings</button>
+    <button id="back" class="secondary">Converter</button>
+  </div>
+  <div id="start"><button id="go">Start</button><p id="start-state" class="note"></p></div>
+</div>
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <p class="note">Everything but the original is off unless chosen. The game waits while this is open.</p>
+    <label>View
+      <select name="view">
+        <option value="left">Left eye (the original)</option>
+        <option value="right">Right eye</option>
+        <option value="layers">Layers (tilt)</option>
+        <option value="anaglyph">Anaglyph (red/cyan)</option>
+        <option value="side-by-side">Side by side</option>
+        <option value="cross-eyed">Cross-eyed</option>
+      </select></label>
+    <label>Depth of the layers <input type="range" name="depth" min="0" max="4" step="0.5"></label>
+    <label><input type="checkbox" name="color"> The colour pack (from the next start)</label>
+    <label>Volume <input type="range" name="volume" min="0" max="100" step="10"></label>
+    <label>On-screen buttons
+      <select name="touch"><option value="auto">When the screen is touched</option>
+        <option value="on">Always</option><option value="off">Never</option></select></label>
+    <label><input type="checkbox" name="fast_forward"> Fast forward (Tab, a gamepad's right trigger)</label>
+    <div class="buttons"><button value="close">Close</button></div>
+  </form>
+</dialog>
+<div id="message">Arrows · I J K L · X: A · Z: B · Q: L · W: R · Enter: Start · Backspace: Select · V: next view ·
+  Tab: fast forward · F1: settings</div>
+<script type="module" src="player.js"></script>
+</body>
+</html>
