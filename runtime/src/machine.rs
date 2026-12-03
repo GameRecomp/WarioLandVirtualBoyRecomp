@@ -15,8 +15,12 @@ use rc_hw::vip::Vip;
 use rc_hw::vsu::Vsu;
 
 pub const WRAM_SIZE: usize = 0x1_0000;
-/// Cartridge RAM kept (and saved) **(open: the game's real size and width)**.
+/// Cartridge RAM kept (and saved): its address range with both byte lanes. The game uses it eight
+/// bits wide, on even addresses (docs/SAVES.md) **(open: the real size)**.
 pub const SRAM_SIZE: usize = 0x1_0000;
+
+/// A cartridge RAM access (`RC_TRACE=sram`): cycle, pc, offset, value, whether written.
+pub type SramAccess = (u64, u32, u32, u8, bool);
 
 pub struct Machine {
     pub cpu: Cpu,
@@ -65,6 +69,8 @@ pub struct Machine {
     /// Times the hardware was caught up, and exceptions and interrupts taken ([`crate::idle`]).
     pub(crate) syncs: u64,
     pub(crate) exceptions: u64,
+    /// `RC_TRACE=sram`: the cartridge RAM's accesses.
+    pub sram_log: Option<Vec<SramAccess>>,
 }
 
 impl Machine {
@@ -107,6 +113,7 @@ impl Machine {
             misc_reads: 0,
             syncs: 0,
             exceptions: 0,
+            sram_log: None,
         };
         m.schedule();
         m
@@ -125,6 +132,9 @@ impl Machine {
             }
             6 => {
                 let o = a as usize & (SRAM_SIZE - 1);
+                if let Some(l) = &mut self.sram_log {
+                    l.push((self.cpu.cycles, self.cpu.pc, o as u32, self.sram[o], false));
+                }
                 u16::from_le_bytes([self.sram[o], self.sram[o + 1]])
             }
             7 => {
@@ -141,7 +151,13 @@ impl Machine {
             0 => self.vip.read8(a),
             2 => self.misc_read(a),
             5 => self.wram[a as usize & (WRAM_SIZE - 1)],
-            6 => self.sram[a as usize & (SRAM_SIZE - 1)],
+            6 => {
+                let o = a as usize & (SRAM_SIZE - 1);
+                if let Some(l) = &mut self.sram_log {
+                    l.push((self.cpu.cycles, self.cpu.pc, o as u32, self.sram[o], false));
+                }
+                self.sram[o]
+            }
             7 => self.rom[a as usize & self.rom_mask],
             _ => 0,
         }
@@ -166,7 +182,11 @@ impl Machine {
             2 => self.misc_write(a, v),
             5 => self.wram[a as usize & (WRAM_SIZE - 1)] = v,
             6 => {
-                self.sram[a as usize & (SRAM_SIZE - 1)] = v;
+                let o = a as usize & (SRAM_SIZE - 1);
+                if let Some(l) = &mut self.sram_log {
+                    l.push((self.cpu.cycles, self.cpu.pc, o as u32, v, true));
+                }
+                self.sram[o] = v;
                 self.sram_dirty = true;
             }
             _ => {}

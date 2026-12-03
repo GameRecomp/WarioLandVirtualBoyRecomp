@@ -43,6 +43,34 @@ fn use_lifted(machine: &mut rc_runtime::Machine) {
     let _ = machine;
 }
 
+/// `RC_POKE=N:ADDR=VALUE[/W],...`: writes VALUE (W bytes: 1, 2 or 4, default 1) at the CPU address
+/// ADDR before frame N (hexadecimal address and value, for research).
+fn pokes_from_env() -> Result<Vec<(u64, u32, u32, u8)>, String> {
+    let Ok(v) = std::env::var("RC_POKE") else {
+        return Ok(Vec::new());
+    };
+    let hex = |t: &str| u32::from_str_radix(t.trim_start_matches("0x"), 16);
+    v.split(',')
+        .filter(|i| !i.is_empty())
+        .map(|item| {
+            let bad = || format!("RC_POKE: {item:?} is not N:ADDR=VALUE[/W]");
+            let (n, rest) = item.split_once(':').ok_or_else(bad)?;
+            let (addr, rest) = rest.split_once('=').ok_or_else(bad)?;
+            let (value, width) = rest.split_once('/').unwrap_or((rest, "1"));
+            Ok((
+                n.parse().map_err(|_| bad())?,
+                hex(addr).map_err(|_| bad())?,
+                hex(value).map_err(|_| bad())?,
+                width
+                    .parse()
+                    .ok()
+                    .filter(|w| [1, 2, 4].contains(w))
+                    .ok_or_else(bad)?,
+            ))
+        })
+        .collect()
+}
+
 /// How the frames of an `RC_CHECK_LAYERS` run were shown.
 #[derive(Default)]
 struct LayerStats {
@@ -338,6 +366,9 @@ fn run() -> Result<(), String> {
         machine.lifted = None;
         machine.trace = Some(Default::default());
     }
+    if trace("sram") {
+        machine.sram_log = Some(Vec::new());
+    }
     if trace("misses") {
         if let Some(l) = &mut machine.lifted {
             l.misses = Some(Default::default());
@@ -359,7 +390,15 @@ fn run() -> Result<(), String> {
     let mut held = 0u16;
     let mut written_at = None;
     let mut layer_stats = LayerStats::default();
+    let pokes = pokes_from_env()?;
     loop {
+        for &(_, addr, value, width) in pokes.iter().filter(|p| p.0 == frame) {
+            match width {
+                1 => machine.write8(addr, value as u8),
+                2 => machine.write16(addr, value as u16),
+                _ => machine.write32(addr, value),
+            }
+        }
         let keys = held | script.keys(frame);
         machine.set_keys(keys);
         if record.is_some() {
@@ -458,6 +497,30 @@ fn run() -> Result<(), String> {
             for pc in m.iter().take(40) {
                 eprintln!("  miss {pc:08x}");
             }
+        }
+    }
+    if let Some(log) = &machine.sram_log {
+        // Runs of writes by the same code, one line each: frame, pc, first offset, count, values.
+        let frame_cycles = 20_000_000 / 50;
+        let mut i = 0;
+        while i < log.len() {
+            let (c, pc, o, _, w) = log[i];
+            let mut j = i + 1;
+            while j < log.len() && log[j].1 == pc && log[j].2 == log[j - 1].2 + 1 {
+                j += 1;
+            }
+            let vals: Vec<String> = log[i..j.min(i + 24)]
+                .iter()
+                .map(|w| format!("{:02x}", w.3))
+                .collect();
+            eprintln!(
+                "sram frame {} pc {pc:08x} {} {o:04x} x{}: {}",
+                c / frame_cycles,
+                if w { "write" } else { "read" },
+                j - i,
+                vals.join(" ")
+            );
+            i = j;
         }
     }
     if let Some(counts) = &machine.pc_counts {
