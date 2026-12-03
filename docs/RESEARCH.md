@@ -99,7 +99,10 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 - **Waiting**: 44 % of the session's instructions are one loop of four (a pointer loaded from the stack
   frame, a VIP status halfword through it, two bits tested, back while clear); it waits for the VIP.
   Skipped up to the next hardware event (`rc_runtime::idle`), 67 % of all cycles go by without running.
-  The next busiest wait counts its passes in a WRAM word (a store each pass) and is not skipped.
+  The next busiest wait counts its passes in a WRAM word (a store each pass); skipped too since, 80 % of
+  all cycles go by without running.
+- **No code in WRAM** in the sessions: every instruction the lifted code leaves to the interpreter is in
+  ROM, inside a block where an interrupt returned.
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 

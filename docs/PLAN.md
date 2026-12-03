@@ -109,7 +109,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] `tools/audit.sh`, `tools/hooks/` (pre-commit, commit-msg)
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
 - [ ] CI green on GitHub (not pushed yet)
-- [ ] SDL3 from source, linked statically (`--features sdl-static`), built and run here
+- [x] SDL3 from source, linked statically (`--features sdl-static`), built and run here (the program needs
+      only libc, libm and libgcc)
 - [x] Icon (`tools/icons/vbwarioland.svg`, a drawing of our own: no Nintendo artwork): the page's icon
 - [ ] The icon in the window (SDL, rasterised at build time), the macOS bundle and the Windows executable
 
@@ -159,7 +160,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] `recomp seeds`: the roots the traces add, in `games/vbwarioland/seeds.txt` (addresses only); with them
       the discovery finds all traced code without traces, and code lifted that way gives the same hashes
 - [ ] Traces of a whole playthrough (played by hand), seeds from them
-- [ ] Code copied to WRAM identified; jump tables by hint where traces miss targets
+- [x] Code copied to WRAM: none in the sessions (every interpreted instruction is in ROM, inside a block where
+      an interrupt returned); jump tables from the traces, kept as seeds **(open: the rest of the game)**
 - [x] `codemap.json` (regions, code runs, entries, blocks, jump targets, problems: offsets and counts only);
       coverage per 64 KiB region (code, run by the traces, fill, other) from `recomp discover`
 
@@ -192,8 +194,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       ends two passes alike with nothing else between, adds the passes up to the next hardware event at once;
       in the executor, so both modes skip alike; the recorded session's hashes and instruction count are
       unchanged, 67 % of its cycles skipped (CPU time a frame, lifted: about 1000 → 700 µs)
-- [ ] Per-block cycle batching, constant addresses resolved at lift time; the waiting loop that counts its
-      passes in WRAM (a store each pass) skipped too; the VIP's drawing (now the largest part, ~1.75 ms a frame)
+- [x] The waiting loop that counts its passes in WRAM skipped too: a straight body whose stored words and
+      what is computed from them are only moved and added to by immediates, with neither the branch's
+      flags nor any address depending on them, and that grow alike pass after pass, skips up to the next
+      event (stopping well short of a wrap or sign change); 80 % of the session's cycles skipped, hashes
+      and instruction count unchanged; CPU time a frame: lifted 0.57 ms, native 0.6, interpreter 1.35
+- [ ] Per-block cycle batching, constant addresses resolved at lift time; the VIP's drawing (now the largest
+      part, ~1.8 ms a frame)
 
 ### M6 – Platform
 
@@ -210,7 +217,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       renderer over the picture, as on the browser page; shown with the first touch (`touch = false`: never)
       **(open: checked on a touch screen; the right pad, which the game may not use)**
 - [ ] Gyros checked on devices: axes and signs per orientation, recentring **(open)**
-- [ ] Android: the surface made again when the app returns from the background; iOS likewise
+- [x] Android: the surface let go in the background and made again from the window's new handles in the
+      foreground (iOS keeps its layer) **(open: checked on a device)**
 - [ ] Windows, Linux, macOS checked by hand; the OpenGL backend where Vulkan, D3D12 and Metal are missing
 
 ### M6b – Layers and colour

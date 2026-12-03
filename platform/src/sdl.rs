@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 pub struct Window {
     window: *mut SDL_Window,
     handles: Handles,
+    /// Kept to make the surface again (Android takes it away in the background).
+    instance: wgpu::Instance,
     /// Dropped before the window (Drop).
     surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
@@ -168,6 +170,7 @@ impl Window {
         let mut w = Window {
             window,
             handles,
+            instance,
             surface: Some(surface),
             config,
             device,
@@ -303,6 +306,15 @@ impl Window {
                     if let Some(t) = &mut self.touch {
                         t.lift(ev.tfinger.fingerID.0);
                     }
+                } else if ty == SDL_EVENT_DID_ENTER_BACKGROUND {
+                    // Android destroys the native window behind the surface: let go of it.
+                    if cfg!(target_os = "android") {
+                        self.surface = None;
+                    }
+                } else if ty == SDL_EVENT_DID_ENTER_FOREGROUND {
+                    if self.surface.is_none() {
+                        self.remake_surface();
+                    }
                 } else if ty == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED {
                     self.reconfigure();
                 }
@@ -390,6 +402,36 @@ impl Window {
         }
         input.keys |= keypad::SIGNATURE;
         input
+    }
+
+    /// A new surface for the window as it is now (its native handles may be new), configured as
+    /// before; none when that fails (tried again at the next return to the foreground).
+    fn remake_surface(&mut self) {
+        let made = handles::get(self.window).and_then(|h| {
+            // SAFETY: as in `open`: the handles name SDL's window, which outlives the surface.
+            let s = unsafe {
+                self.instance
+                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+                        raw_display_handle: Some(h.display),
+                        raw_window_handle: h.window,
+                    })
+            }
+            .map_err(|e| e.to_string())?;
+            Ok((h, s))
+        });
+        match made {
+            Ok((h, s)) => {
+                // The Metal view (Apple) stays the one made at the start.
+                self.handles.display = h.display;
+                self.handles.window = h.window;
+                let (w, hgt) = pixel_size(self.window);
+                self.config.width = w;
+                self.config.height = hgt;
+                s.configure(&self.device, &self.config);
+                self.surface = Some(s);
+            }
+            Err(e) => eprintln!("the surface could not be made again: {e}"),
+        }
     }
 
     fn reconfigure(&mut self) {
