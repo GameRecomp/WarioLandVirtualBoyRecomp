@@ -210,24 +210,51 @@ fn place_per_eye_pictures(tags: &[u32], quads: &mut [Quad]) {
         if partners.is_empty() || lw * lh > 128 * 128 {
             continue;
         }
-        // Score each shift over a grid of the left picture's opaque pixels (every second one).
+        // A twin: a right-only picture of the same world, size and row with the same pixels (an
+        // object shown once per eye): its distance is the disparity.
+        let same = |r: &Quad| {
+            (0..l.h).all(|cy| {
+                let a = (usize::from(l.v) + usize::from(cy)) * ATLAS + usize::from(l.u);
+                let b = (usize::from(r.v) + usize::from(cy)) * ATLAS + usize::from(r.u);
+                tags[a..a + usize::from(l.w)] == tags[b..b + usize::from(l.w)]
+            })
+        };
+        let twin = partners
+            .iter()
+            .find(|r| r.world == l.world && r.w == l.w && r.h == l.h && r.y == l.y && same(r));
+        if let Some(r) = twin {
+            let d = i32::from(r.x) + i32::from(r.parallax) - lx0;
+            l.layers_shift = (d - 2 * i32::from(l.parallax)) as i16;
+            continue;
+        }
+        // Small pictures without a twin keep the world's depth.
+        if lw * lh < 256 {
+            continue;
+        }
+        // Up to 48 of the left picture's opaque pixels, spread over it, score each shift.
+        let mut points = Vec::new();
+        for cy in 0..lh {
+            for cx in 0..lw {
+                if opaque(l, i32::from(l.x) + cx, ly0 + cy) {
+                    points.push((cx, cy));
+                }
+            }
+        }
+        if points.is_empty() {
+            continue;
+        }
+        let step = points.len().div_ceil(48);
         let mut best = (0u32, 0i32);
         for d in -DISPARITY..=DISPARITY {
             let mut hits = 0u32;
-            for cy in (0..lh).step_by(2) {
-                for cx in (0..lw).step_by(2) {
-                    if !opaque(l, i32::from(l.x) + cx, ly0 + cy) {
-                        continue;
-                    }
-                    // The same point in the right eye, `d` pixels further right on screen.
-                    let sx = lx0 + cx + d;
-                    let sy = ly0 + cy;
-                    if partners
-                        .iter()
-                        .any(|r| opaque(r, sx - i32::from(r.parallax), sy))
-                    {
-                        hits += 1;
-                    }
+            for &(cx, cy) in points.iter().step_by(step) {
+                // The same point in the right eye, `d` pixels further right on screen.
+                let (sx, sy) = (lx0 + cx + d, ly0 + cy);
+                if partners
+                    .iter()
+                    .any(|r| opaque(r, sx - i32::from(r.parallax), sy))
+                {
+                    hits += 1;
                 }
             }
             if hits > best.0 || (hits == best.0 && d.abs() < best.1.abs()) {
