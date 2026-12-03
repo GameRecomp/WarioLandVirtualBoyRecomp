@@ -31,6 +31,19 @@ mod lifted {
     include!(concat!(env!("RC_GENERATED"), "/table.rs"));
 }
 
+/// iOS runs only code the program was signed with: the converter writes the game's code into this
+/// section of the program (`rc_convert::macho`), and a sideloading tool signs it. Zeros in the
+/// shell: 24 MiB, page aligned (the game's ARM64 code is well below that).
+#[cfg(target_os = "ios")]
+#[repr(C, align(16384))]
+struct CodeSection([u8; 24 << 20]);
+
+#[cfg(target_os = "ios")]
+#[used]
+#[allow(unsafe_code)] // a section of its own, which the converter fills
+#[unsafe(link_section = "__TEXT,__rcode,regular,pure_instructions")]
+static CODE_SECTION: CodeSection = CodeSection([0; 24 << 20]);
+
 /// The native code a package carries (`data/code-<target>.bin`, or `RC_NATIVE=file`), else the
 /// lifted Rust built in, unless `RC_MODE=interp` asks for the interpreter (`RC_MODE=rust`: no
 /// native code).
@@ -38,6 +51,26 @@ fn use_lifted(machine: &mut rc_runtime::Machine) {
     let mode = std::env::var("RC_MODE").unwrap_or_default();
     if mode == "interp" {
         return;
+    }
+    #[cfg(target_os = "ios")]
+    if mode != "rust" {
+        // Read through a volatile pointer: the compiler sees zeros in the static, the program file
+        // holds what the converter wrote.
+        let section: &'static [u8] = {
+            let p = std::ptr::addr_of!(CODE_SECTION.0);
+            #[allow(unsafe_code)]
+            // SAFETY: the static lives for the program; it is only read.
+            unsafe {
+                &*std::ptr::read_volatile(&p)
+            }
+        };
+        match machine.set_native_in_place(section) {
+            Ok(n) => {
+                eprintln!("native code in the program ({n} blocks)");
+                return;
+            }
+            Err(e) => eprintln!("native code in the program: {e}"),
+        }
     }
     #[cfg(not(target_family = "wasm"))]
     if mode != "rust" {

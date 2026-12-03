@@ -144,9 +144,8 @@ fn flush_instruction_cache(start: *const u8, len: usize) {
 #[cfg(not(target_arch = "aarch64"))]
 fn flush_instruction_cache(_: *const u8, _: usize) {}
 
-/// The dispatch table of a blob for this machine and `rom_len` bytes of ROM, the code copied into
-/// executable memory.
-pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
+/// A blob's header checked for this machine and ROM: (functions, blocks, code offset, code size).
+fn header(b: &[u8], rom_len: usize) -> Result<(usize, usize, usize, usize), String> {
     if b.get(..8) != Some(&MAGIC[..]) {
         return Err("not a code blob".into());
     }
@@ -168,13 +167,20 @@ pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
     }
     let (nf, nb) = (u32_at(b, 20)? as usize, u32_at(b, 24)? as usize);
     let (code_at, code_size) = (u32_at(b, 28)? as usize, u32_at(b, 32)? as usize);
-    let code = b
-        .get(code_at..code_at + code_size)
-        .ok_or("the code blob is cut short")?;
-    let mut map = memmap2::MmapMut::map_anon(code_size.max(1)).map_err(|e| e.to_string())?;
-    map[..code_size].copy_from_slice(code);
-    let map = map.make_exec().map_err(|e| e.to_string())?;
-    flush_instruction_cache(map.as_ptr(), code_size);
+    if code_at.saturating_add(code_size) > b.len() {
+        return Err("the code blob is cut short".into());
+    }
+    Ok((nf, nb, code_at, code_size))
+}
+
+/// The dispatch entries of a blob whose code is executable at `base`.
+fn entries(
+    b: &[u8],
+    nf: usize,
+    nb: usize,
+    base: *const u8,
+    code_size: usize,
+) -> Result<Vec<(u32, Code)>, String> {
     let mut funcs = Vec::with_capacity(nf);
     for i in 0..nf {
         let off = u32_at(b, 36 + i * 8 + 4)? as usize;
@@ -182,26 +188,81 @@ pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
             return Err("a function outside the code".into());
         }
         // SAFETY: `off` is inside the executable code, where the blob put a function of this
-        // signature (made by rc-emit-native for this target, checked above).
-        let f: NativeFn = unsafe { std::mem::transmute(map.as_ptr().add(off)) };
+        // signature (made by rc-emit-native for this target, checked by `header`).
+        let f: NativeFn = unsafe { std::mem::transmute(base.add(off)) };
         funcs.push(f);
     }
     let at = 36 + nf * 8;
-    let mut entries = Vec::with_capacity(nb);
+    let mut out = Vec::with_capacity(nb);
     for i in 0..nb {
         let offset = u32_at(b, at + i * 8)?;
         let fi = u32_at(b, at + i * 8 + 4)? as usize;
         let f = *funcs.get(fi).ok_or("a block of no function")?;
-        entries.push((offset, Code::Native(f)));
+        out.push((offset, Code::Native(f)));
     }
-    Ok(Lifted::with_code(rom_len, &entries, Some(Box::new(map))))
+    Ok(out)
+}
+
+/// The dispatch table of a blob for this machine and `rom_len` bytes of ROM, the code copied into
+/// executable memory.
+pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
+    let (nf, nb, code_at, code_size) = header(b, rom_len)?;
+    let code = &b[code_at..code_at + code_size];
+    let mut map = memmap2::MmapMut::map_anon(code_size.max(1)).map_err(|e| e.to_string())?;
+    map[..code_size].copy_from_slice(code);
+    let map = map.make_exec().map_err(|e| e.to_string())?;
+    flush_instruction_cache(map.as_ptr(), code_size);
+    let e = entries(b, nf, nb, map.as_ptr(), code_size)?;
+    Ok(Lifted::with_code(rom_len, &e, Some(Box::new(map))))
+}
+
+/// A blob that is executable where it is, for good (iOS: in the program's own code section,
+/// signed with it): run in place, nothing copied or mapped. The code is position independent.
+pub fn load_in_place(b: &'static [u8], rom_len: usize) -> Result<Lifted, String> {
+    let (nf, nb, code_at, code_size) = header(b, rom_len)?;
+    let e = entries(b, nf, nb, b[code_at..].as_ptr(), code_size)?;
+    Ok(Lifted::with_code(rom_len, &e, None))
+}
+
+/// The program's code section (iOS, `rc_convert::macho`): its directory names each blob by its
+/// target; the blob for `target`, if the converter put one there.
+pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8]> {
+    const SECTION_MAGIC: &[u8; 8] = b"RCCODES\0";
+    const ENTRY: usize = 72;
+    if section.len() < 12 || &section[..8] != SECTION_MAGIC {
+        return None;
+    }
+    let count = u32_at(section, 8).ok()? as usize;
+    (0..count).find_map(|i| {
+        let e = 12 + i * ENTRY;
+        let entry = section.get(e..e + ENTRY)?;
+        let name = &entry[..64];
+        let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(64)];
+        if name != target.as_bytes() {
+            return None;
+        }
+        let at = u32_at(entry, 64).ok()? as usize;
+        let len = u32_at(entry, 68).ok()? as usize;
+        section.get(at..at.checked_add(len)?)
+    })
 }
 
 impl Machine {
     /// Runs the native code of blob `b` where it has some (the interpreter elsewhere); the number
     /// of block starts.
     pub fn set_native(&mut self, b: &[u8]) -> Result<usize, String> {
-        let l = load(b, self.rom.len())?;
+        self.set_native_table(load(b, self.rom.len())?)
+    }
+
+    /// Runs the native code in the program's own section (iOS) for this machine, if the converter
+    /// put one there.
+    pub fn set_native_in_place(&mut self, section: &'static [u8]) -> Result<usize, String> {
+        let target = target_name().ok_or("this machine is no target")?;
+        let b = section_blob(section, target).ok_or("no code in the program")?;
+        self.set_native_table(load_in_place(b, self.rom.len())?)
+    }
+
+    fn set_native_table(&mut self, l: Lifted) -> Result<usize, String> {
         let n = l.blocks();
         self.lifted = Some(Box::new(l));
         Ok(n)

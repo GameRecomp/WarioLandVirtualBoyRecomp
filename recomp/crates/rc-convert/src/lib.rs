@@ -295,7 +295,8 @@ pub fn package_name(tpl: &Template<'_>) -> String {
 
 /// The package: the template's files (but the system marker), the dump as
 /// `data/VBWarioLand.vb`, the colour pack under its own name and the native code as
-/// `data/code-<target>.bin` (`code`: target name, blob; not for iOS, which runs only signed code).
+/// `data/code-<target>.bin` (`code`: target name, blob; iOS: in the program's own section, as it
+/// runs only signed code).
 pub fn package(
     tpl: &Template<'_>,
     rom: &[u8],
@@ -310,6 +311,25 @@ pub fn package(
             files.push((format!("{}code-{target}.bin", tpl.data), blob));
         }
     }
+    // iOS: the code goes into the program's own section (iOS runs only signed code).
+    let program = (tpl.system == "ios" && !code.is_empty())
+        .then(|| {
+            tpl.entries.iter().find(|e| {
+                !e.is_dir
+                    && e.name.starts_with("Payload/")
+                    && e.mode & 0o111 != 0
+                    && !e.name.ends_with(".png")
+            })
+        })
+        .flatten();
+    let filled = match program {
+        Some(p) => {
+            let named: Vec<(String, &[u8])> =
+                code.iter().map(|(t, b)| (t.to_string(), *b)).collect();
+            Some((p.name.clone(), macho::fill(&p.data, &named)?))
+        }
+        None => None,
+    };
     if let Some((name, bytes)) = colorpack {
         if name.contains('/') || name.contains('\\') {
             return Err(format!("{name}: a file name, not a path"));
@@ -340,6 +360,8 @@ pub fn package(
         }
         if e.is_dir {
             z.dir(&e.name).map_err(io)?;
+        } else if let Some((_, bytes)) = filled.as_ref().filter(|(n, _)| *n == e.name) {
+            z.file(&e.name, e.mode, bytes).map_err(io)?;
         } else {
             z.file(&e.name, e.mode, &e.data).map_err(io)?;
         }

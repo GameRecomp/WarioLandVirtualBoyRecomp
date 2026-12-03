@@ -262,7 +262,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       iOS's; loads and stores that hit WRAM in native code too. The recorded session gives the
       interpreter's frame hashes (also from an AppImage); CPU time a frame about 0.86 ms (interpreter 1.7,
       lifted Rust 0.7)
-- [ ] Native code on iOS (the code in the program's own section, `rc_convert::macho`); run on ARM64
+- [x] Native code on iOS: the shell reserves `__TEXT,__rcode` (24 MiB of zeros), the converter writes the
+      blob into it (`rc_convert::macho`), the runtime runs it in place (`load_in_place`); the iOS code
+      type-checked here
+- [ ] Native code run on ARM64 (Apple, Linux, Android, Windows) and iOS built by CI
 - [x] Templates (`recomp template`) and packages from them: AppImage (SquashFS writer of our own; runs
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the

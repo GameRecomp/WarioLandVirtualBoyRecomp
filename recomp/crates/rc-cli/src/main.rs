@@ -528,7 +528,7 @@ fn convert(args: &[String]) -> Result<(), String> {
     let pack_name = entry.map_or("colorpack.vbcp".to_string(), |e| e.file.clone());
     // The game's native code for each machine the system runs on (found by the seeds, no traces).
     let mut blobs: Vec<(&str, Vec<u8>)> = Vec::new();
-    if !no_code && tpl.system != "ios" {
+    if !no_code {
         let seeds = hit.game.discover.seed_list()?;
         let map = rc_discover::discover(&rom, &seeds, &rc_discover::trace::Trace::default());
         for &t in rc_emit_native::Target::for_system(&tpl.system) {
