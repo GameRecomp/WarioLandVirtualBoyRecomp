@@ -62,6 +62,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
 | `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
 | `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
+| `rc-emit-wasm` | `recomp/crates/rc-emit-wasm` | done | The code as a WebAssembly module for the browser player, made on the page. |
 | `rc-emit-native` | `recomp/crates/rc-emit-native` | done | Native code with Cranelift: blobs the converter makes and packages carry. |
 | `vbwarioland-save` | `games/vbwarioland-save` | done | `vbwlsave`, the save editor (SAVES.md). |
 

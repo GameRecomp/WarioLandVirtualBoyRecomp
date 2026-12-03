@@ -119,7 +119,7 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
         .ok_or_else(|| "the code blob is cut short".to_string())
 }
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", not(target_family = "wasm")))]
 fn flush_instruction_cache(start: *const u8, len: usize) {
     // ARM64 keeps instruction and data caches apart: clean, then invalidate, every line.
     let line = 4usize;
@@ -141,7 +141,7 @@ fn flush_instruction_cache(start: *const u8, len: usize) {
     }
 }
 
-#[cfg(not(target_arch = "aarch64"))]
+#[cfg(not(any(target_arch = "aarch64", target_family = "wasm")))]
 fn flush_instruction_cache(_: *const u8, _: usize) {}
 
 /// A blob's header checked for this machine and ROM: (functions, blocks, code offset, code size).
@@ -205,6 +205,7 @@ fn entries(
 
 /// The dispatch table of a blob for this machine and `rom_len` bytes of ROM, the code copied into
 /// executable memory.
+#[cfg(not(target_family = "wasm"))]
 pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
     let (nf, nb, code_at, code_size) = header(b, rom_len)?;
     let code = &b[code_at..code_at + code_size];
@@ -250,6 +251,7 @@ pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8
 impl Machine {
     /// Runs the native code of blob `b` where it has some (the interpreter elsewhere); the number
     /// of block starts.
+    #[cfg(not(target_family = "wasm"))]
     pub fn set_native(&mut self, b: &[u8]) -> Result<usize, String> {
         self.set_native_table(load(b, self.rom.len())?)
     }
@@ -260,6 +262,26 @@ impl Machine {
         let target = target_name().ok_or("this machine is no target")?;
         let b = section_blob(section, target).ok_or("no code in the program")?;
         self.set_native_table(load_in_place(b, self.rom.len())?)
+    }
+
+    /// The browser: runs the code module (`rc-emit-wasm`) whose functions the page put into the
+    /// function table from `table_base` on; `entries`: (ROM offset, function index) pairs from its
+    /// `rc.entries` section. The number of block starts.
+    #[cfg(target_family = "wasm")]
+    pub fn set_code_module(&mut self, entries: &[(u32, u32)], table_base: u32) -> usize {
+        let codes: Vec<(u32, Code)> = entries
+            .iter()
+            .map(|&(offset, f)| {
+                // SAFETY: on wasm32 a function pointer is a slot of the function table; the page
+                // put the module's function `f` (of this signature) into slot `table_base + f`.
+                let g: NativeFn = unsafe { std::mem::transmute((table_base + f) as usize) };
+                (offset, Code::Native(g))
+            })
+            .collect();
+        let l = Lifted::with_code(self.rom.len(), &codes, None);
+        let n = l.blocks();
+        self.lifted = Some(Box::new(l));
+        n
     }
 
     fn set_native_table(&mut self, l: Lifted) -> Result<usize, String> {

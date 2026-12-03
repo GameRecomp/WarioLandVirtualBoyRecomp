@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "rc-emit-wasm"
-description = "The game's code as a WebAssembly module (the converter page)"
+description = "The code map as a WebAssembly module that runs on the browser player's runtime, made on the page from the player's dump"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rc-abi.workspace = true
+rc-discover.workspace = true
+rc-v810.workspace = true
+wasm-encoder = { version = "0.263", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wasmparser = { version = "0.263", default-features = false, features = ["std", "validate", "features"] }
 
 [lints]
 workspace = true

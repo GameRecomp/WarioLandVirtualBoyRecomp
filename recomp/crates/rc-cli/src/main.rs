@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// The manifests built in, for a converter run outside a checkout.
-const BUILT_IN: &[&str] = &[include_str!("../../../../games/vbwarioland/game.toml")];
+const BUILT_IN: &[(&str, &str)] = &[(
+    include_str!("../../../../games/vbwarioland/game.toml"),
+    include_str!("../../../../games/vbwarioland/seeds.txt"),
+)];
 
 const USAGE: &str = "\
 recomp - Virtual Boy static recompiler
@@ -51,7 +54,7 @@ USAGE:
 fn catalog() -> Result<Catalog, String> {
     match Catalog::load_dir(Path::new("games")) {
         Ok(c) if !c.games.is_empty() => Ok(c),
-        _ => Catalog::from_texts(BUILT_IN),
+        _ => Catalog::from_texts_with_seeds(BUILT_IN),
     }
 }
 

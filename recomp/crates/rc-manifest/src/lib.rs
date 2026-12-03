@@ -255,6 +255,20 @@ impl Catalog {
         Ok(Catalog { games })
     }
 
+    /// Manifests with their seeds files' text (for programs that carry both built in: the
+    /// converter outside a checkout, the browser).
+    pub fn from_texts_with_seeds(texts: &[(&str, &str)]) -> Result<Catalog, Error> {
+        let games = texts
+            .iter()
+            .map(|(t, seeds)| {
+                let mut m = Manifest::parse(t)?;
+                m.add_seeds(seeds)?;
+                Ok(m)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Catalog { games })
+    }
+
     pub fn from_texts(texts: &[&str]) -> Result<Catalog, Error> {
         let games = texts
             .iter()

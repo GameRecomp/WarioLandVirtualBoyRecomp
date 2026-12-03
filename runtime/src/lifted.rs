@@ -18,7 +18,6 @@ pub type LiftedFn = fn(&mut Machine);
 #[derive(Clone, Copy)]
 pub enum Code {
     Rust(LiftedFn),
-    #[cfg(not(target_family = "wasm"))]
     Native(crate::native::NativeFn),
 }
 
@@ -28,7 +27,6 @@ impl Code {
     pub fn run(self, m: &mut Machine) {
         match self {
             Code::Rust(f) => f(m),
-            #[cfg(not(target_family = "wasm"))]
             Code::Native(f) => crate::native::call(f, m),
         }
     }
@@ -68,7 +66,6 @@ impl Lifted {
         for &(offset, f) in entries {
             let addr = match f {
                 Code::Rust(g) => g as usize,
-                #[cfg(not(target_family = "wasm"))]
                 Code::Native(g) => g as usize,
             };
             let k = *index.entry(addr).or_insert_with(|| {

@@ -5,15 +5,23 @@
      the player on a canvas for a few frames. -->
 <html><body><canvas id="c" width="768" height="448"></canvas>
 <script type="module">
-import init, { Emu, create } from '/pkg/vbwarioland_web.js';
+import init, { Emu, create, code_module } from '/pkg/vbwarioland_web.js';
+import { attachCode } from '/code.js';
 const post = (name, body) => fetch('/' + name, { method: 'POST', body });
 const log = (m) => post('log', String(m));
 try {
-  await init();
+  const wasm = await init();
   const rom = new Uint8Array(await (await fetch(new URLSearchParams(location.search).get('rom'))).arrayBuffer());
   const input = (await (await fetch('/traces/level1.txt')).text()).trim().split('\n').map((l) => parseInt(l, 16));
   const frames = Number(new URLSearchParams(location.search).get('frames') || 3500);
   const emu = new Emu(rom);
+  // The game's code as WebAssembly, unless ?interp asks for the interpreter.
+  if (!new URLSearchParams(location.search).has('interp')) {
+    const c0 = performance.now();
+    const code = code_module(rom);
+    const blocks = await attachCode(wasm, emu, code);
+    log(`code module: ${code.length} bytes, ${blocks} blocks, made in ${((performance.now() - c0) / 1000).toFixed(2)} s`);
+  }
   const t0 = performance.now();
   const hashes = [];
   for (let f = 0; f < frames; f++) {

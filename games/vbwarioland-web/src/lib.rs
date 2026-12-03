@@ -6,8 +6,10 @@
 //! sound [`Player::audio`] hands back.
 //!
 //! No JSPI is needed: the runtime returns from a frame with nothing of the guest on the host's
-//! stack (lifted code never nests guest calls), so a frame is a plain call. The game runs on the
-//! interpreter here until the converter page makes its code as WebAssembly (`rc-emit-wasm`).
+//! stack (lifted code never nests guest calls), so a frame is a plain call. The game's code comes
+//! as a WebAssembly module made here from the dump ([`code_module`], `rc-emit-wasm`), which the
+//! page puts into this module's function table ([`Player::attach_code`]); without it the
+//! interpreter runs.
 #![cfg(target_family = "wasm")]
 
 use rc_hw::scene::Scene;
@@ -55,6 +57,35 @@ pub fn is_colorpack(bytes: &[u8]) -> bool {
         .is_some_and(|c| c.identify_colorpack(bytes).is_some())
 }
 
+/// The game's code as a WebAssembly module (`rc-emit-wasm`), found in the dump by the manifest's
+/// seeds; `undefined` when the dump is not the pinned one.
+#[wasm_bindgen]
+pub fn code_module(rom: &[u8]) -> Option<Vec<u8>> {
+    let seeds = include_str!("../../vbwarioland/seeds.txt");
+    let c = rc_manifest::Catalog::from_texts_with_seeds(&[(MANIFEST, seeds)]).ok()?;
+    let hit = c.identify(rom)?;
+    let seeds = hit.game.discover.seed_list().ok()?;
+    let map = rc_discover::discover(rom, &seeds, &rc_discover::trace::Trace::default());
+    Some(rc_emit_wasm::compile(rom, &map))
+}
+
+/// The code module's entries (its `rc.entries` section: ROM offset and function index pairs) on
+/// the machine, its functions in the table from `table_base` on; the number of block starts.
+fn attach(machine: &mut Machine, entries: &[u8], table_base: u32) -> usize {
+    let list: Vec<(u32, u32)> = entries
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| {
+            (
+                u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+                u32::from_le_bytes([c[4], c[5], c[6], c[7]]),
+            )
+        })
+        .collect();
+    machine.set_code_module(&list, table_base)
+}
+
 /// The game without a picture, for tests: frame hashes to compare with the native runtime's.
 #[wasm_bindgen]
 pub struct Emu {
@@ -86,6 +117,11 @@ impl Emu {
             m.cpu.cycles,
             m.vip.status()
         )
+    }
+
+    /// Runs the code module (see [`attach`]); the number of block starts.
+    pub fn attach_code(&mut self, entries: &[u8], table_base: u32) -> usize {
+        attach(&mut self.machine, entries, table_base)
     }
 
     /// One display frame with these buttons; the hash of both eyes' frame buffers (hex).
@@ -198,6 +234,11 @@ pub async fn create(
 
 #[wasm_bindgen]
 impl Player {
+    /// Runs the code module the page put into the table (see [`attach`]); the number of blocks.
+    pub fn attach_code(&mut self, entries: &[u8], table_base: u32) -> usize {
+        attach(&mut self.machine, entries, table_base)
+    }
+
     /// One display frame of the game (20 ms) with these buttons held (`rc_hw::keypad` bits).
     pub fn frame(&mut self, keys: u16) {
         self.machine.set_keys(keys | rc_hw::keypad::SIGNATURE);

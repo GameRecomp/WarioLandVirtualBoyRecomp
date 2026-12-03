@@ -18,10 +18,13 @@ rc-colorpack.workspace = true
 rc-hw.workspace = true
 rc-runtime.workspace = true
 rc-render.workspace = true
+rc-discover.workspace = true
+rc-emit-wasm.workspace = true
 wgpu = { workspace = true, features = ["webgl"] }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
-[lints]
-workspace = true
+# Not the workspace's lints: the code module's functions are reached through the function table.
+[lints.rust]
+unsafe_code = "deny"

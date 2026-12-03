@@ -285,7 +285,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (234 frames a second on the interpreter)
 - [x] Pages workflow publishes the page (no templates yet)
 - [ ] Played by hand in Chrome and Firefox, on a phone with its gyro
-- [ ] `rc-emit-wasm`: the game's code made as WebAssembly on the page from the player's dump
+- [x] `rc-emit-wasm`: the game's code made as WebAssembly on the page from the player's dump (0.6 s in
+      Firefox), sharing the player module's memory and function table (`web/code.js`); register
+      operations, forward branches and WRAM in the module, the rest through the runtime's helpers as
+      native code does; the session's frame hashes as the native interpreter's, 233 frames a second
+      against 192 interpreted. The converter outside a checkout and the page carry the seeds built in
 - [ ] The converter page: packages for every system of `platforms.json` (M7)
 
 ### M9 – Release v1.0

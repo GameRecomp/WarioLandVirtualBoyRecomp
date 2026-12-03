@@ -3,7 +3,8 @@
 // both and the save in the browser's storage (OPFS), runs the game at 50 Hz, draws at the
 // display's rate with the tilt, plays the sound. The module `pkg/vbwarioland_web.js` is the
 // runtime, the hardware and the renderer (tools/build-web).
-import init, { create, identify, colorpack, is_colorpack } from './pkg/vbwarioland_web.js';
+import init, { create, identify, colorpack, is_colorpack, code_module } from './pkg/vbwarioland_web.js';
+import { attachCode } from './code.js';
 
 const $ = (id) => document.getElementById(id);
 const KEYS = {
@@ -28,7 +29,7 @@ async function sha256(bytes) {
 }
 
 // ---- setup ----
-await init();
+const wasm = await init();
 const pack = JSON.parse(colorpack());
 $('pack-source').href = pack.source;
 $('pack-license').textContent = pack.license;
@@ -116,6 +117,8 @@ $('play').onclick = async () => {
     };
     size(); addEventListener('resize', size);
     const player = await create(canvas, rom, colors, await load('save.sav'));
+    // The game's code as WebAssembly (else the interpreter runs).
+    try { await attachCode(wasm, player, code_module(rom)); } catch (e) { console.warn('code module:', e); }
     const audio = await sound(player.audio_rate());
     const held = new Set();
     addEventListener('keydown', (e) => {
