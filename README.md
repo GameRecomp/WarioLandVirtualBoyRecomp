@@ -32,14 +32,15 @@ layers ([docs/RENDERING.md](docs/RENDERING.md)) and shows them:
   gyro, or move the mouse.
 
 Colour comes from the hand-painted colour pack of [VBoyColor](https://github.com/yuk27/VBoyColor) (GPL-3.0).
-It is not part of this project or its downloads: the converter fetches it for you from VBoyColor's repository
-(`recomp colorpack fetch`, or the converter page by itself), or you pick the `.vbcp` file yourself.
+It is not part of this project or its downloads: `recomp colorpack fetch` or the browser page downloads it
+for you from VBoyColor's repository and checks it, or you pick the `.vbcp` file yourself.
 
 ## State
 
-**In development.** The game runs from your dump natively (lifted to native code, identical frame for
-frame to the interpreter) and in the browser, in colour, with sound, in every view. The converter and
-the packages for each system come next. See [docs/PLAN.md](docs/PLAN.md).
+**In development, not released yet.** The game runs from your dump natively and in the browser, in colour,
+with sound, in every view: on the interpreter, or (built by a developer) lifted to native code that gives
+the interpreter's pictures frame for frame. The converter makes packages for Linux, Windows and macOS;
+native code in packages, Android, iOS and a whole playthrough are next. See [docs/PLAN.md](docs/PLAN.md).
 
 ## For developers
 

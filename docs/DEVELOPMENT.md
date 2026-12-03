@@ -27,13 +27,9 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
 ## Commands
 
 ```sh
-cargo run -p rc-cli -- info orig/*.vb                 # header facts and the manifest match
-cargo run -p rc-cli -- identify orig/*                # which pinned dump or colour pack a file is
-cargo run -p rc-cli -- colorpack fetch                # the pinned colour pack into orig/ (curl, checked)
-cargo run -p rc-cli -- colorpack info orig/*.vbcp     # what a pack holds
 cargo run -p vbwarioland                              # the shell: finds the dump and the pack, opens the window
-cargo run -p vbwarioland -- --check                   # identify both and stop
-cargo run -p vbwarioland -- --view anaglyph           # or left, right, side-by-side, cross-eyed, layers
+cargo run --release -p vbwarioland -- --view anaglyph # or left, right, side-by-side, cross-eyed, layers
+cargo run -p vbwarioland -- --check                   # identify the dump and the pack and stop
 tools/audit.sh                                        # what the pre-commit hook runs
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo test --workspace -- --ignored                   # tests that read orig/
@@ -41,22 +37,49 @@ cargo clippy --target wasm32-unknown-unknown -p rc-web -p vbwarioland-web -p rc-
   -p rc-manifest -p rc-platform --no-default-features -- -D warnings   # the browser side
 ```
 
-Discovery and lifting (M2, M3): record a session and its trace, build the code map, lift it, build the
-shell with it, and compare it with the interpreter:
+With `generated/` present, clippy and the tests also compile the lifted code; `RC_NO_GENERATED=1` leaves it
+out, as CI does.
+
+### `recomp` (crate `rc-cli`)
+
+| Command | Does |
+|---------|------|
+| `recomp identify FILE...` | which pinned dump or colour pack each file is |
+| `recomp info ROM` | header facts, CRC-32, SHA-256 and whether the manifest pins it |
+| `recomp colorpack fetch [--dest DIR] [GAME]` | downloads the pinned colour pack (curl), checks size and SHA-256; default `orig/` |
+| `recomp colorpack info PACK` | what a `.vbcp` holds: tiles, painted pixels, the ROM it was made for |
+| `recomp discover [--trace FILE]... ROM` | the code map's size and problems (the manifest's seeds are always used) |
+| `recomp seeds --trace FILE... ROM` | writes `games/<game>/seeds.txt`: the roots the traces add |
+| `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
+| `recomp convert ROM --system S --shell TEMPLATE [--colorpack FILE \| --no-colorpack] [--out DIR]` | a package zip for S: `linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos` |
+| `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
+
+`recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
+
+### Discovery and lifting (M2, M3)
+
+Record a session and its trace, make the seeds, lift, build the shell with the lifted code, and compare it
+with the interpreter:
 
 ```sh
 RC_RECORD=traces/s.txt cargo run --release -p vbwarioland            # play; the buttons are recorded
 RC_INPUT=@traces/s.txt RC_TRACE=code RC_TRACE_OUT=traces/s-code.txt RC_FRAMEHASH=traces/s-interp.hash \
-  cargo run --release -p vbwarioland -- --headless --frames N         # the trace and the reference
+  cargo run --release -p vbwarioland -- --headless --frames N         # the trace and the reference hashes
 cargo run --release -p rc-cli -- discover --trace traces/s-code.txt orig/*.vb
-cargo run --release -p rc-cli -- lift --trace traces/s-code.txt orig/*.vb   # generated/ (never commit)
+cargo run --release -p rc-cli -- seeds --trace traces/s-code.txt orig/*.vb  # games/vbwarioland/seeds.txt
+cargo run --release -p rc-cli -- lift orig/*.vb                     # from the seeds; generated/ (never commit)
+cargo build --release -p vbwarioland                                # about 20 s with the lifted code
 RC_INPUT=@traces/s.txt RC_FRAMEHASH=/tmp/l.hash RC_TRACE=misses \
   cargo run --release -p vbwarioland -- --headless --frames N && cmp /tmp/l.hash traces/s-interp.hash
 ```
 
-Without `generated/` (or with `RC_NO_GENERATED=1`, as CI) the shell runs the interpreter.
+The frame hashes of a recorded session must be identical lifted (`RC_MODE` unset) and interpreted
+(`RC_MODE=interp`) after every change to the runtime, the hardware or the lifter. Without `generated/` (or with
+`RC_NO_GENERATED=1`) the shell runs the interpreter; the build warns when `game.toml` changed since the lift.
 
-Packages (M7): a template is the shell built without lifted code (as the release workflow does, with
+### Packages (M7)
+
+A template is the shell built without lifted code (the release workflow builds one per system, with
 `--features sdl-static`); `recomp convert` puts your dump and colour pack beside it:
 
 ```sh
@@ -64,17 +87,19 @@ RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p
 cargo run --release -p rc-cli -- convert orig/*.vb --system linux --shell target/template/dist/vbwarioland --out out
 ```
 
-The browser player (M8): `tools/build-web SITE` assembles the page and the module (needs
-`wasm-bindgen-cli` 0.2.130; `PROFILE=release` for a quicker build), served from any static server on
-`localhost` or https (OPFS and `crypto.subtle` need a secure context). `tools/web-test/run [FRAMES]`
-replays `traces/level1.txt` in headless Firefox and compares its frame hashes with
-`traces/level1-interp.hash`.
+Unpack the zip with a tool that keeps file modes (`unzip`); the program finds the dump and the pack in
+`data/` beside itself.
 
-`recomp disasm ROM ADDR [COUNT]` prints the code at a CPU address (hex). Disassembly is for looking only:
-never commit, paste or upload it (CONTRIBUTING.md).
+### The browser player (M8)
 
-Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (M7),
-`tools/build-web` (M8).
+```sh
+tools/build-web SITE          # the page and the module (wasm-bindgen-cli 0.2.130; PROFILE=release: quicker)
+python3 -m http.server -d SITE 8000   # any static server on localhost or https (OPFS, crypto.subtle)
+tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed, hashes against level1-interp.hash
+```
+
+The test needs `traces/level1.txt` and `traces/level1-interp.hash` (a recorded session and its interpreted
+hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox reads only the home directory).
 
 ## Run options
 
@@ -102,7 +127,7 @@ Planned (docs/PLAN.md): `discover` (M2), `lift` (M3), `convert` and `template` (
 | `RC_PROFILE=1` | where a frame's time goes |
 | `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |
 | `RC_NO_GENERATED=1` (build) | build without `generated/` |
-| `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory) |
+| `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory); headless runs read and write neither unless it is set |
 
 ## Settings
 
@@ -121,9 +146,24 @@ forward; a gamepad's gyro tilts the layers.
 
 ## Testing
 
-- Unit tests per crate (`cargo test --workspace`), no game data needed. The renderer's test draws on a real
-  adapter (software ones count) and skips without one.
+- Unit tests per crate (`cargo test --workspace`), no game data needed: the decoder, the ALU's flags,
+  hand-assembled programs on the interpreter (arithmetic, memory, calls, exceptions, the FPU, bit strings,
+  interrupts waking `HALT`), the timer, the pad, the VSU, the VIP (its layers composed equal its frame buffers
+  for every world type), the scene, the colour pack reader, the manifest, the discovery, the emitter, the zip,
+  the settings. The renderer's test draws both eyes on a real adapter (software ones count) and compares them
+  with the reference; it skips without an adapter.
 - Tests that need the dump or the colour pack are `#[ignore]`d and read them from `orig/`:
   `cargo test --workspace -- --ignored`.
-- From M1: test programs on the interpreter; from M3: difftests and frame-hash comparisons, lifted against
-  interpreted; from M6b: each eye from the layers against the VIP's frame buffers over a recorded session.
+- Frame hashes of recorded sessions: lifted against interpreted natively, and the browser against native
+  (`tools/web-test/run`). The sessions and hashes stay in `traces/` (local).
+- Open: public test programs for the V810 and the VIP; each eye from the layers against the frame buffers over
+  a whole recorded session.
+
+## Continuous integration
+
+- `ci.yml` (every push): the audit; fmt, clippy and the tests on Linux, Windows and macOS with SDL3 built from
+  source (a software Vulkan on Linux for the renderer's test); clippy for the browser's crates; and that the
+  colour pack's pinned URL still serves the same file with CORS.
+- `pages.yml` (pushes to `main`): `tools/build-web` and GitHub Pages.
+- `release.yml` (version tags): the templates (no lifted code, SDL3 static) and `recomp` for each system,
+  attached to the release.

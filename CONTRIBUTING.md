@@ -30,9 +30,9 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
 8. **Colour packs are clean-room.** VBoyColor (GPL-3.0) makes the `.vbcp` format; this project is MIT. Learn
    the format only from its public description and from measuring pack files, never from VBoyColor's code,
    and write down how each finding was measured ([docs/RESEARCH.md](docs/RESEARCH.md)).
-9. **Tests go with the change.** The lifter gets difftests against the interpreter, the hardware gets unit
-   tests and test program runs, the renderer is compared with the reference compositor, the manifest is
-   covered by the consistency test.
+9. **Tests go with the change.** Changes to the runtime, the hardware or the lifter keep the frame hashes of
+   a recorded session identical lifted and interpreted (docs/DEVELOPMENT.md); the hardware gets unit tests,
+   the renderer is compared with the reference compositor, the manifest is covered by the consistency test.
 
 ## Style
 

@@ -37,9 +37,10 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
 The pack is served from raw.githubusercontent.com with `Access-Control-Allow-Origin: *` and its full size
 (checked 2026-12-02), byte-identical to a copy the maintainer had.
 
-## The hardware (to be measured against the game in M1)
+## The hardware
 
-Known from public documentation, to be confirmed by the interpreter and test programs:
+From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), implemented in `rc-hw` and
+`rc-runtime`, and confirmed so far only as far as the game runs on it (no public test programs yet):
 
 - CPU: NEC V810 core (the NVC) at 20 MHz, 32 registers, instructions of 16 and 32 bits, a single-precision
   FPU, bit-string instructions, a 1 KiB instruction cache. Interrupt levels 0 (keypad) to 4 (VIP), vectors
@@ -49,36 +50,49 @@ Known from public documentation, to be confirmed by the interpreter and test pro
 - VIP: two frame buffers per eye, 2048 characters, 14 background segments of 64 × 64 cells, 32 worlds,
   1024 objects in four groups, four background and four object palettes, three brightness levels.
 - VSU: five wave channels (32 samples of 6 bits; the fifth with sweep and modulation) and a noise channel.
-- Keypad bits (`rc_hw::keypad`): from public documentation **(open: checked by the game in M1)**.
+- Keypad bits (`rc_hw::keypad`): Start, A, the left pad's up and right work as documented in the game's menus
+  and the first level; the others **(open)**.
+- What the documentation leaves open and the implementation assumes: the FPU's and bit strings' cycle
+  counts, wait states, what a word access to the 16-bit bus does (two halfword accesses here), the cartridge
+  RAM's organisation (64 KiB of plain bytes here), the exact drawing time (a fixed 2.8 ms here), the
+  brightness against the LEDs **(open)**.
 
 ## The game on the interpreter
 
-- 2026-12-03: boots from the reset vector, clears its memory, turns the display on (`DPCTRL`: display,
-  sync, refresh) and drawing (`XPCTRL`), and shows the precaution screen; Start leads to the automatic-pause
+- 2026-12-03: boots from the reset vector, clears its memory, turns the display on (`DPCTRL`: display and
+  sync) and drawing (`XPCTRL`), and shows the precaution screen; Start leads to the automatic-pause
   option and the file select (scripted presses). `FRMCYC` is 0 (a game frame every display frame); the
   brightness registers are A 21, B 64, C 48 at first, A 32, B 80, C 48 later. The menus use the four object
   groups and some 160–190 layer quads.
 - **The sound driver runs in the timer interrupt**: the game sets the timer to 200 ticks of 100 µs (one
   interrupt every 20 ms), and its handler first writes `TCR` with the interrupt disabled (that acknowledges
   it), drives the VSU's six channels and enables the interrupt again. It never uses Z-Stat-Clr.
-- The interpreter runs about 300 frames a second here (release build), some 145 000 instructions a frame.
+- The interpreter runs some 170–300 frames a second here (release build, by scene), about 147 000
+  instructions a frame in the first level.
 - Entering a file: the title takes A or Start, the file select Up (or Start) on the left pad; the story
   scene follows, then the first level's cave (timer from 20:00).
 - **Code (first trace, into the first level)**: all of it runs in the `0xFFF…` mirror of the ROM; 22 279
-  instructions executed, 337 call targets, one jump table site (in the trace), only the timer interrupt
-  enters (the game does not enable VIP interrupts there). The discovery finds 59 028 instructions
-  (195 KB), 17 121 blocks and 615 entries with no problems.
-- **Speed (lifted, release, the recorded session)**: 530 frames a second; per frame about 0.5 ms the
-  game's code, 0.8 ms drawing, 0.4 ms colours.
+  instructions executed, 337 call targets, 80 `JMP [reg]` sites (other than returns) with 192 targets, only
+  the timer interrupt enters (`INTENB` stays 0: the game uses no VIP interrupt there). The discovery finds
+  59 028 instructions (195 KB), 17 121 blocks and 615 entries with no problems; with the 193 seeds of
+  `seeds.txt` it finds the same without traces.
+- **Instructions used** (the executed addresses, decoded): no floating point, no bit strings, no `HALT`,
+  `TRAP` or `CAXI`; `DIV`/`DIVU` at 106 places, `MUL` at 29, `LDSR` at 2, one `RETI`, one `CLI`, one `SEI`. The
+  game waits by polling, not with `HALT` (relevant for skipping idle time, M5).
+- **Speed (the recorded session, 3500 frames, release build)**: lifted about 480–530 frames a second (from
+  about 240 before the measures of M5), the interpreter about 170–260; per frame about 0.5 ms the game's code,
+  0.8 ms drawing, 0.4 ms colours (`RC_PROFILE`). In Firefox (WebAssembly, interpreter) 234 frames a second.
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 
 ## Open questions (docs/PLAN.md)
 
 1. **Drawing (open).** Does the game draw into the frame buffers with the CPU? Which world modes does it use
-   (H-bias, affine)? Does it draw pictures per eye (its title is said to)?
+   (H-bias, affine)? Does it draw pictures per eye (its title is said to)? Does it change world attributes
+   while the hardware draws?
 2. **Saves (open).** The size and data width of the cartridge RAM and how the game saves.
-3. **Code (open).** Which instructions it uses (FPU, bit strings), code copied to WRAM, jump tables.
+3. **Code (answered in part).** The instructions it uses and its jump tables, as far as traced (above);
+   code copied to WRAM, and the rest of the game, **(open)**.
 4. **Timing (open).** The exact display rate (about 50 Hz) and the VIP timing the game depends on.
 5. **Colour packs (open).** The sections after the tile records (above).
 6. **Save states (open).** Is there a point each frame where the host stack is empty?

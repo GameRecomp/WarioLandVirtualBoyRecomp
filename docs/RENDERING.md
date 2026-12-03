@@ -7,41 +7,54 @@ parallax each. This project keeps that structure all the way to the screen.
 
 ## The VIP's output: a scene of layers
 
-`rc_hw::scene::Scene`, made by the VIP each frame:
+`rc_hw::scene::Scene`, made by the VIP for the frame on display:
 
 | Field | Meaning |
 |-------|---------|
-| `atlas` | 2048 × 2048 RGBA: the frame's layer pictures, packed; shared between frames when nothing changed |
+| `atlas` | 2048 × 2048 RGBA (shared through an `Arc`): the frame's layer pictures, packed in shelves |
+| `atlas_rows` | the rows in use (the renderer uploads only those) |
 | `quads` | back to front: a rectangle of the atlas, where it goes on screen with no parallax, its `parallax`, which eyes show it, the world it comes from |
-| `background` | what shows where no layer does (the VIP's background colour) |
+| `background` | what shows where no layer does (the colour of `BKCOL`) |
 
-What becomes a quad:
+How the VIP makes it (`rc_hw::vip`): it draws every world of a game frame **into an image of its own per eye**
+(clipped to the screen), composites that image into the frame buffer and keeps it as a layer. So the layers
+come from exactly the pixels the frame buffers get.
 
-- **A normal world**: its window, one quad with the world's parallax (`GP`). The source parallax (`MP`) is
-  already in the picture, as the hardware samples the background map.
-- **H-bias and affine worlds**: lines are shifted (H-bias) or sampled (affine) differently per eye, so one
-  quad per eye, each with parallax 0 and the eye's own picture.
-- **Object worlds**: one quad per object, each with its own parallax (`JP`), so objects at different depths
-  in one world are separate layers.
-- **A frame the CPU drew itself** into the frame buffers (or anything the VIP model cannot split): the frame
-  buffers as one quad per eye.
-- **Per-eye pictures** (a left-only world next to a right-only partner): one quad per eye, as drawn; for
-  the layers view their depth comes from their disparity **(open, M6b)**.
+- **Normal and H-bias worlds**: the eye's window at `GX ∓ GP` shows the background from `MX ∓ MP` (plus the
+  row's H-bias offset). The content's disparity is therefore `GP − MP`: the quad gets that parallax and sits at
+  `GX ∓ MP`, so each eye lands where the hardware puts it. When both eyes' images are equal, one quad serves
+  both.
+- **Affine worlds**: per eye images (each row's parameters and its own `MP`), parallax `GP`.
+- **Object worlds**: one 8 × 8 quad per object with its own parallax (`JP`), for the eyes it is on.
+- **A frame the CPU wrote into the frame buffers itself** (or one whose layers did not fit the atlas): the two
+  frame buffers as one quad per eye.
+- **Per-eye pictures** (a left-only world beside a right-only partner) come out as one quad per eye; in the
+  layers view only the left one shows, at its own depth **(open: a depth from their disparity)**.
 
-`scene::compose(scene, eye)` is the reference: the picture of one eye as the hardware composes it. It must
-equal the VIP's frame buffer (M6b test) and the renderer must equal it at 1× (`rc-render`'s test, on a real
-adapter, passing since M0).
+Pixels are first kept as **tags** (`vip::tag`): drawn or not, the frame buffer value (0–3), and for pixels
+from a character the character and its texel after flipping. They become colours when the frame is shown
+(`Vip::scene`), only inside the quads, with the brightness registers in effect then:
+
+- a frame buffer value's light level is 0, `BRTA`, `BRTB` or `BRTA + BRTB + BRTC`; the red is
+  `min(255, 2 × level)` **(open: the scale against the hardware's LEDs, the column table and `REST`)**;
+- a texel the colour pack paints takes the pack's colour times `level / brightest level seen for that value`,
+  so fades darken the colours as they darken the red **(open: the pack's reference brightness)**.
+
+`scene::compose(scene, eye)` is the reference picture of one eye. The VIP's unit tests check that it equals
+the frame buffers for every world type, with parallax, H-bias, affine worlds and objects; `rc-render`'s test
+checks the renderer against it at 1× on a real adapter.
 
 ## The renderer (`rc-render`, wgpu)
 
-One render pipeline, one instanced quad per layer rectangle; the fragment shader reads the atlas texel for
-texel (`textureLoad`, no filtering) and discards alpha 0. Per pass a uniform holds the shift a parallax unit
-causes and the eye mask. Views:
+One render pipeline, one instanced quad per layer rectangle (the background first, as a solid quad); the
+fragment shader reads the atlas texel for texel (`textureLoad`, no filtering) and discards alpha 0. Per pass
+a uniform holds the shift a parallax unit causes and the eye mask. The pictures keep their proportions in the
+target (black around them), or whole multiples (`integer_scale`). Views:
 
 | View | Passes |
 |------|--------|
 | `left`, `right` | one eye, shift ∓1 per parallax unit: exactly the hardware's picture |
-| `anaglyph` | left eye into red, right eye into green and blue (pipelines with write masks), each as its brightness |
+| `anaglyph` | left eye into red, right eye into green and blue (pipelines with write masks), each as its brightest channel |
 | `side-by-side`, `cross-eyed` | both eyes, each in its own viewport (for VR viewers and free viewing) |
 | `layers` (default) | one picture from the middle: each quad moved by `parallax × depth × tilt` on both axes |
 
@@ -50,8 +63,14 @@ a gamepad's gyro or the mouse (right button held), far layers and near objects m
 them, as with parallax wallpapers. Tilt is the gyro's integral pulled back to the centre (`rc_platform::tilt`),
 so the picture settles when the device is held still and drift never adds up.
 
-**Pacing**: the game runs at the VIP's ~50 Hz; the window presents at the display's rate (FIFO). A game frame
-is presented as many times as the display refreshes during its 20 ms, each time with the current tilt.
+**Pacing**: the game runs at the VIP's 50 Hz; the window presents at the display's rate (FIFO). A game frame
+is presented as many times as the display refreshes during its 20 ms, each time with the current tilt. The
+browser does the same with `requestAnimationFrame`.
+
+**Tilt sources**: natively the device's gyro (phones, tablets; axes by the display's orientation **(open:
+checked on devices)**), a gamepad's gyro, or the mouse with the right button held; in the browser
+`DeviceOrientationEvent` (relative to a rest position that follows slowly) or the mouse button held on the
+picture. `RC_RENDER_SHOT` with `RC_TILT` draws a frame offscreen in any view and tilt (DEVELOPMENT.md).
 
 Later (M6b, if worth it): layers drawn larger than 1× (the characters sampled on the GPU) so that tilt moves
 them in sub-pixel steps without blur.

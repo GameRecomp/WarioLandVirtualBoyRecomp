@@ -3,25 +3,31 @@
 ## Overview
 
 ```
- your cartridge dump         recompiler (Rust, recomp/)                     build (cargo, Rust only)
- ───────────────────         ───────────────────────────────────            ───────────────────────────────
- Wario Land.vb ──► identify ─► discover ─────► lift ────► emit Rust ───►   generated/vbwarioland/*.rs
-  (orig/, yours)   rc-manifest  rc-discover    rc-v810    rc-emit-rust      + runtime/ + hw/ + render/
-                   rc-vb          ▲                                         + platform/ + games/vbwarioland/
-                                  └── run traces (traces/, from the interpreter)         │
-                 games/vbwarioland/game.toml (hashes, colour pack URL, seeds)            ▼
-                                                                            native program (SDL3 + wgpu)
- colour pack: recomp colorpack fetch ─► orig/*.vbcp ─► rc-colorpack ─► the VIP's layers in colour
+ your cartridge dump        recompiler (Rust, recomp/)                       build (cargo, Rust only)
+ ───────────────────        ───────────────────────────────────              ─────────────────────────────
+ Wario Land.vb ──► identify ─► discover ───────► lift ──────► emit Rust ──►  generated/vbwarioland/*.rs
+  (orig/, yours)  rc-manifest  rc-discover       rc-v810      rc-emit-rust     + runtime/ hw/ render/
+                  rc-vb          ▲      ▲                                      + platform/ games/vbwarioland/
+                                 │      └── seeds.txt (recomp seeds, committed: addresses only)    │
+                                 └── run traces (traces/, from the interpreter, local only)        ▼
+                games/vbwarioland/game.toml (hashes, colour pack URL, seeds file)     native program
+                                                                                       (SDL3 I/O + wgpu)
+ colour pack:  recomp colorpack fetch ─► orig/*.vbcp ─► rc-colorpack ─► the VIP's layers in colour
 
- end users (no compiler):  dump ─► recomp convert ─► Cranelift (rc-emit-native) ─► shell template + code blob
-                           dump ─► converter page ─► WebAssembly (rc-emit-wasm) ─► browser player
+ players (no compiler):  dump ─► recomp convert ─► shell template + dump + colour pack (a zip per system)
+                         dump ─► web page ─► vbwarioland-web (one WebAssembly module) ─► canvas
 ```
 
-The recompiler runs **ahead of time**. It finds the code in the pinned cartridge image and turns every function
-into native code. The program links that code against the runtime (CPU state, memory map, scheduler,
-interrupts, dispatcher, interpreter), the hardware (VIP, VSU, timer, keypad), the renderer (wgpu) and the
-platform (SDL3). At run time the game reads its graphics, levels and music from the player's own ROM image.
-Nothing of the game is in this repository.
+The recompiler runs **ahead of time**: it finds the code in the pinned cartridge image and turns it into Rust,
+which the shell links against the runtime (CPU state, memory map, scheduler, interrupts, dispatcher,
+interpreter), the hardware (VIP, VSU, timer, game pad), the renderer (wgpu) and the platform (SDL3). At run
+time the game reads its graphics, levels and music from the player's own ROM image. Nothing of the game is in
+this repository.
+
+The **interpreter** is the reference and the fallback: it runs whatever has not been lifted, and lifted and
+interpreted runs must give identical frame hashes. Packages and the browser run the interpreter until the
+converter makes native code without a compiler (`rc-emit-native`, `rc-emit-wasm`, M7/M8); it is fast enough
+(about 250 frames a second natively, 230 in Firefox, against the game's 50).
 
 This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageRecomp. What differs:
 
@@ -29,111 +35,160 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 |------------------|---------------------------|-----|
 | SM83 Game Boy Color cartridge | V810 Virtual Boy cartridge | the game |
 | `rc-gb`, `rc-sm83` | `rc-vb`, `rc-v810` | another CPU and header |
-| functions by (ROM bank, address) | functions by address | no banks; ROM mirrored over its area |
-| SDL3 draws (renderer, streaming texture, tiles through `SDL_RenderGeometry`) | **SDL3 for I/O only, wgpu draws** | the 3D effect as layers (RENDERING.md) |
+| functions by (ROM bank, address) | code by ROM offset | no banks; ROM mirrored over its area |
+| lifted `call` a host call with a return check | every call and return goes through the dispatcher | no guest frames on the host stack: a frame always returns cleanly (no JSPI in the browser) |
+| SDL3 draws | **SDL3 for I/O only, wgpu draws** | the 3D effect as layers (RENDERING.md) |
 | the PPU's picture | **the VIP's worlds as layers**, the frame buffers the reference | depth on any screen: per eye, anaglyph, tilt |
 | tile packs of our own format | **VBoyColor's colour packs**, fetched | colour painted by others; not ours to ship |
-| a 2D canvas in the browser | the same wgpu renderer in the browser | one renderer everywhere |
+| a runtime module with JSPI and a 2D canvas | one wasm-bindgen module with the same renderer | one renderer everywhere |
+
+## Crates
+
+| Crate | Path | State | Job |
+|-------|------|-------|-----|
+| `rc-vb` | `recomp/crates/rc-vb` | done | Cartridge images: header (Shift-JIS title), vectors, mirroring, CRC-32. |
+| `rc-manifest` | `recomp/crates/rc-manifest` | done | `games/<id>/game.toml`: the dumps by hash and header facts, the colour packs by URL and hash, seeds (and `seeds.txt`). |
+| `rc-colorpack` | `colorpack` | tiles | VBoyColor's `.vbcp`, read clean-room: tile records, the ROM record, the tile key. |
+| `rc-v810` | `recomp/crates/rc-v810` | done | The V810/NVC decoder: every format and sub-opcode, control flow, disassembly; `Op::index` for the executor. |
+| `rc-discover` | `recomp/crates/rc-discover` | done | The code map from traces and recursive descent; the run trace format. |
+| `rc-emit-rust` | `recomp/crates/rc-emit-rust` | done | The code map as Rust: functions, blocks, shards, the dispatch table. |
+| `rc-ir`, `rc-emit-native`, `rc-emit-wasm`, `rc-web` | `recomp/crates/` | stubs | Cranelift and WebAssembly back ends and the converter page (M7, M8). |
+| `rc-convert` | `recomp/crates/rc-convert` | zips | Packages: the shell template with the dump and the colour pack (a stored zip of our own). |
+| `rc-cli` | `recomp/crates/rc-cli` | done | `recomp`: identify, info, colorpack, discover, seeds, lift, convert, disasm. |
+| `rc-abi` | `runtime/abi` | done | The CPU state with fixed offsets, PSW bits, the integer operations with their flags. |
+| `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code. |
+| `rc-hw` | `hw` | done | VIP (drawing, display, layers), VSU, timer, game pad, colours from a pack, the scene. |
+| `rc-render` | `render` | done | The wgpu renderer: layers, views, tilt; a test scene. |
+| `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, settings, offscreen rendering, PNG, the null host. |
+| `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
+| `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
 
 ## Pipeline (recomp/)
 
 | Stage | Crate | Job |
 |-------|-------|-----|
-| identify | `rc-manifest`, `rc-vb` | Load `games/vbwarioland/game.toml`; match bytes by size and SHA-256; check the header against what the manifest records. Colour packs likewise. |
-| discover | `rc-discover` | The code map: run traces first, then recursive descent from the vectors and the seeds; jump tables from traces and hints. Coverage report, `codemap.json`. |
-| lift, emit | `rc-v810`, `rc-emit-rust` | Each decoded instruction as calls to `rc_abi` operations (the interpreter's, cycle for cycle); functions by entry, every block enterable, shard crates, the dispatch table. Deterministic. Later `rc-ir` with `rc-emit-native` (Cranelift, M7) and `rc-emit-wasm` (M8). |
-| convert | `rc-convert`, `rc-web` (M7, M8) | Without a compiler: dump → identify → discover → Cranelift → shell template + code blob (+ the dump and the colour pack in `data/`), or WebAssembly into the browser's storage. |
-| CLI | `rc-cli` (`recomp`) | `identify`, `info`, `colorpack fetch`, `colorpack info`; later `disasm`, `discover`, `lift`, `convert`, `template`. |
+| identify | `rc-manifest`, `rc-vb` | Match bytes by size and SHA-256 against the manifests; check the header against what the manifest records. Colour packs likewise. |
+| discover | `rc-discover` | Code is keyed by **ROM offset** (the CPU sees the image mirrored; the game runs in the `0xFFF…` mirror). Executed addresses from the traces first, then recursive descent from the reset vector, interrupt entries, seeds and call targets, following branches, jumps and the traced targets of `JMP [reg]`; `HALT` and `TRAP` continue after themselves. Overlaps and illegal opcodes are reported with where the path came from. The result: instructions, block starts, entries, jump tables. |
+| seeds | `rc-cli` (`recomp seeds`) | The fewest roots (traced jump-table targets and interrupt entries, then whatever is still missing) with which the discovery finds the traced code **without traces**, written to `games/vbwarioland/seeds.txt`. The converter has no traces. |
+| lift, emit | `rc-emit-rust` | Blocks are grouped into functions: each entry owns the blocks it reaches by falling through, branching, jumping, through jump tables and past its calls. A function is `loop { match pc & mask }` over its blocks; each instruction is `m.exec_op::<K>(pc, Insn { … })`, the runtime's own executor for that kind with the instruction as a constant, followed by `if m.need_service() && m.service() { return; }`. Functions are spread over eight shard files balanced by size; `table.rs` maps every block start to its function. Deterministic. |
+| convert | `rc-convert` | A zip per system: `VBWarioLand/vbwarioland[.exe]` and `data/` with the dump and the colour pack (Linux, Windows), or `VBWarioLand.app` (macOS). The shell finds both in `data/` beside itself. |
 
 ## Runtime model (runtime/, crates `rc-runtime` and `rc-abi`)
 
-As WarioLand3Recomp, with the V810's state:
-
 - **State**: `rc_abi::Cpu`, `repr(C)` with fixed offsets: `r0..r31`, `pc`, the system registers (PSW, EIPC,
-  EIPSW, FEPC, FEPSW, ECR, ADTRE, CHCW, TKCW, PIR), the cycle counter and the next event's deadline.
-- **Memory**: the 27-bit bus split into its areas; WRAM and ROM as plain host memory for direct access, the
-  rest through handlers. Lifted code resolves constant addresses at lift time (M5).
-- **Cycles and events**: lifted code counts cycles as the interpreter does and compares with the deadline;
-  reaching it calls the service, which catches the VIP, VSU and timer up and takes a due interrupt.
-- **Calls**: `JAL` is a host call with a return check, `JMP [r31]` a return; every block start is enterable;
-  surprises go back to the dispatcher, which enters lifted code at `pc` or interprets.
-- **Frames**: when the VIP finishes a frame the runtime hands its scene to the platform (`Host::frame`), which
-  shows it, returns the buttons and paces. In the browser the same call suspends the WebAssembly stack (JSPI).
-- **Host services**: files (the cartridge RAM), clock, settings (`RC_*`), logging: `std` natively, the
-  player's imports in the browser.
+  EIPSW, FEPC, FEPSW, ECR, ADTRE, CHCW, TKCW, PIR, and the NVC's registers 29 and 31), the cycle counter
+  (20 MHz). `Cpu::deadline` is reserved for the code-generating back ends; the machine keeps the next event in
+  `Machine::next_event`.
+- **Memory**: the bus decodes 27 bits: VIP (`0x00`), VSU (`0x01`), hardware control (`0x02`, registers four
+  bytes apart, mirrored every `0x40`), cartridge expansion (`0x04`, nothing), WRAM (`0x05`, 64 KiB), cartridge
+  RAM (`0x06`, 64 KiB kept and saved), cartridge ROM (`0x07`, mirrored); everything mirrors above. A word
+  access is two halfword accesses; the VSU and the control registers take the low byte of wider writes; byte
+  writes to VIP registers follow the hardware's quirk.
+- **Executor**: `Machine::exec_op::<K>(pc, insn)` is the one place an instruction's semantics live (generic
+  over the kind `K = Op::index`), with the documented cycle counts and the load and store timing. The
+  interpreter (`Machine::step`) fetches, decodes, optionally traces, and dispatches to it; lifted code calls it
+  with constants.
+- **Time**: the hardware is caught up (`Machine::sync`) when the CPU's cycles reach `next_event` (the VIP's
+  next event, the timer's next zero, the end of a pad read) and before every access to a hardware register
+  that needs it (the control registers, the VSU). VIP reads need no catch-up: its state changes only at
+  events.
+- **Interrupts and exceptions**: checked only where acceptance can change: after a catch-up, after writes to
+  hardware registers and after PSW changes (`irq_check`) — exactly as checking after every instruction.
+  Regular, duplexed and fatal exceptions as documented; `HALT` waits for the next event.
+- **Dispatcher** (`lifted.rs`): `run_frame` runs until the VIP finishes a display frame. At each step it looks
+  the `pc` up in a table by ROM halfword; a block start runs its lifted function, anything else (RAM, the middle
+  of a block after an interrupt) one interpreted instruction. Lifted code does the runtime's service itself
+  (`Machine::service`) and returns only when control changes (an interrupt, the frame's end, `HALT`) or leaves
+  its blocks. Guest calls never nest on the host stack.
+- **Frames**: after `run_frame` the shell takes the scene (`Machine::scene`), the sound (`take_audio`) and
+  gives them to the host, which shows them, returns the buttons and paces.
+- **Saves**: cartridge RAM goes to `<user dir>/VBWarioLand.sav` a second after the game last wrote it and at
+  the end (headless runs only with `RC_USER_DIR`).
 
 ## Hardware (hw/, crate `rc-hw`)
 
 | Module | Job |
 |--------|-----|
-| `scene` | The VIP's output: layer quads over an atlas, with parallax; `compose`, an eye's picture from them (the reference). Done in M0. |
-| `vip` (M1) | The drawing process (worlds, characters, background maps, H-bias, affine, objects), the frame buffers, the display process, brightness, palettes, the column table, its interrupts; records each world's picture into the scene. |
-| `vsu` (M1) | Five wave channels and noise, envelopes, sweep and modulation. |
-| `timer`, `keypad`, `wait` (M1) | The timer and its interrupt, the keypad's hardware read, wait control. |
+| `vip` | The drawing process (worlds 31 to 0: normal, H-bias, affine, object groups), the frame buffers, the display timeline, brightness, palettes, the registers and interrupts. Each world is drawn into an image of its own that is composited into the frame buffer and kept as a layer (RENDERING.md). |
+| `scene` | The VIP's output: layer quads over an atlas, with parallax; `compose`, an eye's picture from them (the reference). |
+| `colors` | A colour pack's tile colours, looked up per character when its bytes change. |
+| `vsu` | Five wave channels and noise with interval, envelope, sweep and modulation; the mixer and the high-pass filter; 41 667 samples a second. |
+| `timer` | The 16-bit timer at 20 or 100 µs, its zero status and interrupt request; when it next reaches zero. |
+| `pad` | The game pad's hardware read (512 µs) and its key interrupt; the software read only latches the buttons **(open: clocked bit by bit)**. |
+
+The VIP's timeline per 20 ms display frame: frame clock high and `FRAMESTART` at 0 ms; at a game frame's start
+(every `FRMCYC + 1` display frames, when drawing is on) `GAMESTART`, and the whole frame is drawn at once into the
+pair not on display while the status follows the hardware (28 row groups of 100 µs, `SBHIT`, `XPEND` at
+2.8 ms); the left picture 3–8 ms (`LFBEND`), the clock low at 10 ms, the right picture 13–18 ms (`RFBEND`, the
+frame is handed to the host). Wait control and the link port are registers only.
 
 ## Renderer (render/, crate `rc-render`)
 
-wgpu, no window of its own (RENDERING.md): `Renderer::prepare` takes a scene (the atlas rows that changed, the
+wgpu with no window of its own (RENDERING.md): `Renderer::prepare` takes a scene (the atlas rows in use, the
 quads), `Renderer::draw` draws it in a `View` with a `Camera` into a target. Natively the target is the SDL
-window's surface; in the browser a canvas. A test renders both eyes on a real adapter and compares them with
-`scene::compose`.
+window's surface or an offscreen texture (`rc_platform::offscreen`); in the browser a canvas. A test renders
+both eyes on a real adapter and compares them with `scene::compose`.
 
 ## Platform (platform/, crate `rc-platform`)
 
-A small API between the runtime and the host; nothing above it names SDL.
+A small API between the shell and the host; nothing above it names SDL.
 
 - `Host::frame(scene) -> Input` and `Host::audio(samples)`; `Options` (scale, full screen, integer scaling,
-  view, depth).
-- **`sdl`** (every native system): SDL3 for the window, events, keyboard, gamepads (and their gyros), the
-  device's gyros, the mouse; the wgpu surface made from SDL's native handles (`handles.rs`: X11, Wayland,
-  Win32, a Metal view on macOS and iOS, the `ANativeWindow` on Android); presentation with the display (FIFO)
-  and the game's 20 ms frames.
+  view, depth, volume).
+- **`sdl`**: SDL3 for the window, events, keyboard, gamepads (and their gyros), the device's gyros, the mouse,
+  the audio stream (its rate nudged by the queue) and the user directory; the wgpu surface made from SDL's
+  native handles (`handles.rs`: X11, Wayland, Win32, a Metal view on macOS and iOS, the `ANativeWindow` on
+  Android); presentation with the display (FIFO) while a game frame lasts 20 ms.
 - **`tilt`**: the camera's tilt from gyro speeds (integrated, settling to the centre) or the pointer.
+- **`settings`**: `WarioLandVirtualBoyRecomp.cfg` in the user directory.
+- **`offscreen`**, **`png`**: the renderer's picture without a window, and a PNG writer (screenshots).
 - **`null`**: no window, for scripted runs, tests and benchmarks.
 - SDL3 is linked from the system in development and built from source, statically, for CI and the templates
-  (`sdl-static`). On Android SDL's `SDLActivity` hosts the shell's `libmain.so`; on iOS SDL's UIKit backend.
+  (`sdl-static`). On Android SDL's `SDLActivity` will host the shell's `libmain.so`; on iOS SDL's UIKit backend.
 
-## Browser
+## Browser (games/vbwarioland-web, web/)
 
-The runtime and the hardware build for `wasm32-unknown-unknown` (`vbwarioland-web`) with plain imports from
-`web/player.js`; the game's code is a second module made on the converter page by `rc-emit-wasm`; the renderer
-is a third (`rc-render` with wgpu for WebGPU or WebGL2, built with wasm-bindgen). The guest gives way at each
-frame (JSPI); the page hands the scene to the renderer. The dump, the colour pack (fetched by the page from the
-pinned URL), the code and the cartridge RAM stay in the browser's storage (OPFS).
+One WebAssembly module built with wasm-bindgen holds the runtime, the hardware and the renderer (wgpu on
+WebGPU, else WebGL2, on a canvas). It exports `create(canvas, rom, colorpack, save)` and a `Player` with
+`frame(keys)` (one 20 ms display frame), `render(width, height, tiltX, tiltY)`, `audio()`, `save()` and the
+view and depth; `identify`, `colorpack()` (the pinned pack's URL and hash) and `is_colorpack`; and `Emu`, the
+game without a picture, for tests. `web/player.js` is the page's logic (web/README.md). The game runs on the
+interpreter there: generated code cannot be shipped on a public page, so faster code waits for
+`rc-emit-wasm`, which will make it in the browser from the player's dump.
 
 ## Games (games/vbwarioland/)
 
 | File | Purpose |
 |------|---------|
-| `game.toml` | Manifest: the dump (size, hashes, header facts), the colour pack (URL, size, hash), discovery seeds and hints. |
-| `Cargo.toml`, `src/main.rs` | The shell: arguments, finding the dump and the colour pack, the checks, the window, the run. |
-| `lifted/` (M3) | The shard crates the lifted Rust is built in. |
-| `../vbwarioland-web/` | The browser player's runtime module. |
+| `game.toml` | Manifest: the dump (size, hashes, header facts), the colour pack (URL, size, hash, license), discovery seeds and the seeds file. |
+| `seeds.txt` | Block starts the traces add, addresses only (`recomp seeds`). |
+| `Cargo.toml`, `build.rs`, `src/main.rs` | The shell: arguments and settings, finding and checking the dump and the colour pack, the lifted code when built in, saves, the window, scripted runs and the debugging options (DEVELOPMENT.md). `build.rs` includes `generated/` when it exists and warns when the manifest changed since the lift. |
+| `lifted/shard00..07` | The shard crates; each includes its `generated/vbwarioland/shard_NN.rs` when it exists, else is empty. |
 
-## Generated code (generated/, git-ignored)
+## Generated and local files (git-ignored)
 
-`generated/vbwarioland/`: `codemap.json`, the lifted Rust, the dispatch tables. Derived from the game's code:
-**never committed**, never uploaded. The same holds for run traces (`traces/`), and colour packs and captures
-stay in `orig/`.
+- `generated/vbwarioland/`: `shard_00.rs` … `shard_07.rs`, `table.rs`, `lift-inputs.txt`. Derived from the
+  game's code: **never committed**, never uploaded.
+- `traces/`: run traces, recorded sessions and their frame hashes (addresses the game ran, the player's input).
+- `orig/`: the dump and the colour pack.
+- `target/`: build output, also `target/web-test/` and templates.
 
 ## Repository layout
 
 ```
-.github/workflows/      CI: audit, fmt/clippy/test, the wasm crates
+.github/workflows/      ci.yml (audit, fmt/clippy/test on three systems, wasm, the colour pack's URL),
+                        pages.yml (the browser site), release.yml (templates and the converter per system)
 Cargo.toml              the workspace
-colorpack/              VBoyColor's .vbcp, read clean-room (crate rc-colorpack)
+colorpack/              VBoyColor's .vbcp, read clean-room (rc-colorpack)
 docs/                   PLAN, ARCHITECTURE, RENDERING, DEVELOPMENT, TARGETS, RESEARCH
-games/vbwarioland/      game.toml, the shell crate, later the lifted-code shards
-games/vbwarioland-web/  the browser player's runtime module
-hw/                     the scene of layers; later VIP, VSU, timer, keypad (crate rc-hw)
-platform/               SDL3 input and output, the wgpu surface, tilt, null backend (crate rc-platform)
+games/vbwarioland/      game.toml, seeds.txt, the shell, the lifted-code shards
+games/vbwarioland-web/  the browser player
+hw/                     VIP, VSU, timer, pad, colours, the scene (rc-hw)
+platform/               SDL3 I/O, the wgpu surface, tilt, settings, offscreen, null (rc-platform)
 recomp/crates/          the recompiler and the `recomp` CLI
-render/                 the wgpu renderer (crate rc-render)
-runtime/                memory map, scheduler, interrupts, dispatcher, interpreter (rc-runtime)
-runtime/abi/            what lifted code links against (rc-abi)
-tools/                  audit.sh, git hooks
-web/                    the converter page and the player (M8)
-orig/                   YOUR dump and colour pack (git-ignored)
-generated/              lifted Rust (git-ignored)
-traces/                 run traces (git-ignored)
+render/                 the wgpu renderer (rc-render)
+runtime/                machine, interpreter, dispatcher (rc-runtime); runtime/abi/ (rc-abi)
+tools/                  audit.sh, hooks/, build-web, web-test/
+web/                    the browser page
+orig/ generated/ traces/   yours and local (git-ignored)
 ```

@@ -13,14 +13,17 @@ M1 nearly done: the interpreter and the whole Virtual Boy play the game into its
 in colour, with sound. M2/M3: `recomp discover|seeds|lift` (seeds.txt lets the discovery find all code
 without traces); lifted code gives the same frame hashes as the interpreter at ~500 frames a second. M8:
 the browser player (one wasm-bindgen module, interpreter) gives the native hashes in headless Firefox.
-Next: a whole playthrough traced and seeded (M2/M4), saves, the converter and native packages (M7),
-`rc-emit-wasm` for the browser.
+M7: `recomp convert` makes zips for Linux, Windows and macOS (checked on Linux); a release workflow builds
+the templates. M6: settings file. Next: a whole playthrough traced and seeded (M2/M4), saves, Android and iOS
+packages, `rc-emit-native` and `rc-emit-wasm`, colour pack step 2, CI on GitHub (not pushed yet).
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb
 cargo run -p rc-cli -- colorpack fetch        # the pinned .vbcp into orig/
 cargo run --release -p vbwarioland -- --view anaglyph   # SDL3 window, wgpu
 RC_INPUT=200:s:5 RC_SCREENSHOT=/tmp/a.png@400 cargo run --release -p vbwarioland -- --headless --frames 401
+cargo run --release -p rc-cli -- lift orig/*.vb   # lifted code into generated/ (from seeds.txt)
+tools/web-test/run                            # the browser build against the native frame hashes
 tools/audit.sh                                # what the pre-commit hook runs
 ```
 
@@ -37,8 +40,10 @@ tools/audit.sh                                # what the pre-commit hook runs
 - The VIP's output is `rc_hw::scene::Scene` (layers with parallax); its frame buffers stay the reference.
 - Lifted and interpreted code share the executor (`Machine::exec_op::<K>`); the frame hashes
   (`RC_FRAMEHASH`) of a recorded session must stay identical in both modes after every change.
-- The guest runs on the main thread and is paced in `rc_platform::Host::frame`; the browser suspends there
-  with JSPI.
+- The guest runs on the main thread; `Machine::run_frame` runs one 20 ms display frame and returns with no
+  guest frame on the host stack (every guest call goes through the dispatcher), so the browser needs no JSPI.
+- Packages and the browser run the interpreter (generated code is never shipped); `seeds.txt` (addresses
+  only, committed) lets the discovery find all code without traces.
 
 ## Conventions (same as the sister projects)
 
