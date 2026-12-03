@@ -63,6 +63,12 @@ a gamepad's gyro or the mouse (right button held), far layers and near objects m
 them, as with parallax wallpapers. Tilt is the gyro's integral pulled back to the centre (`rc_platform::tilt`),
 so the picture settles when the device is held still and drift never adds up.
 
+**Per-eye pictures in the layers view**: a picture the game draws for the left eye alone (beside its own
+right-eye drawing, as the title's figure) would sit at the world's parallax only. The VIP measures how
+far apart the two drawings are (the horizontal shift that lays the most opaque pixels of the left one on
+the right ones) and gives the quad `layers_shift`: in the layers view it sits midway between the eyes and
+moves by half that disparity. The eyes' views never use it.
+
 **Pacing**: the game runs at the VIP's 50 Hz; the window presents at the display's rate (FIFO). A game frame
 is presented as many times as the display refreshes during its 20 ms, each time with the current tilt. The
 browser does the same with `requestAnimationFrame`.

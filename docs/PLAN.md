@@ -234,8 +234,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Each eye from the layers equals the VIP's frame buffer pixel for pixel over a recorded session
       (`RC_CHECK_LAYERS`: the 3500 frames into the first level, 3300 of them from the layers); frames the CPU
       drew itself fall back to the frame buffer as one layer per eye
-- [ ] The layers view for pictures a game draws per eye (a left-only world beside its right partner): depth
-      from their disparity **(open)**
+- [x] The layers view for pictures a game draws per eye: the left-only picture's disparity against the
+      right-only pictures over it (the shift that lays most opaque pixels on one another) places it midway
+      at half that depth (`Quad::layers_shift`, used by the layers view only)
 - [x] Colour packs, step 1: tile colours by key, looked up when a character changes; unpainted pixels red;
       fades scale the colours by the shade's level against its brightest seen **(open: the pack's
       reference brightness)**
@@ -243,7 +244,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       brightness), learned from pack files and the public description **(open)**
 - [x] Step 3: the right eye's own pictures take their left partner's colours (by place, kept per character
       texel; the title's figure: from about 15 000 red pixels to about 300)
-- [ ] Higher resolutions: layers drawn larger than 1× (sharper parallax steps) **(open: worth it?)**
+- [x] Higher resolutions: not needed (decision log): tilt moves layers by fractions of a screen pixel already
 
 ### M7 – Converter and native platforms
 
@@ -368,3 +369,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The VIP's drawing time from published measurements** (skyfloogle's "VIP timing", taken on the hardware): a base for the frame, then per world by kind and per object by strip (`Vip::draw_cost`); the small per-strip corrections are left out, and a drawing is capped before the next frame (the hardware would run into it with TIMEERR). |
 | 2026-12-03 | **Public test programs**: Pizza Gauntlet (a V810 CPU test, git.virtual-boy.com) is the only one found: assembly source, no licence, no built ROM; using it needs a V810 assembler of our own (open). |
 | 2026-12-03 | **Native code exact by construction**: every instruction native code does not do itself goes through the executor; what it does itself (register operations, forward branches, WRAM loads and stores) mirrors `exec_op` and `rc_abi::ops`, and the service is due only by `cycles` in between (helpers keep `Cpu::deadline`). The frame hashes of the recorded session check all three back ends against each other. |
+| 2026-12-03 | **No layers drawn larger than 1×**: the renderer places quads in output pixels, so tilt already moves the layers smoothly at any window size; drawing the characters larger would add only detail the pixel art does not have. |

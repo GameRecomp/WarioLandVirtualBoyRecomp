@@ -167,6 +167,81 @@ impl Side {
 /// How far beside a pixel step 3 looks for a painted one, nearest first.
 const BESIDE: [i32; 13] = [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6];
 
+/// How far apart (screen pixels) a left-only picture and the right-only pictures over it are
+/// looked for.
+const DISPARITY: i32 = 16;
+
+/// The layers view shows a picture the game draws for the left eye alone in place of both eyes'
+/// pictures. Its right partner (the right-only pictures over it) shows the same thing drawn a few
+/// pixels apart: that is its depth. Measured as the horizontal shift that lays the most opaque
+/// pixels of the two on one another, and kept as `Quad::layers_shift`, which only the layers view
+/// uses (the eyes' views stay as the hardware's).
+fn place_per_eye_pictures(tags: &[u32], quads: &mut [Quad]) {
+    let opaque = |q: &Quad, x: i32, y: i32| -> bool {
+        let (cx, cy) = (x - i32::from(q.x), y - i32::from(q.y));
+        if cx < 0 || cy < 0 || cx >= i32::from(q.w) || cy >= i32::from(q.h) {
+            return false;
+        }
+        let o = (usize::from(q.v) + cy as usize) * ATLAS + usize::from(q.u) + cx as usize;
+        tags.get(o).is_some_and(|t| t & tag::OPAQUE != 0)
+    };
+    let rights: Vec<Quad> = quads
+        .iter()
+        .filter(|q| q.eyes == eyes::RIGHT)
+        .copied()
+        .collect();
+    if rights.is_empty() {
+        return;
+    }
+    for l in quads.iter_mut().filter(|q| q.eyes == eyes::LEFT) {
+        // Where each eye sees its picture on screen.
+        let lx0 = i32::from(l.x) - i32::from(l.parallax);
+        let (ly0, lw, lh) = (i32::from(l.y), i32::from(l.w), i32::from(l.h));
+        let partners: Vec<&Quad> = rights
+            .iter()
+            .filter(|r| {
+                let rx0 = i32::from(r.x) + i32::from(r.parallax);
+                rx0 < lx0 + lw + DISPARITY
+                    && lx0 - DISPARITY < rx0 + i32::from(r.w)
+                    && i32::from(r.y) < ly0 + lh
+                    && ly0 < i32::from(r.y) + i32::from(r.h)
+            })
+            .collect();
+        if partners.is_empty() || lw * lh > 128 * 128 {
+            continue;
+        }
+        // Score each shift over a grid of the left picture's opaque pixels (every second one).
+        let mut best = (0u32, 0i32);
+        for d in -DISPARITY..=DISPARITY {
+            let mut hits = 0u32;
+            for cy in (0..lh).step_by(2) {
+                for cx in (0..lw).step_by(2) {
+                    if !opaque(l, i32::from(l.x) + cx, ly0 + cy) {
+                        continue;
+                    }
+                    // The same point in the right eye, `d` pixels further right on screen.
+                    let sx = lx0 + cx + d;
+                    let sy = ly0 + cy;
+                    if partners
+                        .iter()
+                        .any(|r| opaque(r, sx - i32::from(r.parallax), sy))
+                    {
+                        hits += 1;
+                    }
+                }
+            }
+            if hits > best.0 || (hits == best.0 && d.abs() < best.1.abs()) {
+                best = (hits, d);
+            }
+        }
+        if best.0 > 0 {
+            // Seen midway between the eyes, at half the disparity: x - p + d/2 instead of x, with
+            // d/2 as its parallax (in half pixels: d - 2p).
+            l.layers_shift = (best.1 - 2 * i32::from(l.parallax)) as i16;
+        }
+    }
+}
+
 /// A pack colour at a shade's level (`0xAABBGGRR`).
 fn shaded(gains: &[f32; 4], shade: u8, [r, g, b]: [u8; 3]) -> u32 {
     let k = gains[usize::from(shade & 3)];
@@ -1216,6 +1291,7 @@ impl Vip {
         out.atlas_rows = rows;
         out.atlas_changed = true;
         out.quads.extend_from_slice(&layers.quads);
+        place_per_eye_pictures(&layers.tags, &mut out.quads);
         out.background = red[usize::from(self.bkcol)];
     }
 

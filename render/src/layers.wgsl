@@ -8,6 +8,8 @@ struct Pass {
     shift: vec2<f32>,
     eye_mask: u32,
     mono: u32,
+    layers: f32,
+    _pad: u32,
 };
 
 @group(0) @binding(0) var<uniform> pass_: Pass;
@@ -19,6 +21,7 @@ struct Instance {
     @location(2) parallax: f32,
     @location(3) eyes: u32,
     @location(4) solid: u32,
+    @location(5) layers_shift: f32,
 };
 
 struct Out {
@@ -43,7 +46,8 @@ fn vs(@builtin(vertex_index) vi: u32, q: Instance) -> Out {
         out.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         return out;
     }
-    let p = q.rect.xy + c * q.rect.zw + pass_.shift * q.parallax;
+    let e = pass_.layers * q.layers_shift;
+    let p = q.rect.xy + c * q.rect.zw + vec2<f32>(e, 0.0) + pass_.shift * (q.parallax + e);
     out.pos = vec4<f32>(p.x / SCREEN.x * 2.0 - 1.0, 1.0 - p.y / SCREEN.y * 2.0, 0.0, 1.0);
     return out;
 }

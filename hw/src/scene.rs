@@ -43,6 +43,10 @@ pub struct Quad {
     pub eyes: u8,
     /// The world (0–31) it comes from, for grouping and debugging.
     pub world: u8,
+    /// For the layers view only, in half pixels: added to `x` and to the parallax of a picture
+    /// the game draws for the left eye alone, so that it sits and moves at the depth its right
+    /// partner shows (0 for every other quad; the eyes' views never use it).
+    pub layers_shift: i16,
 }
 
 /// A frame as layers.

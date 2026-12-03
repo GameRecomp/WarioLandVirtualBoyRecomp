@@ -208,3 +208,36 @@ fn right_only_pictures_take_the_left_partners_colours() {
     }
     assert_eq!(colors.borrowed(3, 0), crate::colors::Borrowed::Unknown);
 }
+
+#[test]
+fn a_per_eye_picture_gets_its_depth_for_the_layers_view() {
+    // The same 8 x 8 picture for the left eye at screen x 100 and the right eye at 106.
+    let mut layers = Layers::default();
+    let pic: Vec<u32> = (0..64)
+        .map(|i| {
+            if (i / 8 + i % 8) % 3 == 0 {
+                tag::plain(3)
+            } else {
+                0
+            }
+        })
+        .collect();
+    let quad = |x, parallax, eyes| Quad {
+        x,
+        y: 40,
+        parallax,
+        eyes,
+        ..Quad::default()
+    };
+    // Left: content x 102, parallax 2 (seen at 100); right: content x 104, parallax 2 (at 106).
+    layers.add(&pic, 8, 8, quad(102, 2, eyes::LEFT));
+    layers.add(&pic, 8, 8, quad(104, 2, eyes::RIGHT));
+    let mut quads = layers.quads.clone();
+    place_per_eye_pictures(&layers.tags, &mut quads);
+    // Disparity 6: seen at 100 + 3 with parallax 3 in the layers view: shift 6 - 2 * 2 = 2.
+    assert_eq!(quads[0].layers_shift, 2);
+    assert_eq!(
+        quads[1].layers_shift, 0,
+        "right-only pictures are not shown there"
+    );
+}

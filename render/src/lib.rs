@@ -134,6 +134,8 @@ struct Instance {
     parallax: f32,
     eyes: u32,
     solid: u32,
+    /// `Quad::layers_shift` in pixels.
+    layers_shift: f32,
 }
 
 #[repr(C)]
@@ -142,6 +144,9 @@ struct Pass {
     shift: [f32; 2],
     eye_mask: u32,
     mono: u32,
+    /// 1 in the layers view (it adds `layers_shift`), else 0.
+    layers: f32,
+    _pad: u32,
 }
 
 /// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
@@ -328,7 +333,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32
+            0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32, 5 => Float32
         ];
         let pipeline = |mask: wgpu::ColorWrites| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -420,6 +425,7 @@ impl Renderer {
             parallax: 0.0,
             eyes: u32::from(eyes::BOTH),
             solid: scene.background | 0xff00_0000,
+            layers_shift: 0.0,
         });
         list.extend(scene.quads.iter().map(|q| Instance {
             rect: [
@@ -432,6 +438,7 @@ impl Renderer {
             parallax: f32::from(q.parallax),
             eyes: u32::from(q.eyes),
             solid: 0,
+            layers_shift: f32::from(q.layers_shift) * 0.5,
         }));
         let bytes = (list.len() * size_of::<Instance>()) as u64;
         if bytes > self.instances.size() {
@@ -489,6 +496,8 @@ impl Renderer {
                     mask
                 }),
                 mono: u32::from(mono),
+                layers: if view == View::Layers { 1.0 } else { 0.0 },
+                _pad: 0,
             };
             queue.write_buffer(
                 &self.uniforms,
