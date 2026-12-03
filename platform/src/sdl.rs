@@ -49,6 +49,12 @@ pub struct Window {
     vsync: bool,
     fullscreen: bool,
     quit: bool,
+    /// Game frames shown so far.
+    frames: u64,
+    /// `RC_WINDOW_SHOT=file.png@N`: what the window shows at frame N (checking the renderer), drawn
+    /// again at the window's size into a texture by a renderer of its own.
+    shot: Option<(u64, String)>,
+    shot_renderer: Option<Renderer>,
     /// When the current game frame is due to end.
     next: Instant,
 }
@@ -181,6 +187,12 @@ impl Window {
             vsync: options.vsync,
             fullscreen: options.fullscreen,
             quit: false,
+            frames: 0,
+            shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
+                let (path, n) = v.rsplit_once('@')?;
+                Some((n.parse().ok()?, path.to_string()))
+            }),
+            shot_renderer: None,
             next: Instant::now(),
         };
         w.open_sensors();
@@ -449,6 +461,45 @@ fn scancodes(keys: &[(String, Button)]) -> Vec<(SDL_Scancode, Button)> {
         .collect()
 }
 
+impl Window {
+    /// `RC_WINDOW_SHOT`: this frame as the window shows it (its size, view, tilt and touch
+    /// buttons), as PNG.
+    fn save_shot(&mut self, scene: &Scene) {
+        let Some((_, path)) = self.shot.clone() else {
+            return;
+        };
+        let (w, h) = (self.config.width, self.config.height);
+        let r = self
+            .shot_renderer
+            .get_or_insert_with(|| Renderer::new(&self.device, crate::offscreen::FORMAT));
+        r.integer_scale = self.renderer.integer_scale;
+        let camera = Camera {
+            tilt: self.tilt.get(),
+            depth: self.depth,
+        };
+        let circles = self
+            .touch
+            .as_ref()
+            .map_or(Vec::new(), |t| t.circles(w as f32, h as f32));
+        let px = crate::offscreen::draw_to_pixels(
+            &self.device,
+            &self.queue,
+            r,
+            scene,
+            self.view,
+            camera,
+            &circles,
+            w,
+            h,
+        );
+        let png = crate::png::encode_rgba(w as usize, h as usize, &px);
+        match std::fs::write(&path, png) {
+            Ok(()) => eprintln!("RC_WINDOW_SHOT: {path} ({w} x {h})"),
+            Err(e) => eprintln!("RC_WINDOW_SHOT: {path}: {e}"),
+        }
+    }
+}
+
 fn pixel_size(window: *mut SDL_Window) -> (u32, u32) {
     let (mut w, mut h) = (0, 0);
     // SAFETY: the window is alive; SDL writes the two ints.
@@ -516,7 +567,18 @@ impl Host for Window {
     }
 
     fn frame(&mut self, scene: &Scene) -> Input {
-        self.renderer.prepare(&self.device, &self.queue, scene);
+        self.frames += 1;
+        // The frames before the shot run unpaced and undrawn (but the last few).
+        let to_shot = self
+            .shot
+            .as_ref()
+            .is_some_and(|(n, _)| self.frames + 4 < *n);
+        if !to_shot {
+            self.renderer.prepare(&self.device, &self.queue, scene);
+        }
+        if self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
+            self.save_shot(scene);
+        }
         let frame = Duration::from_nanos(FRAME_NANOS);
         self.next += frame;
         let now = Instant::now();
@@ -527,6 +589,12 @@ impl Host for Window {
         loop {
             self.events();
             let input = self.input();
+            if to_shot {
+                // Not even presented (presenting waits for the display), and the pacing starts
+                // again from here.
+                self.next = Instant::now();
+                return input;
+            }
             if self.quit || input.fast_forward {
                 self.present();
                 return input;

@@ -143,6 +143,7 @@ cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a 
 | `RC_NO_IDLE_SKIP=1` | run every pass of the game's waiting loops (they are skipped up to the next hardware event otherwise; the frame hashes are the same) |
 | `RC_PROFILE=1` | where a frame's time goes |
 | `RC_RENDER_SHOT=a.png@N`, `RC_TILT=x,y` | the renderer's picture of frame N in `--view` (offscreen, any GPU or software adapter), tilted by x, y in -1..1 |
+| `RC_WINDOW_SHOT=a.png@N` | what the window shows at frame N (its size, view, tilt, touch buttons), drawn again into a texture by the same renderer; the frames before it run unpaced and undrawn |
 | `RC_TOUCH=x,y` | the touch buttons over an `RC_RENDER_SHOT`, with a finger at x, y in 0..1 of the picture |
 | `RC_NO_GENERATED=1` (build) | build without `generated/` |
 | `RC_USER_DIR` | where saves and settings go (default: SDL's per-user directory); headless runs read and write neither unless it is set |

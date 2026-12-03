@@ -12,7 +12,7 @@ pub struct Offscreen {
     renderer: Renderer,
 }
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl Offscreen {
     pub fn new() -> Result<Offscreen, String> {
@@ -47,71 +47,97 @@ impl Offscreen {
         w: u32,
         h: u32,
     ) -> Vec<u32> {
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let target_view = texture.create_view(&Default::default());
-        self.renderer.prepare(&self.device, &self.queue, scene);
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        let target = Target {
-            view: &target_view,
+        let r = &mut self.renderer;
+        draw_to_pixels(
+            &self.device,
+            &self.queue,
+            r,
+            scene,
+            view,
+            camera,
+            circles,
+            w,
+            h,
+        )
+    }
+}
+
+/// A frame drawn by `renderer` (made for [`FORMAT`]) into a texture of `w × h` and read back as
+/// `0xAABBGGRR` pixels (`RC_RENDER_SHOT`, and the window's `RC_WINDOW_SHOT`).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_to_pixels(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut Renderer,
+    scene: &Scene,
+    view: View,
+    camera: Camera,
+    circles: &[rc_render::Circle],
+    w: u32,
+    h: u32,
+) -> Vec<u32> {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
             width: w,
             height: h,
-        };
-        self.renderer
-            .draw(&self.queue, &mut enc, &target, view, camera);
-        self.renderer
-            .draw_overlay(&self.queue, &mut enc, &target, circles);
-        let row = (w * 4).div_ceil(256) * 256;
-        let out = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &out,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(h),
-                },
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let target_view = texture.create_view(&Default::default());
+    renderer.prepare(device, queue, scene);
+    let mut enc = device.create_command_encoder(&Default::default());
+    let target = Target {
+        view: &target_view,
+        width: w,
+        height: h,
+    };
+    renderer.draw(queue, &mut enc, &target, view, camera);
+    renderer.draw_overlay(queue, &mut enc, &target, circles);
+    let row = (w * 4).div_ceil(256) * 256;
+    let out = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: u64::from(row * h),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &out,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(h),
             },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
+        },
+        wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([enc.finish()]);
+    out.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let Ok(mapped) = out.slice(..).get_mapped_range() else {
+        return Vec::new();
+    };
+    let mut px = Vec::with_capacity((w * h) as usize);
+    for y in 0..h as usize {
+        let line = &mapped[y * row as usize..y * row as usize + w as usize * 4];
+        px.extend(
+            line.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| u32::from_le_bytes(*c)),
         );
-        self.queue.submit([enc.finish()]);
-        out.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
-        let Ok(mapped) = out.slice(..).get_mapped_range() else {
-            return Vec::new();
-        };
-        let mut px = Vec::with_capacity((w * h) as usize);
-        for y in 0..h as usize {
-            let line = &mapped[y * row as usize..y * row as usize + w as usize * 4];
-            px.extend(
-                line.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| u32::from_le_bytes(*c)),
-            );
-        }
-        px
     }
+    px
 }
