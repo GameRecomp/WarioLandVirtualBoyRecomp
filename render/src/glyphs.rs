@@ -115,8 +115,10 @@ impl Glyphs {
                 self.slots.insert(key, ([x, y], false));
                 return Some([x, y]);
             }
+            // Full: every slot made again, at the next rasterize, over a cleared texture.
             self.slots.clear();
             self.shelf = [0; 3];
+            self.scale = 0;
         }
         None
     }
@@ -130,6 +132,26 @@ impl Glyphs {
             for s in self.slots.values_mut() {
                 s.1 = false;
             }
+            // Nothing of the old size stays (sampling at a slot's edge would read it: a line).
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &vec![0u8; (TEX * TEX) as usize],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(TEX),
+                    rows_per_image: Some(TEX),
+                },
+                wgpu::Extent3d {
+                    width: TEX,
+                    height: TEX,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
         for (&(ch, w, h), slot) in &mut self.slots {
             if slot.1 {

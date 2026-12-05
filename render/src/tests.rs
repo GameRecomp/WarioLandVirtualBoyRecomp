@@ -43,6 +43,22 @@ fn render_at(
     smooth: bool,
 ) -> Vec<u32> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut r = Renderer::new(device, format);
+    r.smooth = smooth;
+    render_by(&mut r, device, queue, scene, view, circles, k)
+}
+
+/// The same with a renderer that may have drawn before.
+fn render_by(
+    r: &mut Renderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    scene: &Scene,
+    view: View,
+    circles: &[Circle],
+    k: u32,
+) -> Vec<u32> {
+    let format = wgpu::TextureFormat::Rgba8Unorm;
     let (w, h) = (u32::from(scene.view.w) * k, EYE_H as u32 * k);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
@@ -59,8 +75,6 @@ fn render_at(
         view_formats: &[],
     });
     let target_view = texture.create_view(&Default::default());
-    let mut r = Renderer::new(device, format);
-    r.smooth = smooth;
     r.prepare(device, queue, scene);
     let mut enc = device.create_command_encoder(&Default::default());
     let target = Target {
@@ -241,4 +255,65 @@ fn smoothing_rounds_a_staircase_and_keeps_flat_areas() {
     let ref_ = render_at(&device, &queue, &scene, View::Left, &[], 1, false);
     let differ = one.iter().zip(&ref_).filter(|(a, b)| a != b).count();
     assert!(differ < 32 * 32 / 8, "{differ} pixels differ at 1x");
+}
+
+/// Letters from the outline font: their cells take their background, the glyph its ink; and a
+/// renderer that drew them at another size before gives the same picture as a new one (nothing
+/// of the old size stays in the glyphs' texture: it showed as thin lines beside the digits).
+#[test]
+fn glyphs_replace_their_cells_at_any_size() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    // Three 8 × 16 cells of green: the game's letters, to be replaced.
+    let green = 0xff00_ff00;
+    let mut atlas = vec![0u32; rc_hw::scene::ATLAS * 16];
+    for y in 0..16 {
+        atlas[y * rc_hw::scene::ATLAS..y * rc_hw::scene::ATLAS + 24].fill(green);
+    }
+    let glyph = |ch, i: u16, w| rc_hw::text::Glyph {
+        ch,
+        x: 100 + 8 * i as i16 + 1,
+        y: 53,
+        w,
+        h: 10,
+        u: 0,
+        v: 0,
+        parallax: 0,
+        eyes: rc_hw::scene::eyes::BOTH,
+        layers_shift: 0,
+        ink: 0xffff_ffff,
+        shadow: 0xff80_8080,
+        outline: 0,
+        paper: 0xff40_0000,
+        cells: [8 * i, 0, 8, 16],
+    };
+    let scene = Scene {
+        atlas: std::sync::Arc::new(atlas),
+        atlas_rows: 16,
+        quads: vec![rc_hw::scene::Quad {
+            x: 100,
+            y: 50,
+            w: 24,
+            h: 16,
+            eyes: rc_hw::scene::eyes::BOTH,
+            ..Default::default()
+        }],
+        background: 0xff00_0000,
+        atlas_changed: true,
+        view: ViewRect::SCREEN,
+        glyphs: vec![glyph('0', 0, 5), glyph('1', 1, 2), glyph('7', 2, 5)],
+    };
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut fresh = Renderer::new(&device, format);
+    let a = render_by(&mut fresh, &device, &queue, &scene, View::Left, &[], 5);
+    let mut used = Renderer::new(&device, format);
+    render_by(&mut used, &device, &queue, &scene, View::Left, &[], 8);
+    let b = render_by(&mut used, &device, &queue, &scene, View::Left, &[], 5);
+    assert!(a.iter().all(|&p| p != green), "the game's letters replaced");
+    assert!(a.contains(&0xffff_ffff), "the glyphs' ink");
+    assert!(a.contains(&0xff40_0000), "their background");
+    let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+    assert_eq!(differ, 0, "pixels that differ after another size");
 }
