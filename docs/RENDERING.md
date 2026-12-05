@@ -156,6 +156,33 @@ but the game puts it into other BG map cells than at the one the pack's captures
 
 Anaglyph shows colour as brightness (the glasses need it); the other views show the colours as they are.
 
+## Wider views
+
+`aspect = 16:9 | 21:9 | window` (`original`: the screen, the default) draws a view wider than the
+screen, at the screen's height, with the level going on beside the picture (as WarioLand3Recomp's M6c).
+The screen's 384 × 224 picture stays exactly the hardware's: the frame buffers are untouched, only the
+layers reach further (`rc_hw::vip::Wide`, set by the host before each frame; `Scene::view` says where the
+view lies, the renderer and `compose_view` draw it). The view is at most 640 pixels wide (about 2.9:1).
+
+- **The level's planes go on** (`games/vbwarioland/src/wide.rs`): the BG maps hold only 128 pixels more
+  than the screen as a ring the game fills a cell or two ahead, so the planes beside the screen come
+  from the level's layout (RESEARCH.md, "Wider views"): each world across the screen is matched with
+  the layer whose cells it shows on screen, and its columns beside the screen are built as the game
+  builds them. The VIP draws such a world across the whole view: the BG map on the screen, the layer's
+  cells beside it (`Plane`), with the same tags, so colour packs, smoothing and the eyes' parallax apply
+  there as on the screen.
+- **At a level's sides** the view stops there and the screen moves off the middle (the level's widest
+  plane decides); a level narrower than the view keeps the screen in the middle, black beside it.
+- **Other worlds and objects** that cross the screen's edge are drawn on into the view while a level
+  shows (the enemies the game keeps up to 95 pixels beyond the screen); elsewhere (title, menus, save
+  points) they stop at the screen's edge, and the view is black beside the picture, as the Virtual
+  Boy's own background.
+- **The status bar** stays where it is on the screen.
+
+Held over a scripted session (`games/vbwarioland/tests/wide.rs`): the game's frames are the same, the
+screen's part of the view is the plain picture in every frame and either eye, and beside the screen the
+level shows in 3060 of 3063 sides.
+
 ## Pictures every other frame
 
 The game shows some pictures every other frame: the intro's beam of light over the waterfall, a hurt

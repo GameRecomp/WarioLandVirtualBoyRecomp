@@ -171,6 +171,7 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 | `--headless`, `RC_HEADLESS` | no window (the null backend) |
 | `--frames N`, `RC_FRAMES` | stop after N frames |
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
+| `--aspect A` | the view's shape (setting `aspect`): `original`, `16:9`, `21:9`, `window`; headless, `RC_SCREENSHOT` captures the whole view (RENDERING.md, "Wider views") |
 | `--view V`, `--depth X` | the view (RENDERING.md; default `left`) and how far layers move at full tilt |
 | `--check` | identify the dump and the colour pack and stop |
 | `--demo` | the renderer's test scene instead of the game |
@@ -204,7 +205,8 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 ## Settings
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
-`~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
+`~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the view's shape
+(`aspect`, docs/RENDERING.md "Wider views"; the menu's SHAPE), the depth, the window,
 the volume, the colours (`palette = color | red | gray`; the old `color = true/false` is read too), what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), rewind (`rewind`, off), rumble (`rumble`, on), the menu (`menu`), the frames a second on screen
 (`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below), pictures every other frame (`flicker = blend | original`,

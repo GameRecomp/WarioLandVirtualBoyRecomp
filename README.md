@@ -50,6 +50,7 @@ Cardboard and 3D are yours to choose), and the game itself plays as on the conso
 | Setting | What it changes | Default |
 |---|---|---|
 | `view` (render mode) | `2d`: one eye, as on the hardware; `anaglyph`: both eyes for red/cyan glasses; `cardboard`: both eyes side by side, for a phone in a Cardboard viewer; `3d`: one picture whose layers move apart as you tilt the phone (gyro parallax) or move the mouse | `2d` |
+| `aspect` | the view's shape: `16:9`, `21:9` or `window` (the window's), the level going on beside the unchanged picture; `original`: 384 × 224 | `original` |
 | `palette` | `color`: the hand-painted colour pack (red where there is none); `red`: the original; `gray`: black and white | `color` |
 | `depth`, `tilt` | how far the layers move, and what tilts them (gyros, the mouse) in the 3d mode | 1.5, auto |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |

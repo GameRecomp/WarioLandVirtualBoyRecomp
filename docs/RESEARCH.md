@@ -170,6 +170,46 @@ the save points are rooms 33–63 (odd but 39, 49, 59: the boss stages' rooms), 
 reached to its number, and again 329–341 without raising it (SAVES.md "Rooms"). `RC_WATCH` (every load and store in a WRAM range, with the instruction) and `RC_WRAM`
 (WRAM at a frame) found it.
 
+## Wider views (2026-12-05)
+
+Measured on the first level (the recorded session, walked on to the right), for a view wider than the
+screen as WarioLand3Recomp's M6c:
+
+- **The level's layers are plain BG worlds** (mode 0), each on one BG map of 512 × 512 pixels (`SCX`,
+  `SCY` 0): 128 pixels more than the screen's 384 across, as a ring. `MX` is the camera's place in the
+  level (seen up to 1159; the VIP wraps it at 512), the layers behind with their own `MX`. Worlds cover
+  the screen's width (`GX` 0, `W` 383 or 384) in bands of rows (`GY`/`H`), several per eye (left-only and
+  right-only worlds with maps of their own).
+- **The status bar is a world of its own**: BG map 9, rows 208–223 (`GY` 208, `H` 15), `MX` 0; the
+  level's worlds end at row 207 above it.
+- **Affine worlds** (mode 2, BG map 10, a few dozen pixels square at varying `GX`/`GY`) are pictures
+  between the planes (the spiked balls), not layers of the level.
+- **How far the ring is filled ahead**: while scrolling right, the game writes the new columns 13–16
+  pixels beyond the screen's right edge (one to two cells), so about 24 pixels ahead are the level's;
+  the rest of the ring (about 104 pixels) is what lies behind. Too little for a wide view: the planes
+  are built from the level's layout instead (below).
+- **The level's layout: a layer per plane.** The game builds each column of the ring (a routine at
+  `0xFFF56036`, found by watching who writes the column buffers in WRAM at `0x05006F00` and on) from a
+  40-byte descriptor: byte 0 the block size (±2: 2 × 2 cells, ±4: 4 × 4), word 4 a block map (a byte
+  per block, row by row), word 8 a table of blocks (each its cells, row by row: 4 or 16 halfwords as the
+  BG map holds them), halfwords 12 and 14 the blocks across and down, words 16–28 four column buffers in
+  WRAM (`0x05006xxx`–`0x05007xxx`), bytes 32 and 33 the cells it builds down and across. Built so, every
+  plane of the first level agrees with its BG map on screen in every cell; the map holds the plane's
+  column `c` in its column `c mod 64` and row `r` in row `r mod 64`.
+- **Where the descriptors are**: 745 in the ROM in six runs of 40-byte records (from `0x07001EE8`,
+  `0x070059F4`, `0x07009D28`, `0x0700B650`, `0x0700E3A0`, `0x0700FB3C`: found by their shape, the four
+  column buffers being the surest part), and four in WRAM at `0x05007F0C` (40 bytes apart) for planes
+  whose block map the game copies to WRAM (`0x05002E6E`, `0x0500380E`, `0x05003B56` in the first level:
+  blocks that break). The game keeps no list of the descriptors in use where it was found, so a world's
+  layer is found by comparing its cells on screen with every layer's (wide.rs).
+- **Levels scroll down too**: a stage below the fifth save point is 16 × 35 blocks of 32 pixels (512 ×
+  1120), `MY` up to 758 (the VIP wraps it at 512 as `MX`). The planes' bounds are the layer's size; the
+  camera stops at them.
+- **Objects beyond the screen**: over the first level the game's objects lie from 48 pixels left of the
+  screen to 95 right of it (`JX`), so a wide view shows enemies coming and going there. **(open)**: where
+  the game makes them and keeps them; making them earlier for the view, as WarioLand3Recomp does.
+- The background is black (`BKCOL` 0), so where a wider view has nothing, black is the original's look.
+
 ## Open questions (docs/PLAN.md)
 
 1. **Drawing (open).** Does the game draw into the frame buffers with the CPU? Which world modes does it use

@@ -62,7 +62,8 @@ packs; the link cable; save states (open question 6); VR headsets for v1.0 (side
  M0 ─ M1 interpreter + hardware ─ M2 find the code ─ M3 lift ─ M4 in game ─ M5 speed ───────────── M9
                   │                                                                                  │
                   ├── M6 platform (SDL3 I/O, from M1 on, in parallel) ───────────────────────────────┤
-                  └── M6b layers and colour (the VIP's layers, the views, colour packs) ─────────────┤
+                  ├── M6b layers and colour (the VIP's layers, the views, colour packs) ─────────────┤
+                  └── M6c wider views (the level beside the picture) ────────────────────────────────┤
                                                        M7 converter ─ M8 browser ────────────────────┘
 ```
 
@@ -83,6 +84,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
+| M6c | Wider views | 🔶 | `aspect = 16:9 | 21:9 | window`: the level goes on beside the unchanged 384 × 224 picture in every level, the game's frames unchanged; window, browser and menu. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
 | M8 | Browser | 🔶 | The player as one module (runtime, hardware, renderer on WebGPU or WebGL2); the colour pack fetched by the page; tilt from the device's orientation; the browser's frame hashes equal the native ones; `rc-emit-wasm` and the converter page; plays in Chrome, Firefox and Safari. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -295,6 +297,31 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Step 3: the right eye's own pictures take their left partner's colours (by place, kept per character
       texel; the title's figure: from about 15 000 red pixels to about 300)
 - [x] Higher resolutions: not needed (decision log): tilt moves layers by fractions of a screen pixel already
+
+### M6c – Wider views
+
+As WarioLand3Recomp's M6c, without its zoom (the maintainer's call): the view's shape a setting, the
+original's picture unchanged in the middle, the game's state only read.
+
+- [x] Research (RESEARCH.md, "Wider views"): the planes are BG worlds on 512 × 512 rings filled a cell or
+      two ahead; the levels' layout as layers (block map, blocks, size), 745 in the ROM and four in WRAM;
+      the status bar a world of its own; levels scroll across and down; objects to 95 pixels beyond
+      the screen
+- [x] `Scene::view`, `compose_view`; the renderer draws the view (its placement, the background, the
+      shader in view pixels; the menu over the screen's part); a GPU test against `compose_view`
+- [x] `rc_hw::vip::Wide`: worlds with a game module's plane drawn across the view (the BG map on the
+      screen, the plane beside it), the frame buffers the screen's only; other worlds and objects drawn
+      on into the view while a level shows
+- [x] `games/vbwarioland/src/wide.rs`: each world across the screen matched with its layer (kept while
+      it agrees), its columns beside the screen built as the game builds them, the view stopped at the
+      level's sides; shared with the browser player
+- [x] Setting `aspect = original | 16:9 | 21:9 | window` (settings file, menu SHAPE, `--aspect`, the
+      browser's settings); the window opens in the view's shape
+- [x] Test over the scripted session (`tests/wide.rs`): the game's frames the same, the screen's part of
+      the view the plain picture in every frame and either eye, the level beside it; frame hashes the
+      same with and without a wide view; stages across and down looked at from several save points
+- [ ] Objects made earlier for the view (as WarioLand3Recomp's): **(open)** where the game makes them
+- [ ] A whole playthrough looked at in a wide view
 
 ### M7 – Converter and native platforms
 
@@ -522,3 +549,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-05 | **The Windows program's icon drawn at build time** (as WarioLand3Recomp's, which renders its SVG with `resvg`): the build script includes the program's own icon code (`#[path]`, std only) and writes the icon and version resources as a `.res` itself, so no copy of the icon, no resource compiler and no new dependency. |
 | 2026-12-05 | **A Windows package is one `.exe`** (as WarioLand3Recomp's, instead of a zip with `data/`): the converter appends the files to the template's program (a directory and a trailer at the end, `rc_convert::bundle`), and the program reads them from its own file before looking beside it. Windows ignores bytes after the last section, so nothing in the PE is rewritten and the converter page does it as well; a signature on the shell would not survive (the shells are not signed). |
 | 2026-12-03 | **The page builds its own templates** (as WarioLand3Recomp's): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page offers what `platforms.json` offers without a release existing, from the same commit; the Pages run fails when a template is missing. |
+| 2026-12-05 | **Wider views from the levels' layout** (the maintainer's request, as WarioLand3Recomp's, without zoom): the BG maps hold only a cell or two ahead of the screen, so the planes beside it are built from the level layers the game builds its columns from, read from ROM and WRAM; which layer a world shows is found by comparing its cells on screen (the game keeps no list of them where it was found). The setting is `aspect`, as `view` names the render mode here. Only the layers reach beyond the screen: the frame buffers, and with them the frame hashes, stay the hardware's. The status bar stays on the screen; screens without a level are black beside the picture, as the Virtual Boy's background. |
