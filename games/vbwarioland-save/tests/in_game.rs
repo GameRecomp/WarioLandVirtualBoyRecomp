@@ -4,7 +4,7 @@
 //! in `orig/` (git-ignored); without it the test says so and passes.
 
 use rc_runtime::{keypad, Machine};
-use vbwlsave::{field, Record, Save};
+use vbwlsave::{field, json, Record, Save};
 
 fn rom() -> Option<Vec<u8>> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../orig");
@@ -37,6 +37,28 @@ fn the_game_loads_an_edited_file() {
     save.put(1, &r).unwrap();
     save.set_header(Some(1), Some(2)).unwrap();
 
+    // The same save through the JSON save: the game must not tell them apart.
+    let (through_json, _) = json::from_json(&json::to_json(&save, &Default::default())).unwrap();
+    let raw = run(rom.clone(), &save);
+    let via = run(rom, &through_json);
+    assert_eq!(
+        raw.wram, via.wram,
+        "the same memory after starting the file"
+    );
+    let differ: Vec<usize> = (0..raw.sram.len())
+        .filter(|&i| raw.sram[i] != via.sram[i])
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "the same next save: {:x?}",
+        &differ[..differ.len().min(40)]
+    );
+    check(&raw, &r);
+}
+
+/// The game started with `save` through the precaution screen, the title and the file select into
+/// file 1.
+fn run(rom: Vec<u8>, save: &Save) -> Machine {
     let mut m = Machine::new(rom);
     m.sram.copy_from_slice(&save.bytes);
     // Start through the precaution screen, the title and the file select into file 1.
@@ -47,6 +69,10 @@ fn the_game_loads_an_edited_file() {
         m.set_keys(keypad::SIGNATURE | if start { keypad::START } else { 0 });
         m.run_frame();
     }
+    m
+}
+
+fn check(m: &Machine, r: &Record) {
     let w8 = |a: u32| m.wram[(a & 0xffff) as usize];
     let w16 = |a: u32| u16::from_le_bytes([w8(a), w8(a + 1)]);
     let w32 = |a: u32| u32::from(w16(a)) | u32::from(w16(a + 2)) << 16;

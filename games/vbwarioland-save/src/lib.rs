@@ -18,6 +18,8 @@
 
 use std::fmt;
 
+pub mod json;
+
 /// The shell's file: the cartridge RAM's 64 KiB address range, both byte lanes.
 pub const SIZE: usize = 0x1_0000;
 /// The files' first copies.

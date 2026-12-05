@@ -5,12 +5,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use vbwlsave::{
-    clock, describe, field, parse_number, parse_time, Error, Record, Save, BASES, COPIES, FIELDS,
-    LEN,
+    clock, describe, field, json, parse_number, parse_time, Error, Record, Save, BASES, COPIES,
+    FIELDS, LEN,
 };
 
 const HELP: &str = "\
-vbwlsave: a save editor for Virtual Boy Wario Land (VBWarioLand.sav, 64 KiB)
+vbwlsave: a save editor for Virtual Boy Wario Land (VBWarioLand.json, or the raw VBWarioLand.sav,
+64 KiB; every command reads both, and writes the format OUT's name says: .json, else raw)
 
   vbwlsave show SAVE                       the header and every file, with each copy's state
   vbwlsave set SAVE KEY=VALUE... (-o OUT | --in-place)
@@ -22,6 +23,7 @@ vbwlsave: a save editor for Virtual Boy Wario Land (VBWarioLand.sav, 64 KiB)
   vbwlsave dump SAVE FILE                  every byte of the file's record, with what it holds
   vbwlsave diff A B                        the values and bytes two saves differ in
   vbwlsave blank OUT                       a save with three empty files
+  vbwlsave convert SAVE OUT                from one format into the other (by OUT's name)
 
 KEY=VALUE (FILE.KEY, or KEY for file 1; each edit goes into all eight copies, sums made again):
   coins=N           0-99999, the coin total
@@ -75,8 +77,34 @@ fn opts(args: &[String]) -> Result<Opts, String> {
 }
 
 fn load(path: &str) -> Result<Save, String> {
+    Ok(load_with_extra(path)?.0)
+}
+
+/// A save in either format, and the JSON save's `extra` (kept when it is written as JSON again).
+fn load_with_extra(path: &str) -> Result<(Save, json::Extra), String> {
     let b = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    Save::parse(&b).map_err(|e| format!("{path}: {e}"))
+    if json::is_json(&b) {
+        let text = String::from_utf8(b).map_err(|e| format!("{path}: {e}"))?;
+        return json::from_json(&text).map_err(|e| format!("{path}: {e}"));
+    }
+    Save::parse(&b)
+        .map(|s| (s, json::Extra::default()))
+        .map_err(|e| format!("{path}: {e}"))
+}
+
+/// `save` into `out`: the JSON save when its name ends in `.json` (with `src`'s `extra`, if it
+/// had one), else the raw cartridge RAM.
+fn write(save: &Save, src: &str, out: &std::path::Path) -> Result<(), String> {
+    let is_json = out
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    let bytes = if is_json {
+        let extra = load_with_extra(src).map(|(_, e)| e).unwrap_or_default();
+        json::to_json(save, &extra).into_bytes()
+    } else {
+        save.bytes.clone()
+    };
+    std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))
 }
 
 fn store(save: &Save, src: &str, o: &Opts) -> Result<(), String> {
@@ -89,7 +117,7 @@ fn store(save: &Save, src: &str, o: &Opts) -> Result<(), String> {
         }
         _ => return Err("say where: -o OUT or --in-place".into()),
     };
-    std::fs::write(&out, &save.bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    write(save, src, &out)?;
     println!("{}", out.display());
     Ok(())
 }
@@ -309,8 +337,13 @@ fn run(args: &[String]) -> Result<(), String> {
             if path.is_empty() {
                 return Err("blank OUT".into());
             }
-            std::fs::write(&path, Save::blank().bytes).map_err(|e| format!("{path}: {e}"))?;
+            write(&Save::blank(), "", std::path::Path::new(&path))?;
             println!("{path}");
+        }
+        "convert" => {
+            let out = o.rest.get(1).ok_or("convert SAVE OUT")?;
+            write(&load(&path)?, &path, std::path::Path::new(out))?;
+            println!("{out}");
         }
         _ => print!("{HELP}"),
     }

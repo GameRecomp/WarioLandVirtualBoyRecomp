@@ -16,6 +16,11 @@ path = "src/lib.rs"
 name = "vbwlsave"
 path = "src/main.rs"
 
+[dependencies]
+# The JSON save (src/json.rs).
+serde.workspace = true
+serde_json.workspace = true
+
 [dev-dependencies]
 rc-runtime.workspace = true
 rc-manifest.workspace = true

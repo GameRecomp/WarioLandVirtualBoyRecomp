@@ -1559,6 +1559,7 @@ dependencies = [
  "rc-render",
  "rc-runtime",
  "rc-vb",
+ "vbwarioland-save",
  "vbwarioland-shard-00",
  "vbwarioland-shard-01",
  "vbwarioland-shard-02",
@@ -1575,6 +1576,8 @@ version = "0.1.0"
 dependencies = [
  "rc-manifest",
  "rc-runtime",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1644,6 +1647,7 @@ dependencies = [
  "rc-manifest",
  "rc-render",
  "rc-runtime",
+ "vbwarioland-save",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
