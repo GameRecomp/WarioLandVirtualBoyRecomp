@@ -288,6 +288,7 @@ fn glyphs_replace_their_cells_at_any_size() {
         outline: 0,
         paper: 0xff40_0000,
         cells: [8 * i, 0, 8, 16],
+        motion: [0; 2],
     };
     let scene = Scene {
         atlas: std::sync::Arc::new(atlas),
@@ -316,4 +317,68 @@ fn glyphs_replace_their_cells_at_any_size() {
     assert!(a.contains(&0xff40_0000), "their background");
     let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
     assert_eq!(differ, 0, "pixels that differ after another size");
+}
+
+/// Smooth motion: a frame behind (`behind = 1`) a quad stands where it was (`motion`) and shows
+/// its content where it was (`scroll`, into its margin): the same as a quad placed there.
+#[test]
+fn a_frame_behind_shows_the_frame_before() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("no GPU: skipped");
+        return;
+    };
+    // A 48 × 48 picture: a 32 × 32 window with a margin of 8, every texel its own colour.
+    let mut atlas = vec![0u32; rc_hw::scene::ATLAS * 48];
+    for y in 0..48u32 {
+        for x in 0..48u32 {
+            atlas[y as usize * rc_hw::scene::ATLAS + x as usize] =
+                0xff00_0000 | (x * 5) << 16 | (y * 5) << 8 | 0x40;
+        }
+    }
+    let quad = |q: rc_hw::scene::Quad| Scene {
+        atlas: std::sync::Arc::new(atlas.clone()),
+        atlas_rows: 48,
+        quads: vec![q],
+        background: 0xff00_0000,
+        atlas_changed: true,
+        view: ViewRect::SCREEN,
+        glyphs: Vec::new(),
+    };
+    let moving = quad(rc_hw::scene::Quad {
+        x: 100,
+        y: 50,
+        w: 32,
+        h: 32,
+        u: 8,
+        v: 8,
+        eyes: rc_hw::scene::eyes::BOTH,
+        motion: [2, -1],
+        scroll: [3, -2],
+        pad: 8,
+        ..Default::default()
+    });
+    let there = quad(rc_hw::scene::Quad {
+        x: 102,
+        y: 49,
+        w: 32,
+        h: 32,
+        u: 11,
+        v: 6,
+        eyes: rc_hw::scene::eyes::BOTH,
+        ..Default::default()
+    });
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut r = Renderer::new(&device, format);
+    r.behind = 1.0;
+    let back = render_by(&mut r, &device, &queue, &moving, View::Left, &[], 1);
+    let mut r = Renderer::new(&device, format);
+    let reference = render_by(&mut r, &device, &queue, &there, View::Left, &[], 1);
+    let differ = back.iter().zip(&reference).filter(|(a, b)| a != b).count();
+    assert_eq!(differ, 0, "pixels that differ a frame behind");
+    // And as it is now: the window at its place.
+    let mut r = Renderer::new(&device, format);
+    let now = render_by(&mut r, &device, &queue, &moving, View::Left, &[], 1);
+    let w = EYE_W;
+    // (Texel 8, 8 of the picture: the window's corner.)
+    assert_eq!(now[50 * w + 100], 0xff28_2840, "{:08x}", now[50 * w + 100]);
 }

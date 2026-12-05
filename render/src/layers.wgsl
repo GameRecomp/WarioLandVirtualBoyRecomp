@@ -15,6 +15,8 @@ struct Pass {
     smoothed: u32,
     /// Texels of the glyphs' texture per screen pixel.
     glyph_scale: f32,
+    /// Smooth motion: how far back towards the frame before (0: the frame as it is).
+    behind: f32,
 };
 
 @group(0) @binding(0) var<uniform> pass_: Pass;
@@ -32,6 +34,11 @@ struct Instance {
     @location(5) layers_shift: f32,
     @location(6) glyph: u32,
     @location(7) colors: vec3<u32>,
+    /// Smooth motion: where the quad was a frame before (screen pixels from now), how far its
+    /// content scrolled inside it (texels), the margin of texels around it.
+    @location(8) motion: vec2<f32>,
+    @location(9) scroll: vec2<f32>,
+    @location(10) pad: f32,
 };
 
 struct Out {
@@ -53,18 +60,21 @@ fn vs(@builtin(vertex_index) vi: u32, q: Instance) -> Out {
     );
     let c = corners[vi];
     var out: Out;
-    out.uv = q.uv + c * q.rect.zw;
+    // Between the frame before and this one: the window back along its step, the content
+    // scrolled back inside it (into the margin).
+    out.uv = q.uv + c * q.rect.zw + q.scroll * pass_.behind;
     out.solid = q.solid;
     out.glyph = q.glyph;
     out.colors = q.colors;
-    out.lo = q.uv;
-    out.hi = q.uv + q.rect.zw - vec2<f32>(1.0, 1.0);
+    out.lo = q.uv - vec2<f32>(q.pad);
+    out.hi = q.uv + q.rect.zw - vec2<f32>(1.0, 1.0) + vec2<f32>(q.pad);
     if (q.eyes & pass_.eye_mask) == 0u {
         out.pos = vec4<f32>(2.0, 2.0, 0.0, 1.0);
         return out;
     }
     let e = pass_.layers * q.layers_shift;
-    let p = q.rect.xy + c * q.rect.zw + vec2<f32>(e, 0.0) + pass_.shift * (q.parallax + e);
+    let p = q.rect.xy + c * q.rect.zw + q.motion * pass_.behind + vec2<f32>(e, 0.0)
+        + pass_.shift * (q.parallax + e);
     let v = (p - pass_.view.xy) / pass_.view.zw;
     out.pos = vec4<f32>(v.x * 2.0 - 1.0, 1.0 - v.y * 2.0, 0.0, 1.0);
     return out;

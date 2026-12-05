@@ -47,6 +47,14 @@ pub struct Quad {
     /// the game draws for the left eye alone, so that it sits and moves at the depth its right
     /// partner shows (0 for every other quad; the eyes' views never use it).
     pub layers_shift: i16,
+    /// Smooth motion (`interpolate`, not the original): where the quad was a frame before, from
+    /// where it is now (screen pixels; 0 when it is new or jumped), and how far its content moved
+    /// inside it since (a world's scrolling: texels to add to its `u`, `v` at the frame before).
+    pub motion: [i8; 2],
+    pub scroll: [i8; 2],
+    /// Texels of picture around the quad's in the atlas (a world drawn beyond its window, for its
+    /// content to scroll into).
+    pub pad: u8,
 }
 
 /// The part of the plane a frame shows, in screen pixels: the screen itself, or a wider view

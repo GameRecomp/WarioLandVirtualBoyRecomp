@@ -147,6 +147,11 @@ struct Instance {
     glyph: u32,
     /// A letter's ink, shadow and outline colours.
     colors: [u32; 3],
+    /// Smooth motion: where it was a frame before (added times `Pass::behind`), how far its
+    /// content scrolled (added to the texels times `behind`), and its margin of texels.
+    motion: [f32; 2],
+    scroll: [f32; 2],
+    pad: f32,
 }
 
 #[repr(C)]
@@ -163,7 +168,8 @@ struct Pass {
     smooth: u32,
     /// Texels of the glyphs' texture per screen pixel.
     glyph_scale: f32,
-    _pad: u32,
+    /// Smooth motion: how far the picture is from the frame before's (0: the frame as it is).
+    behind: f32,
 }
 
 /// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
@@ -185,6 +191,10 @@ pub struct Renderer {
     pub smooth: bool,
     /// Black and white: every pass draws the brightness (as the anaglyph's passes do).
     pub gray: bool,
+    /// Smooth motion (not the original): how far back towards the frame before the next draw
+    /// shows each quad's motion and scrolling (`Quad::motion`, `Quad::scroll`), 0 to 1; the host
+    /// sets it from the time between the game's frames. 0: the frame as it is.
+    pub behind: f32,
     overlay: Overlay,
     image: Picture,
     lens: Lens,
@@ -647,7 +657,7 @@ impl Renderer {
         });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32, 5 => Float32,
-            6 => Uint32, 7 => Uint32x3
+            6 => Uint32, 7 => Uint32x3, 8 => Float32x2, 9 => Float32x2, 10 => Float32
         ];
         let pipeline = |mask: wgpu::ColorWrites| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -699,6 +709,7 @@ impl Renderer {
             integer_scale: false,
             smooth: false,
             gray: false,
+            behind: 0.0,
             overlay: Overlay::new(device, format),
             lens: Lens::new(device, format),
             image: Picture::new(device, format),
@@ -761,6 +772,9 @@ impl Renderer {
             layers_shift: 0.0,
             glyph: 0,
             colors: [0; 3],
+            motion: [0.0; 2],
+            scroll: [0.0; 2],
+            pad: 0.0,
         });
         for q in &scene.quads {
             list.push(Instance {
@@ -777,6 +791,9 @@ impl Renderer {
                 layers_shift: f32::from(q.layers_shift) * 0.5,
                 glyph: 0,
                 colors: [0; 3],
+                motion: q.motion.map(f32::from),
+                scroll: q.scroll.map(f32::from),
+                pad: f32::from(q.pad),
             });
             // The letters in it, from the outline font.
             for g in scene.glyphs.iter().filter(|g| (g.u, g.v) == (q.u, q.v)) {
@@ -819,6 +836,9 @@ impl Renderer {
                     layers_shift: f32::from(g.layers_shift) * 0.5,
                     glyph: 1,
                     colors: [g.ink, g.shadow, g.outline],
+                    motion: g.motion.map(f32::from),
+                    scroll: [0.0; 2],
+                    pad: 0.0,
                 });
             }
         }
@@ -893,7 +913,7 @@ impl Renderer {
                 layers: if view == View::Layers { 1.0 } else { 0.0 },
                 smooth: u32::from(self.smooth),
                 glyph_scale,
-                _pad: 0,
+                behind: self.behind.clamp(0.0, 1.0),
             };
             queue.write_buffer(
                 &self.uniforms,

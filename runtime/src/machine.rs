@@ -199,6 +199,7 @@ impl Machine {
         fresh.vsu.music = self.vsu.music.as_ref().map(|_| Default::default());
         fresh.vip.blend_flicker = self.vip.blend_flicker;
         fresh.vip.text = self.vip.text.take();
+        fresh.vip.motion = self.vip.motion;
         fresh.irq_peek = self.irq_peek.take().map(|mut p| {
             p.seen.clear();
             p

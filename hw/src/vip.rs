@@ -239,8 +239,20 @@ fn glyph(
         outline: outline.map_or(0, most),
         paper: paper_colour,
         cells: [u as u16, v as u16, w as u16, h as u16],
+        motion: [0, 1].map(|i| q.motion[i].saturating_sub(q.scroll[i])),
     };
     Some(g)
+}
+
+/// A quad's picture in the atlas with its margin: u, v, w, h.
+fn padded(q: &Quad) -> [usize; 4] {
+    let p = usize::from(q.pad);
+    [
+        usize::from(q.u) - p,
+        usize::from(q.v) - p,
+        usize::from(q.w) + 2 * p,
+        usize::from(q.h) + 2 * p,
+    ]
 }
 
 /// A texel's colour as the pack had it when the VIP drew it ([`Layers::snapshot`]): painted and the
@@ -276,7 +288,39 @@ pub struct Layers {
     view: ViewRect,
     /// The letters of the glyph table found in the worlds ([`Vip::text`]).
     text: Vec<Found>,
+    /// What each quad shows, to find it in the next frame (smooth motion): quad, what.
+    track: Vec<(usize, Track)>,
 }
+
+/// What a quad shows, for smooth motion: a world's picture (by world and eye) and where its
+/// window and content are, or an object (by its index) and where.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Track {
+    World(usize, Place),
+    Object(usize, ObjectPlace),
+}
+
+/// A world's window and content on screen (one eye), its BG map and mode (head bits), its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    map: u16,
+    window: [i32; 2],
+    content: [i32; 2],
+    size: [i32; 2],
+}
+
+/// An object's place, its parallax and character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ObjectPlace {
+    x: i32,
+    y: i32,
+    parallax: i32,
+    ch: u16,
+}
+
+/// Texels of picture drawn around a world's window for smooth motion: as far as content may move
+/// in a frame and still be drawn between (farther is a jump).
+const PAD: i32 = 8;
 
 /// A letter of the glyph table in a quad: its cells' box from the quad's top left corner.
 #[derive(Debug, Clone, Copy)]
@@ -294,6 +338,7 @@ impl Layers {
         self.object.clear();
         self.palette.clear();
         self.text.clear();
+        self.track.clear();
         self.shelf_x = 0;
         self.shelf_y = 0;
         self.shelf_h = 0;
@@ -339,10 +384,12 @@ impl Layers {
             let o = (v + row) * ATLAS + u;
             self.tags[o..o + w].copy_from_slice(&img[row * w..(row + 1) * w]);
         }
-        q.u = u as u16;
-        q.v = v as u16;
-        q.w = w as u16;
-        q.h = h as u16;
+        // The quad is the picture within its margin (`q.pad`).
+        let pad = usize::from(q.pad);
+        q.u = (u + pad) as u16;
+        q.v = (v + pad) as u16;
+        q.w = (w - 2 * pad) as u16;
+        q.h = (h - 2 * pad) as u16;
         self.quads.push(q);
         self.object.push(false);
         self.palette.push(0);
@@ -352,12 +399,10 @@ impl Layers {
     fn snapshot(&mut self, colors: &Colors) {
         self.paints.resize(self.tags.len(), 0);
         for q in &self.quads {
-            for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
-                let o = y * ATLAS + usize::from(q.u);
-                for (dst, &t) in self.paints[o..o + usize::from(q.w)]
-                    .iter_mut()
-                    .zip(&self.tags[o..o + usize::from(q.w)])
-                {
+            let [u, v, w, h] = padded(q);
+            for y in v..v + h {
+                let o = y * ATLAS + u;
+                for (dst, &t) in self.paints[o..o + w].iter_mut().zip(&self.tags[o..o + w]) {
                     *dst = match paint(colors, t) {
                         Some([r, g, b]) => {
                             PAINTED | u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)
@@ -837,6 +882,12 @@ pub struct Vip {
     pub text: Option<std::sync::Arc<crate::text::Table>>,
     /// The characters' keys in the frame being drawn (with `text`).
     chr_keys: Vec<u32>,
+    /// Smooth motion (`interpolate`, not the original): worlds drawn with a margin around their
+    /// window, and each quad told where it was a frame before ([`Quad::motion`]).
+    pub motion: bool,
+    /// The places of the frame drawn before: worlds (by world and eye), objects (by index).
+    before_worlds: Vec<Option<Place>>,
+    before_objects: Vec<Option<ObjectPlace>>,
 }
 
 crate::state_of! {
@@ -932,6 +983,9 @@ impl Default for Vip {
             fixed: Vec::new(),
             text: None,
             chr_keys: Vec::new(),
+            motion: false,
+            before_worlds: vec![None; 64],
+            before_objects: vec![None; 1024],
         }
     }
 }
@@ -1487,6 +1541,7 @@ impl Vip {
             self.draw_world(w, head, &mut fb, &mut layers, &mut img);
         }
         self.world_img = img;
+        self.track_motion(&mut layers);
         // The frame buffers, column by column, 8 rows to a halfword.
         for (e, pic) in fb.iter().enumerate() {
             let base = e * 0x1_0000 + buf * 0x8000;
@@ -1557,9 +1612,14 @@ impl Vip {
             .find(|p| u16::from(p.map) == head & 15)
             .filter(|_| mode < 2 && self.wide.view.is_wide());
         // Each eye's picture, then one quad for both when they are the same.
-        let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new(); // quad, start in img, w, h
-                                                                      // Per quad: the source pixel at its left edge (letters are looked for in normal worlds).
+        // Quad, start in img, the image's w, h (with the margin).
+        let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new();
+        // Per quad: the source pixel at its left edge (letters are looked for in normal worlds),
+        // and where its window and content are (smooth motion).
         let mut sources: Vec<i32> = Vec::new();
+        let mut places: Vec<Place> = Vec::new();
+        // Smooth motion: a margin of picture around the window for its content to scroll into.
+        let pad = if self.motion && mode < 2 { PAD } else { 0 };
         img.clear();
         for side in [Side::Left, Side::Right] {
             let on = if side == Side::Left {
@@ -1583,18 +1643,20 @@ impl Vip {
             if cx0 >= cx1 || cy0 >= cy1 {
                 continue;
             }
-            let (iw, ih) = ((cx1 - cx0) as usize, (cy1 - cy0) as usize);
+            // The image: the window and the margin around it.
+            let (ix0, ix1, iy0, iy1) = (cx0 - pad, cx1 + pad, cy0 - pad, cy1 + pad);
+            let (iw, ih) = ((ix1 - ix0) as usize, (iy1 - iy0) as usize);
             let start = img.len();
             img.resize(start + iw * ih, 0);
             let pic = &mut fb[if side == Side::Left { 0 } else { 1 }];
-            for y in cy0..cy1 {
+            for y in iy0..iy1 {
                 let j = y - gy;
-                let row = start + (y - cy0) as usize * iw;
+                let row = start + (y - iy0) as usize * iw;
                 match mode {
                     0 | 1 => {
                         let mut sx0 = mx + s * mp;
                         if mode == 1 {
-                            let off = usize::try_from(j).unwrap_or(0) * 4;
+                            let off = usize::try_from(j.min(height - 1)).unwrap_or(0) * 4;
                             let l = self.param(param, off);
                             let r =
                                 self.hw(0x2_0000 | ((usize::from(param) * 2 + off) & 0x1_ffff) | 2);
@@ -1602,16 +1664,16 @@ impl Vip {
                         }
                         let out = &mut img[row..row + iw];
                         match plane {
-                            None => self.bg_row(head, ovr, sx0 + (cx0 - x0), my + j, out, w as u8),
+                            None => self.bg_row(head, ovr, sx0 + (ix0 - x0), my + j, out, w as u8),
                             Some(p) => {
                                 // The hardware's picture on the screen, the plane beside it.
-                                let a = x0.max(0).clamp(cx0, cx1);
-                                let b = (x0 + width).min(EYE_W as i32).clamp(a, cx1);
-                                let (left, rest) = out.split_at_mut((a - cx0) as usize);
+                                let a = x0.max(0).clamp(ix0, ix1);
+                                let b = (x0 + width).min(EYE_W as i32).clamp(a, ix1);
+                                let (left, rest) = out.split_at_mut((a - ix0) as usize);
                                 let (mid, right) = rest.split_at_mut((b - a) as usize);
                                 let at = |x: i32| sx0 + (x - x0);
                                 let from_plane = |x, y| p.cell(x, y);
-                                self.cells_row(at(cx0), my + j, left, w as u8, from_plane);
+                                self.cells_row(at(ix0), my + j, left, w as u8, from_plane);
                                 self.bg_row(head, ovr, at(a), my + j, mid, w as u8);
                                 self.cells_row(at(b), my + j, right, w as u8, from_plane);
                             }
@@ -1638,11 +1700,13 @@ impl Vip {
                         }
                     }
                 }
-                // The frame buffer: the screen only.
-                for x in cx0.max(0)..cx1.min(EYE_W as i32) {
-                    let t = img[row + (x - cx0) as usize];
-                    if t & tag::OPAQUE != 0 {
-                        pic[y as usize * EYE_W + x as usize] = tag::shade(t);
+                // The frame buffer: the window on the screen only.
+                if (cy0..cy1).contains(&y) {
+                    for x in cx0.max(0)..cx1.min(EYE_W as i32) {
+                        let t = img[row + (x - ix0) as usize];
+                        if t & tag::OPAQUE != 0 {
+                            pic[y as usize * EYE_W + x as usize] = tag::shade(t);
+                        }
                     }
                 }
             }
@@ -1650,12 +1714,20 @@ impl Vip {
             // GP − MP for backgrounds (the source moves by MP), GP for affine worlds.
             let parallax = if mode == 2 { gp } else { gp - mp };
             sources.push(mx + s * mp + (cx0 - x0));
+            // The window's place and its content's (where source pixel 0 lies) on screen.
+            places.push(Place {
+                map: head & 0x3f0f,
+                window: [x0, gy],
+                content: [x0 - (mx + s * mp), gy - my],
+                size: [width, height],
+            });
             let q = Quad {
                 x: (cx0 - s * parallax) as i16,
                 y: cy0 as i16,
                 parallax: parallax as i16,
                 eyes: side.mask(),
                 world: w as u8,
+                pad: pad as u8,
                 ..Quad::default()
             };
             quads.push((q, start, iw, ih));
@@ -1678,17 +1750,121 @@ impl Vip {
                 q.eyes = eyes::BOTH;
                 let n = layers.quads.len();
                 layers.add(&img[a.1..a.1 + a.2 * a.3], a.2, a.3, q);
-                if mode == 0 && plane.is_none() && layers.quads.len() > n {
-                    self.find_text(head, ovr, layers, n, sources[0], my + (q.y as i32 - gy));
+                if layers.quads.len() > n {
+                    layers.track.push((n, Track::World(w * 2, places[0])));
+                    if mode == 0 && plane.is_none() {
+                        self.find_text(head, ovr, layers, n, sources[0], my + (q.y as i32 - gy));
+                    }
                 }
                 return;
             }
         }
-        for ((q, start, iw, ih), sx) in quads.into_iter().zip(sources) {
+        for (((q, start, iw, ih), sx), place) in quads.into_iter().zip(sources).zip(places) {
             let n = layers.quads.len();
             layers.add(&img[start..start + iw * ih], iw, ih, q);
-            if mode == 0 && plane.is_none() && layers.quads.len() > n {
-                self.find_text(head, ovr, layers, n, sx, my + (q.y as i32 - gy));
+            if layers.quads.len() > n {
+                let side = usize::from(q.eyes == eyes::RIGHT);
+                layers.track.push((n, Track::World(w * 2 + side, place)));
+                if mode == 0 && plane.is_none() {
+                    self.find_text(head, ovr, layers, n, sx, my + (q.y as i32 - gy));
+                }
+            }
+        }
+    }
+
+    /// Smooth motion: each quad of the frame just drawn told where it was in the frame before
+    /// ([`Quad::motion`], [`Quad::scroll`]), and the places kept for the next. A world's window
+    /// and content are found by world and eye (the same BG map, mode and size); an object by its
+    /// index, and the objects that touch move as one (a sprite of several, whose parts change
+    /// places as it animates): by the step most of its parts made, those of the same character
+    /// first. A step farther than [`PAD`] (a world) or 16 pixels (an object) is a jump: none.
+    fn track_motion(&mut self, layers: &mut Layers) {
+        let mut worlds = vec![None; 64];
+        // Quad, place, step from the frame before and whether of the same character.
+        type Step = Option<([i32; 2], bool)>;
+        let mut objects: Vec<(usize, ObjectPlace, Step)> = Vec::new();
+        let mut seen = vec![None; 1024];
+        for &(qi, t) in &layers.track {
+            match t {
+                Track::World(k, now) => {
+                    worlds[k] = Some(now);
+                    if !self.motion {
+                        continue;
+                    }
+                    let Some(was) = self.before_worlds[k] else {
+                        continue;
+                    };
+                    if was.map != now.map || was.size != now.size {
+                        continue;
+                    }
+                    let moved = [0, 1].map(|i| was.window[i] - now.window[i]);
+                    let scrolled = [0, 1].map(|i| {
+                        (now.content[i] - was.content[i]) - (now.window[i] - was.window[i])
+                    });
+                    if moved.iter().chain(&scrolled).all(|d| d.abs() <= PAD) {
+                        let q = &mut layers.quads[qi];
+                        q.motion = moved.map(|d| d as i8);
+                        q.scroll = scrolled.map(|d| d as i8);
+                    }
+                }
+                Track::Object(i, now) => {
+                    let step = self.before_objects[i]
+                        .filter(|was| was.parallax == now.parallax)
+                        .map(|was| ([was.x - now.x, was.y - now.y], was.ch == now.ch))
+                        .filter(|(d, _)| d[0].abs() <= 16 && d[1].abs() <= 16);
+                    objects.push((qi, now, step));
+                    seen[i] = Some(now);
+                }
+            }
+        }
+        self.before_worlds = worlds;
+        self.before_objects = seen;
+        if !self.motion || objects.is_empty() {
+            return;
+        }
+        // Objects that touch (within a pixel, at the same parallax) as groups.
+        let n = objects.len();
+        let mut group: Vec<usize> = (0..n).collect();
+        fn root(g: &mut [usize], mut i: usize) -> usize {
+            while g[i] != i {
+                g[i] = g[g[i]];
+                i = g[i];
+            }
+            i
+        }
+        for a in 0..n {
+            for b in a + 1..n {
+                let (p, q) = (objects[a].1, objects[b].1);
+                if p.parallax == q.parallax && (p.x - q.x).abs() <= 9 && (p.y - q.y).abs() <= 9 {
+                    let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                    group[ra] = rb;
+                }
+            }
+        }
+        // Each group's step: the most common of its parts', the same character's first.
+        let mut steps: std::collections::HashMap<usize, Vec<([i32; 2], bool)>> = Default::default();
+        for (k, &(_, _, step)) in objects.iter().enumerate() {
+            if let Some(s) = step {
+                steps.entry(root(&mut group, k)).or_default().push(s);
+            }
+        }
+        for k in 0..n {
+            let r = root(&mut group, k);
+            let Some(list) = steps.get(&r) else {
+                continue;
+            };
+            let best = [true, false].iter().find_map(|&same| {
+                let mut counts: std::collections::HashMap<[i32; 2], usize> = Default::default();
+                for &(d, _) in list.iter().filter(|(_, s)| *s || !same) {
+                    *counts.entry(d).or_default() += 1;
+                }
+                counts
+                    .into_iter()
+                    .max_by_key(|&(d, c)| (c, std::cmp::Reverse(d[0].abs() + d[1].abs())))
+                    .map(|(d, _)| d)
+            });
+            if let Some(d) = best {
+                layers.quads[objects[k].0].motion = d.map(|v| v as i8);
             }
         }
     }
@@ -1945,7 +2121,17 @@ impl Vip {
                     ..Quad::default()
                 };
                 if shown.iter().any(|&t| t != 0) {
+                    let n = layers.quads.len();
                     layers.add_object(&shown, q, (attr >> 14) as u8);
+                    if layers.quads.len() > n {
+                        let place = ObjectPlace {
+                            x: jx,
+                            y: jy,
+                            parallax: jp,
+                            ch,
+                        };
+                        layers.track.push((n, Track::Object(i, place)));
+                    }
                 }
             }
         }
@@ -2064,7 +2250,13 @@ impl Vip {
         // Texels of fills coloured by their fallback set ([`Colors::fallback_fill`]).
         let mut fills: Vec<(usize, usize)> = Vec::new();
         for (qi, q) in layers.quads.iter().enumerate() {
-            let (u, w) = (usize::from(q.u), usize::from(q.w));
+            // The picture with its margin (smooth motion scrolls the content into it).
+            let [u, v, w, h] = padded(q);
+            let inside = |o: usize| {
+                (usize::from(q.u)..usize::from(q.u) + usize::from(q.w)).contains(&(o % ATLAS))
+                    && (usize::from(q.v)..usize::from(q.v) + usize::from(q.h))
+                        .contains(&(o / ATLAS))
+            };
             let right = loaded && q.eyes == eyes::RIGHT;
             let sprite = loaded && !right && layers.object[qi];
             let world = loaded && !layers.object[qi];
@@ -2075,7 +2267,7 @@ impl Vip {
                     &crate::colors::AUTO_WORLDS[crate::colors::auto_world(q.parallax)]
                 }
             });
-            for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
+            for y in v..v + h {
                 let o = y * ATLAS + u;
                 for (k, (dst, &t)) in atlas[o..o + w]
                     .iter_mut()
@@ -2092,7 +2284,9 @@ impl Vip {
                                         *dst = shaded(&gains, tag::shade(t), rgb)
                                     }
                                     Borrowed::Nothing => {}
-                                    Borrowed::Unknown => open.push((qi, o + k)),
+                                    // (The margin around a window: looked up only.)
+                                    Borrowed::Unknown if inside(o + k) => open.push((qi, o + k)),
+                                    Borrowed::Unknown => {}
                                 }
                             }
                         }

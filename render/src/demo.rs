@@ -133,7 +133,7 @@ impl Demo {
             parallax,
             eyes: eyes::BOTH,
             world,
-            layers_shift: 0,
+            ..Quad::default()
         };
         let mut quads = vec![
             quad(self.sky, -32, 0, 12, 31),

@@ -126,6 +126,9 @@ pub struct Glyph {
     /// under the letter (the scene's atlas keeps the game's pixels: `compose` is the original).
     pub paper: u32,
     pub cells: [u16; 4],
+    /// Where it was a frame before, from where it is (smooth motion: its quad's step and its
+    /// content's scrolling).
+    pub motion: [i8; 2],
 }
 
 #[cfg(test)]

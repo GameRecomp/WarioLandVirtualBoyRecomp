@@ -124,13 +124,18 @@ impl Flicker {
             if !blinking {
                 continue;
             }
+            // Its picture half transparent, the margin around its window too (smooth motion
+            // scrolls into it); the window's pixels kept.
+            let [pu, pv, pw, ph] = super::padded(q);
+            for y in pv..pv + ph {
+                for p in &mut atlas[y * ATLAS + pu..y * ATLAS + pu + pw] {
+                    *p = half(*p);
+                }
+            }
             let mut pixels = Vec::with_capacity(usize::from(q.w) * usize::from(q.h));
             for y in 0..usize::from(q.h) {
                 let o = (usize::from(q.v) + y) * ATLAS + usize::from(q.u);
-                for p in &mut atlas[o..o + usize::from(q.w)] {
-                    *p = half(*p);
-                    pixels.push(*p);
-                }
+                pixels.extend_from_slice(&atlas[o..o + usize::from(q.w)]);
             }
             kept.push(Kept {
                 at: i,
@@ -163,6 +168,10 @@ impl Flicker {
             let mut q = k.quad;
             q.u = 0;
             q.v = rows as u16;
+            // Its window's picture only, where it was.
+            q.pad = 0;
+            q.motion = [0; 2];
+            q.scroll = [0; 2];
             rows += h;
             quads.insert((k.at + added).min(quads.len()), q);
             added += 1;
