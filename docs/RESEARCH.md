@@ -316,3 +316,13 @@ screen as WarioLand3Recomp's M6c:
 5. **Colour packs (open).** The sections after the tile records (above).
 6. **Save states (answered).** Between frames: `run_frame` returns with nothing of the guest on the host
    stack, so a state is taken and put back there (rewind, `rc_runtime::rewind`). Not kept on disk yet.
+
+## A stray store at address 0
+
+In some scenes (the start of the opening, frames 1561–1576 of the recorded session, and more) the game
+writes a changing byte (`a1`, `a2`, … `af`, then 0) to address 0: a value stored through a null pointer,
+it seems. Address 0 is VRAM, the left frame buffer 0's first byte: the first four pixels of its first
+column. The VIP has drawn that frame by then, so the CPU's change shows (in red) in the top left corner
+of the left eye for those frames, on the hardware too. The layers take what the CPU draws after the VIP
+as a picture of its own; with a colour pack that byte is left out (`quirks::STRAY_STORES`,
+`Vip::stray_stores`), in red it stays as the hardware shows it.
