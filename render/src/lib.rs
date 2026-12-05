@@ -17,43 +17,48 @@ use rc_hw::scene::{eyes, Scene, ATLAS, EYE_H, EYE_W};
 /// How the two eyes' pictures are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum View {
-    /// The left eye's picture, exactly as the hardware shows it.
+    /// `2d`: the left eye's picture, exactly as the hardware shows it.
     Left,
+    /// The right eye's picture (not offered; settings files of before may name it).
     Right,
     /// Red (left) and cyan (right) glasses.
     Anaglyph,
-    /// Left picture on the left, right on the right (VR viewers, parallel viewing).
+    /// `cardboard`: left picture on the left, right on the right, each in its half of the screen
+    /// (a phone in a Cardboard viewer, parallel viewing).
     SideBySide,
-    /// Right picture on the left (cross-eyed viewing).
+    /// Right picture on the left (cross-eyed viewing; not offered).
     CrossEyed,
-    /// One picture whose layers move apart by their depth as the camera tilts (gyro, mouse).
+    /// `3d`: one picture whose layers move apart by their depth as the camera tilts (gyro, mouse).
     #[default]
     Layers,
 }
 
 impl View {
-    pub const ALL: [View; 6] = [
-        View::Layers,
-        View::Left,
-        View::Right,
-        View::Anaglyph,
-        View::SideBySide,
-        View::CrossEyed,
-    ];
+    /// The render modes offered: 2D, anaglyph, Cardboard, 3D (gyro parallax).
+    pub const ALL: [View; 4] = [View::Left, View::Anaglyph, View::SideBySide, View::Layers];
 
     pub fn name(self) -> &'static str {
         match self {
-            View::Left => "left",
+            View::Left => "2d",
             View::Right => "right",
             View::Anaglyph => "anaglyph",
-            View::SideBySide => "side-by-side",
+            View::SideBySide => "cardboard",
             View::CrossEyed => "cross-eyed",
-            View::Layers => "layers",
+            View::Layers => "3d",
         }
     }
 
+    /// A mode by its name, or by the names of before (`left`, `side-by-side`, `layers`).
     pub fn from_name(s: &str) -> Option<View> {
-        View::ALL.into_iter().find(|v| v.name() == s)
+        Some(match s {
+            "2d" | "left" => View::Left,
+            "right" => View::Right,
+            "anaglyph" => View::Anaglyph,
+            "cardboard" | "side-by-side" => View::SideBySide,
+            "cross-eyed" => View::CrossEyed,
+            "3d" | "layers" => View::Layers,
+            _ => return None,
+        })
     }
 
     /// The next one (a key cycles through them).
@@ -165,6 +170,8 @@ pub struct Renderer {
     pub integer_scale: bool,
     /// Pixel art enlarged by OmniScale rather than drawn as squares (not the original).
     pub smooth: bool,
+    /// Black and white: every pass draws the brightness (as the anaglyph's passes do).
+    pub gray: bool,
     overlay: Overlay,
     image: Picture,
 }
@@ -472,6 +479,7 @@ impl Renderer {
             count: 0,
             integer_scale: false,
             smooth: false,
+            gray: false,
             overlay: Overlay::new(device, format),
             image: Picture::new(device, format),
         }
@@ -588,7 +596,7 @@ impl Renderer {
                 } else {
                     mask
                 }),
-                mono: u32::from(mono),
+                mono: u32::from(mono || self.gray),
                 layers: if view == View::Layers { 1.0 } else { 0.0 },
                 smooth: u32::from(self.smooth),
             };
