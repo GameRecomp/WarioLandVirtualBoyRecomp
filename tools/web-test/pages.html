@@ -70,12 +70,16 @@ try {
   const view = doc().querySelector('#settings select[name=view]');
   await check(view.value === 'left', `the view at first: ${view.value}`);
   view.value = 'anaglyph';
+  doc().querySelector('#settings input[name=show_fps]').checked = true;
   view.form.dispatchEvent(new Event('input'));
   doc().querySelector('#settings button[value=close]').click();
   const kept = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
   await check(kept.view === 'anaglyph', `the view kept: ${kept.view}`);
   await sleep(1000);
   await check(alerts.length === 0, 'still no error');
+  const fps = await until('the frames a second', () => /^\d+ FPS \d+ HZ$/.test(doc().getElementById('fps').textContent)
+    && !doc().getElementById('fps').hidden && doc().getElementById('fps').textContent, 10);
+  await check(parseInt(fps, 10) >= 45, `show_fps: ${fps}`);
 } catch (e) { failed = true; await log(`error: ${e}`); }
 await post('result', failed ? 'failed' : 'ok');
 await post('done', 'ok');

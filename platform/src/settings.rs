@@ -50,6 +50,9 @@ fast_forward = {fast_forward}
 # The settings menu over the game (F1, or Back and Start on a gamepad).
 menu = {menu}
 
+# The game's frames a second and the display's rate in the top left corner.
+show_fps = {show_fps}
+
 # The keyboard. Keys by name as SDL names them (Up, X, Return, Left Shift, Keypad 8, ...); several
 # keys for one button separated by commas; nothing after `=` leaves a button without a key.
 # Gamepads need no setting: the d-pad and the left stick are the left pad, the right stick the
@@ -90,6 +93,7 @@ pub struct Settings {
     pub touch: bool,
     pub fast_forward: bool,
     pub menu: bool,
+    pub show_fps: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -110,6 +114,7 @@ impl Default for Settings {
             touch: true,
             fast_forward: true,
             menu: true,
+            show_fps: false,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -170,6 +175,7 @@ impl Settings {
                 "touch" => flag(v).map(|b| s.touch = b).ok_or("true or false"),
                 "fast_forward" => flag(v).map(|b| s.fast_forward = b).ok_or("true or false"),
                 "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
+                "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
                 _ => match k
                     .strip_prefix("key_")
                     .and_then(|name| KEYS.iter().find(|(n, ..)| *n == name))
@@ -240,6 +246,7 @@ impl Settings {
             .replace("{touch}", b(self.touch))
             .replace("{fast_forward}", b(self.fast_forward))
             .replace("{menu}", b(self.menu))
+            .replace("{show_fps}", b(self.show_fps))
             .replace("{keys}", &keys)
     }
 
@@ -262,6 +269,7 @@ impl Settings {
         o.touch = self.touch;
         o.fast_forward = self.fast_forward;
         o.menu = self.menu;
+        o.show_fps = self.show_fps;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
     }

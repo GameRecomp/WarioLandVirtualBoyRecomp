@@ -70,6 +70,11 @@ pub struct Window {
     menu: Option<Menu>,
     /// `RC_MENU=N`: the menu opens at frame N (checking it with `RC_WINDOW_SHOT`).
     menu_at: Option<u64>,
+    /// `show_fps`: the game's frames since `fps_since`, the last rate measured.
+    show_fps: bool,
+    fps_frames: u32,
+    fps_since: Instant,
+    fps: f32,
 }
 
 fn error(what: &str) -> String {
@@ -220,6 +225,10 @@ impl Window {
             menu: None,
             menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
             next: Instant::now(),
+            show_fps: options.show_fps,
+            fps_frames: 0,
+            fps_since: Instant::now(),
+            fps: 0.0,
         };
         w.open_sensors();
         Ok(w)
@@ -577,6 +586,7 @@ impl Window {
         self.tilt_source = s.tilt;
         self.volume = s.volume.min(100) as f32 / 100.0;
         self.fast_forward = s.fast_forward;
+        self.show_fps = s.show_fps;
         self.renderer.integer_scale = s.integer_scale;
         match (&self.touch, s.touch) {
             (None, true) => self.touch = Some(Touch::default()),
@@ -607,6 +617,44 @@ impl Window {
                     SDL_SetWindowSize(self.window, EYE_W as i32 * k, EYE_H as i32 * k);
                 }
             }
+        }
+    }
+
+    /// The picture over the game, at its place and scale: the menu while it is open, else the
+    /// frames a second when `show_fps` asks for them (in the menu's letters, top left).
+    fn overlay(&self) -> Option<Vec<u32>> {
+        if let Some(m) = &self.menu {
+            return Some(m.draw());
+        }
+        self.show_fps.then(|| {
+            let mut px = vec![0u32; crate::menu::W * crate::menu::H];
+            let text = format!("{:.0} FPS {:.0} HZ", self.fps, self.refresh_rate());
+            crate::menu::text(&mut px, 2, 2, &text, 0xff40_f0ff);
+            px
+        })
+    }
+
+    /// The display's refresh rate as SDL reports it (0 when it does not know).
+    fn refresh_rate(&self) -> f32 {
+        // SAFETY: the window is alive; SDL returns a mode it owns, or null.
+        unsafe {
+            let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(self.window));
+            if mode.is_null() {
+                0.0
+            } else {
+                (*mode).refresh_rate
+            }
+        }
+    }
+
+    /// Counts a game frame for `show_fps`: the rate over the last half second or more.
+    fn count_fps(&mut self) {
+        self.fps_frames += 1;
+        let t = self.fps_since.elapsed().as_secs_f32();
+        if t >= 0.5 {
+            self.fps = self.fps_frames as f32 / t;
+            self.fps_frames = 0;
+            self.fps_since = Instant::now();
         }
     }
 
@@ -652,8 +700,7 @@ impl Window {
         };
         self.renderer
             .draw(&self.queue, &mut encoder, &target, self.view, camera);
-        if let Some(m) = &self.menu {
-            let px = m.draw();
+        if let Some(px) = self.overlay() {
             self.renderer.draw_image(
                 &self.device,
                 &self.queue,
@@ -725,6 +772,7 @@ impl Window {
             return;
         };
         let (w, h) = (self.config.width, self.config.height);
+        let menu = self.overlay();
         let r = self
             .shot_renderer
             .get_or_insert_with(|| Renderer::new(&self.device, crate::offscreen::FORMAT));
@@ -741,7 +789,6 @@ impl Window {
                 self.menu.is_some(),
             )
         });
-        let menu = self.menu.as_ref().map(|m| m.draw());
         let image = menu
             .as_deref()
             .map(|px| (px, crate::menu::W as u32, crate::menu::H as u32));
@@ -833,6 +880,7 @@ impl Host for Window {
 
     fn frame(&mut self, scene: &Scene) -> Input {
         self.frames += 1;
+        self.count_fps();
         if self.menu_at == Some(self.frames) && self.menu_enabled {
             self.menu = Some(Menu::new(self.settings.clone()));
         }

@@ -176,7 +176,8 @@ cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
-buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`) and the keyboard (`key_a = X`, several
+buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
+(`show_fps`) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
@@ -189,7 +190,9 @@ otherwise"). Fast forward and the menu are on by default: neither changes the ga
 in the top right corner, Android's back button; `menu = false` turns it off) shows the settings over the
 game, which waits while it is open: the arrows or the d-pad choose and change, Enter or A confirms,
 Escape, Backspace or B closes without saving, "save and close" writes the file. Changes apply at once,
-the colour pack at the next start. `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
+the colour pack at the next start. It shows 13 lines at a time and scrolls, a bar at its right edge
+showing where. `show_fps` (off) writes the game's frames a second and the display's rate in the top left
+corner, in the menu's letters at the picture's scale (in the browser: its settings). `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
 picture of it, then it closes).
 
 ## Keys

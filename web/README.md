@@ -37,7 +37,8 @@ What the player does:
   gamepads (the Gamepad API's standard mapping, both sticks for both pads), touch buttons.
 - **Settings** (the bar, F1, Back and Start on a gamepad, or Start and Select on the touch buttons; the game waits while they are open): view,
   depth, colour (from the next start), volume, the on-screen buttons (with the first touch, always, never),
-  fast forward. Kept in `localStorage`; the original unless chosen otherwise, as the window's settings file.
+  fast forward, the frames a second (`show_fps`: the game's and the display's, top left). Kept in
+  `localStorage`; the original unless chosen otherwise, as the window's settings file.
 - **Tilt**: the mouse or pen held on the picture, or the device's orientation (`DeviceOrientationEvent`, with
   the permission iOS asks for on the Start button; relative to a rest position that follows slowly).
 - **Sound**: an `AudioContext` at the VSU's rate with an `AudioWorklet` fed each frame's samples.

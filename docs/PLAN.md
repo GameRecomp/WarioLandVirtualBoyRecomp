@@ -219,6 +219,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       presentation (code done, checked on a Linux desktop without gyros only)
 - [x] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, colour, scale, full
       screen, integer scaling, volume; the command line over it
+- [x] `show_fps` (off): the game's frames a second and the display's rate in the top left corner, in the
+      window (the menu's letters, at the picture's scale) and the browser (the page test reads it); the
+      menu scrolls (13 lines in sight, a bar at the right edge)
 - [x] On a touch screen: Start and Select together open the menu, a menu button in the top right corner
       (as TechnoMageRecomp's pause button), the pad works the menu (A confirms, B goes back) and is drawn
       over it; Android's back button opens it (trapped, no longer ending the app), and the window is

@@ -31,6 +31,8 @@ body.play { background: #000; overflow: hidden; }
 #message { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #c99; font-size: 14px;
   pointer-events: none; }
 #start[hidden] { display: none; }
+#fps { position: fixed; top: 6px; left: 8px; color: #ff4; font: 600 15px/1 monospace; pointer-events: none; }
+#fps[hidden] { display: none; }
 #settings { background: var(--panel); color: var(--text); border: 0; border-radius: 12px; padding: 16px 20px;
   max-width: 440px; }
 #settings::backdrop { background: #0008; }

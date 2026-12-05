@@ -67,6 +67,8 @@ pub struct Options {
     pub fast_forward: bool,
     /// The settings menu (F1, Back and Start).
     pub menu: bool,
+    /// The game's frames a second and the display's rate in the top left corner.
+    pub show_fps: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
     /// disk).
     pub settings: Option<settings::Settings>,
@@ -146,6 +148,7 @@ impl Default for Options {
             touch: true,
             fast_forward: true,
             menu: true,
+            show_fps: false,
             settings: None,
         }
     }

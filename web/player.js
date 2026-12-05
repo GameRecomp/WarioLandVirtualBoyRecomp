@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true };
+const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch { /* the defaults */ }
 const saveSettings = () => localStorage.setItem(SETTINGS, JSON.stringify(settings));
@@ -42,6 +42,7 @@ function applySettings() {
     player.set_depth(Number(settings.depth));
   }
   $('touch').hidden = settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen);
+  $('fps').hidden = !settings.show_fps;
 }
 function showSettings() {
   for (const el of form.elements) {
@@ -203,8 +204,11 @@ $('go').onclick = async () => {
       return [k, padFast];
     };
     let last = performance.now(), acc = 0, saveAt = 0, pendingSave = null;
+    // show_fps: the game's frames and the animation frames (the display's rate) a second.
+    const fps = { frames: 0, shown: 0, since: last };
     const run = (k, withSound) => {
       player.frame(k);
+      fps.frames++;
       const a = player.audio();
       if (audio && withSound && a.length) {
         const v = settings.volume / 100 / 32768;
@@ -240,6 +244,12 @@ $('go').onclick = async () => {
         ty = ((tilt.pointer.clientY - r.top) / r.height) * 2 - 1;
       }
       player.render(canvas.width, canvas.height, tx, ty);
+      fps.shown++;
+      if (now - fps.since >= 500) {
+        const s = (now - fps.since) / 1000;
+        if (settings.show_fps) $('fps').textContent = `${Math.round(fps.frames / s)} FPS ${Math.round(fps.shown / s)} HZ`;
+        fps.frames = 0; fps.shown = 0; fps.since = now;
+      }
       requestAnimationFrame(loop);
     };
     addEventListener('pointerdown', () => audio && audio.ctx.resume(), { once: true });

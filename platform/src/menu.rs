@@ -14,6 +14,11 @@ use crate::{TiltSource, View};
 pub const W: usize = 224;
 pub const H: usize = 131;
 
+/// Lines in sight at once, from row `FIRST_Y` on, 9 rows each: the menu scrolls past them.
+pub const SHOWN: usize = 13;
+const FIRST_Y: usize = 13;
+const LINE: usize = 9;
+
 /// What a change asks of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -39,11 +44,12 @@ pub enum Item {
     Volume,
     Touch,
     FastForward,
+    ShowFps,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 13] = [
+pub const ITEMS: [Item; 14] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -55,6 +61,7 @@ pub const ITEMS: [Item; 13] = [
     Item::Volume,
     Item::Touch,
     Item::FastForward,
+    Item::ShowFps,
     Item::Save,
     Item::Close,
 ];
@@ -85,6 +92,8 @@ pub enum Outcome {
 #[derive(Debug, Clone)]
 pub struct Menu {
     pub at: usize,
+    /// The first line shown: the menu scrolls when it has more lines than fit.
+    pub top: usize,
     pub settings: Settings,
     /// A change waits for the next start.
     pub restart: bool,
@@ -109,6 +118,7 @@ impl Item {
             Item::Volume => "VOLUME",
             Item::Touch => "TOUCH BUTTONS",
             Item::FastForward => "FAST FORWARD",
+            Item::ShowFps => "SHOW FPS",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
         }
@@ -129,6 +139,7 @@ impl Item {
             Item::Volume => format!("{}%", s.volume),
             Item::Touch => b(s.touch),
             Item::FastForward => b(s.fast_forward),
+            Item::ShowFps => b(s.show_fps),
             Item::Save | Item::Close => String::new(),
         }
     }
@@ -180,6 +191,10 @@ impl Item {
                 s.fast_forward = !s.fast_forward;
                 Effect::Live
             }
+            Item::ShowFps => {
+                s.show_fps = !s.show_fps;
+                Effect::Live
+            }
             Item::Save | Item::Close => return None,
         })
     }
@@ -189,6 +204,7 @@ impl Menu {
     pub fn new(settings: Settings) -> Menu {
         Menu {
             at: 0,
+            top: 0,
             settings,
             restart: false,
         }
@@ -206,10 +222,12 @@ impl Menu {
         match p {
             Press::Up => {
                 self.at = (self.at + ITEMS.len() - 1) % ITEMS.len();
+                self.top = self.first_line();
                 Outcome::Stay
             }
             Press::Down => {
                 self.at = (self.at + 1) % ITEMS.len();
+                self.top = self.first_line();
                 Outcome::Stay
             }
             Press::Left => changed(self, -1),
@@ -223,8 +241,17 @@ impl Menu {
         }
     }
 
-    /// The menu as pixels (`W` × `H`, `0xAABBGGRR`): a dark panel, the lines, the chosen one
-    /// marked.
+    /// The first line to show: `top`, moved as little as keeps the chosen line in sight.
+    pub fn first_line(&self) -> usize {
+        let most = ITEMS.len().saturating_sub(SHOWN);
+        self.top
+            .min(self.at)
+            .max((self.at + 1).saturating_sub(SHOWN))
+            .min(most)
+    }
+
+    /// The menu as pixels (`W` × `H`, `0xAABBGGRR`): a dark panel, the lines in sight, the
+    /// chosen one marked, and a scroll bar at the right edge when not all fit.
     pub fn draw(&self) -> Vec<u32> {
         let rgba = |r: u32, g: u32, b: u32, a: u32| a << 24 | b << 16 | g << 8 | r;
         let mut px = vec![rgba(16, 8, 8, 216); W * H];
@@ -232,8 +259,9 @@ impl Menu {
         let grey = rgba(170, 150, 150, 255);
         let red = rgba(255, 70, 60, 255);
         text(&mut px, 4, 2, "SETTINGS", red);
-        for (i, item) in ITEMS.iter().enumerate() {
-            let y = 13 + i * 9;
+        let top = self.first_line();
+        for (i, item) in ITEMS.iter().enumerate().skip(top).take(SHOWN) {
+            let y = FIRST_Y + (i - top) * LINE;
             let chosen = i == self.at;
             if chosen {
                 for yy in y.saturating_sub(1)..(y + 8).min(H) {
@@ -249,6 +277,22 @@ impl Menu {
             let x = W.saturating_sub(4 + 6 * v.len());
             text(&mut px, x, y, &v, colour);
         }
+        if ITEMS.len() > SHOWN {
+            // The bar's track along the lines, its thumb the part in sight.
+            let (y0, h) = (FIRST_Y - 1, SHOWN * LINE);
+            let thumb = h * SHOWN / ITEMS.len();
+            let at = y0 + (h - thumb) * top / (ITEMS.len() - SHOWN);
+            for y in y0..(y0 + h).min(H) {
+                let c = if (at..at + thumb).contains(&y) {
+                    grey
+                } else {
+                    rgba(60, 30, 30, 240)
+                };
+                for x in W - 2..W {
+                    px[y * W + x] = c;
+                }
+            }
+        }
         if self.restart {
             text(&mut px, W - 4 - 6 * 13, 2, "*: NEXT START", red);
         }
@@ -258,14 +302,20 @@ impl Menu {
 
 /// Writes `s` at (`x`, `y`): 6 pixels a letter.
 pub fn text(px: &mut [u32], x: usize, y: usize, s: &str, colour: u32) {
+    text_in(px, W, x, y, s, colour);
+}
+
+/// [`text`] into pixels `width` wide.
+pub fn text_in(px: &mut [u32], width: usize, x: usize, y: usize, s: &str, colour: u32) {
+    let height = px.len() / width;
     for (i, ch) in s.chars().enumerate() {
         let rows = glyph(ch);
         for (r, bits) in rows.iter().enumerate() {
             for c in 0..5 {
                 if bits & (0x10 >> c) != 0 {
                     let (xx, yy) = (x + i * 6 + c, y + r);
-                    if xx < W && yy < H {
-                        px[yy * W + xx] = colour;
+                    if xx < width && yy < height {
+                        px[yy * width + xx] = colour;
                     }
                 }
             }
@@ -353,6 +403,29 @@ mod tests {
         m.at = ITEMS.iter().position(|&i| i == Item::Save).unwrap();
         assert_eq!(m.press(Press::Confirm), Outcome::Close { save: true });
         assert_eq!(m.press(Press::Back), Outcome::Close { save: false });
+    }
+
+    #[test]
+    fn the_lines_in_sight_fit_and_scroll() {
+        // The last line's seven rows of glyph end inside the panel.
+        const { assert!(FIRST_Y + (SHOWN - 1) * LINE + 7 <= H) };
+        let mut m = Menu::new(Settings::default());
+        for _ in 0..SHOWN - 1 {
+            m.press(Press::Down);
+        }
+        assert_eq!(m.top, 0, "the last line in sight");
+        m.press(Press::Down);
+        assert_eq!(m.top, 1, "one further: scrolled by one");
+        m.press(Press::Up);
+        assert_eq!(m.top, 1, "back up inside: stays");
+        while ITEMS[m.at] != Item::Close {
+            m.press(Press::Down);
+        }
+        assert_eq!(m.top, ITEMS.len() - SHOWN);
+        m.press(Press::Down);
+        assert_eq!((m.at, m.top), (0, 0), "round to the first");
+        m.press(Press::Up);
+        assert_eq!(m.top, ITEMS.len() - SHOWN, "and to the last");
     }
 
     #[test]
