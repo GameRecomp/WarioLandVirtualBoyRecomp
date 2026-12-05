@@ -324,9 +324,13 @@ wgpu has no backend for the Switch (its GLES backend is built for Windows, Linux
 only, and loads EGL dynamically, which homebrew cannot). There `rc_platform::screen` draws the same scene
 with SDL's renderer, on the GPU (OpenGL ES 2 through Mesa): the atlas as a texture (only its rows that
 changed uploaded, as wide as the quads reach), each quad copied to its place (`SDL_RenderTexture`) with
-its parallax, clipped to the picture, smooth motion included (the quad moved and its source rectangle
+its parallax (its edges rounded to whole output pixels, so that quads side by side meet without a
+seam at a scale that is no whole number), clipped to the picture, smooth motion included (the quad moved and its source rectangle
 scrolled by `behind`, in fractions of a pixel); the 3d view tilts as the GPU's does; anaglyph draws each
 eye into a texture of its own and adds the left one's red to the right one's green and blue. Scaled
 without filtering by default on the Switch (`smooth = false` there; on, bilinear, not OmniScale); black and
 white converts the atlas as it is uploaded. Not there: the outline font (`font = false` there), Cardboard's
-lens correction (side by side without it), `RC_WINDOW_SHOT`.
+lens correction (side by side without it), `RC_WINDOW_SHOT`. Smooth motion is off by default there
+(`interpolate = false`: its margins cost the Switch's cores). With `show_fps` the program writes every
+250 frames where the time went: `frames:` the game (its drawing), the colours, the window; `screen:` the
+atlas's upload, the drawing calls, presenting.

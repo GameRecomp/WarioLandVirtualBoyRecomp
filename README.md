@@ -67,8 +67,8 @@ recomp convert VirtualBoyWarioLand.vb --system linux
 - **Android**: install the APK.
 - **iOS**: install the IPA with a sideloading tool (AltStore, Sideloadly), which signs it for your device.
 - **Nintendo Switch** (homebrew): copy the `.nro` to `/switch/` on the SD card and start it from the homebrew
-  menu (over a game, as "title override", it gets the most memory). The pixels are drawn as they are by default
-  there, and the round font is not available.
+  menu (over a game, as "title override", it gets the most memory). The pixels are drawn as they are and smooth
+  motion is off by default there, and the round font is not available.
 
 ## Controls
 
@@ -111,7 +111,7 @@ explanations on the first start, in your user directory:
 | `depth`, `tilt` (DEPTH, TILT BY) | how far the layers move in the 3D view, and what tilts them: `auto` (gyros and the mouse), `gyro`, `mouse`, `off` | `1.5`, `auto` |
 | `aspect` (ASPECT) | `16:9`, `21:9` or `window`: the level goes on beside the picture; `original`: 384 × 224 | `original` |
 | `palette` (COLOURS) | `color`: the colour pack, and colours by depth where it paints nothing; `red`: the original; `gray`: black and white | `color` |
-| `interpolate` (SMOOTH MOTION) | scrolling and figures drawn between the game's frames, a frame behind | on |
+| `interpolate` (SMOOTH MOTION) | scrolling and figures drawn between the game's frames, a frame behind | on (Switch: off) |
 | `smooth` (SMOOTH PIXELS) | the pixels enlarged smoothly (OmniScale; on the Switch bilinear); off: squares | on (Switch: off) |
 | `font` (ROUND FONT) | the digits of the status bar and of the save points in a round outline font (not on the Switch) | on (Switch: off) |
 | `flicker` (FLICKER) | `blend`: pictures shown every other frame (a beam of light, a hurt Wario) half transparent in every frame, as on the Virtual Boy; `original`: they flicker | `blend` |
