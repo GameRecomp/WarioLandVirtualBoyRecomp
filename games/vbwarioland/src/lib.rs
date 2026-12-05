@@ -200,6 +200,7 @@ OPTIONS:
     --integer-scale   whole multiples only
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
     --instruments     the music played by a SoundFont's instruments (setting `music`)
+    --blend-flicker   pictures shown every other frame half transparent (setting `flicker`)
     --view V          the render mode: 2d (default: one eye, as the hardware draws it),
                       anaglyph (red/cyan glasses), cardboard (both eyes side by side for a
                       Cardboard viewer), 3d (the layers move apart as the phone tilts: gyro
@@ -287,6 +288,7 @@ fn parse_args() -> Result<Args, String> {
             "--integer-scale" => a.options.integer_scale = true,
             "--smooth" => a.options.smooth = true,
             "--instruments" => a.options.instruments = true,
+            "--blend-flicker" => a.options.blend_flicker = true,
             "--depth" => a.options.depth = num(it.next(), "--depth")? as f32,
             "--no-vsync" => a.options.vsync = false,
             "--tilt" => {
@@ -461,6 +463,7 @@ fn run() -> Result<(), String> {
     let mut machine = rc_runtime::Machine::new(rom);
     use_lifted(&mut machine);
     machine.skip_idle = std::env::var_os("RC_NO_IDLE_SKIP").is_none();
+    machine.vip.blend_flicker = args.options.blend_flicker;
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);

@@ -578,6 +578,9 @@ pub struct Vip {
     layers: [Layers; 2],
     /// The CPU wrote into a frame buffer pair since the VIP last drew it.
     cpu_wrote: [bool; 2],
+    /// Each pair's frame buffers as the VIP drew them (both eyes' `0x6000` bytes): what the CPU
+    /// changed afterwards is laid over the layers.
+    drawn_fb: [Vec<u8>; 2],
     /// A display frame ended: the host shows it.
     pub frame_done: bool,
     pub colors: Colors,
@@ -588,6 +591,10 @@ pub struct Vip {
     world_img: Vec<u32>,
     /// The markers drawn in the frame being drawn (colour step 4).
     marks: Vec<Mark>,
+    /// Pictures shown every other frame drawn half transparent in every frame (`flicker = blend`;
+    /// not the original).
+    pub blend_flicker: bool,
+    flicker: flicker::Flicker,
     /// Time spent drawing (`RC_PROFILE`).
     pub draw_time: std::time::Duration,
 }
@@ -622,12 +629,15 @@ impl Default for Vip {
             dpbsy: 0,
             layers: Default::default(),
             cpu_wrote: [false; 2],
+            drawn_fb: [Vec::new(), Vec::new()],
             frame_done: false,
             colors: Colors::default(),
             chr_written: vec![true; 2048],
             peak: [1; 4],
             world_img: Vec::new(),
             marks: Vec::new(),
+            blend_flicker: false,
+            flicker: flicker::Flicker::default(),
             draw_time: std::time::Duration::ZERO,
         }
     }
@@ -1173,6 +1183,12 @@ impl Vip {
         layers.drawn = true;
         self.layers[buf] = layers;
         self.cpu_wrote[buf] = false;
+        let kept = &mut self.drawn_fb[buf];
+        kept.clear();
+        for e in 0..2 {
+            let base = e * 0x1_0000 + buf * 0x8000;
+            kept.extend_from_slice(&self.vram[base..base + 0x6000]);
+        }
     }
 
     fn draw_world(
@@ -1504,7 +1520,16 @@ impl Vip {
         }
         let buf = self.disp_buf;
         let fallback;
-        let layers = if self.layers[buf].drawn && !self.layers[buf].overflow && !self.cpu_wrote[buf]
+        // What the CPU drew into the frame buffers after the VIP (none if it did not), laid over
+        // the layers; or the frame buffers alone when the VIP did not draw them.
+        let over = if self.cpu_wrote[buf] && self.layers[buf].drawn && !self.layers[buf].overflow {
+            self.cpu_drawn(buf)
+        } else {
+            None
+        };
+        let layers = if self.layers[buf].drawn
+            && !self.layers[buf].overflow
+            && (!self.cpu_wrote[buf] || over.is_some())
         {
             &self.layers[buf]
         } else {
@@ -1589,7 +1614,101 @@ impl Vip {
         out.atlas_changed = true;
         out.quads.extend_from_slice(&layers.quads);
         place_per_eye_pictures(&layers.tags, &mut out.quads);
+        if self.blend_flicker {
+            if std::ptr::eq(layers, &self.layers[buf]) {
+                out.atlas_rows = self.flicker.apply(layers, atlas, rows, &mut out.quads);
+            } else {
+                // Frame buffers, not pictures: nothing to compare with.
+                self.flicker = flicker::Flicker::default();
+            }
+        }
+        for (img, q) in over.into_iter().flatten() {
+            let (w, h) = (usize::from(q.w), usize::from(q.h));
+            let v = out.atlas_rows;
+            if v + h > ATLAS {
+                continue;
+            }
+            for y in 0..h {
+                for x in 0..w {
+                    let t = img[y * w + x];
+                    atlas[(v + y) * ATLAS + x] = if t == 0 {
+                        0
+                    } else {
+                        red[usize::from(tag::shade(t))]
+                    };
+                }
+            }
+            out.quads.push(Quad {
+                u: 0,
+                v: v as u16,
+                ..q
+            });
+            out.atlas_rows = v + h;
+        }
         out.background = red[usize::from(self.bkcol)];
+    }
+
+    /// The pixels the CPU changed in pair `buf` after the VIP drew it, per eye: a picture (tags,
+    /// 0 where unchanged) and its quad. None when it changed more than half the picture (then
+    /// the frame buffers are shown as they are).
+    #[allow(clippy::type_complexity)]
+    fn cpu_drawn(&self, buf: usize) -> Option<Vec<(Vec<u32>, Quad)>> {
+        let kept = &self.drawn_fb[buf];
+        if kept.len() != 0xc000 {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut changed = 0;
+        for (e, side) in [Side::Left, Side::Right].into_iter().enumerate() {
+            let base = e * 0x1_0000 + buf * 0x8000;
+            let now = &self.vram[base..base + 0x6000];
+            let was = &kept[e * 0x6000..(e + 1) * 0x6000];
+            if now == was {
+                continue;
+            }
+            let mut pix = vec![0u32; EYE_W * EYE_H];
+            let (mut x0, mut y0, mut x1, mut y1) = (EYE_W, EYE_H, 0, 0);
+            for x in 0..EYE_W {
+                for g in 0..EYE_H / 8 {
+                    let o = (x * 32 + g) * 2;
+                    let (n, w) = (
+                        u16::from_le_bytes([now[o], now[o + 1]]),
+                        u16::from_le_bytes([was[o], was[o + 1]]),
+                    );
+                    if n == w {
+                        continue;
+                    }
+                    for k in 0..8 {
+                        let v = (n >> (k * 2)) & 3;
+                        if v != (w >> (k * 2)) & 3 {
+                            let y = g * 8 + k;
+                            pix[y * EYE_W + x] = tag::plain(v as u8);
+                            changed += 1;
+                            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                        }
+                    }
+                }
+            }
+            if x0 >= x1 {
+                continue;
+            }
+            let (w, h) = (x1 - x0, y1 - y0);
+            let img: Vec<u32> = (y0..y1)
+                .flat_map(|y| pix[y * EYE_W + x0..y * EYE_W + x1].iter().copied())
+                .collect();
+            out.push((
+                img,
+                Quad {
+                    x: x0 as i16,
+                    y: y0 as i16,
+                    w: w as u16,
+                    h: h as u16,
+                    eyes: side.mask(),
+                    ..Quad::default()
+                },
+            ));
+        }
+        (changed <= EYE_W * EYE_H).then_some(out)
     }
 
     /// One eye's frame buffer on display, as frame buffer values (tests, screenshots).
@@ -1627,5 +1746,6 @@ impl Vip {
     }
 }
 
+mod flicker;
 #[cfg(test)]
 mod tests;

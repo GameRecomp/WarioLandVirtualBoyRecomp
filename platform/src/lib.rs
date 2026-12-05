@@ -94,6 +94,8 @@ pub struct Options {
     pub palette: Palette,
     /// The music played by a SoundFont's instruments (`music = instruments`).
     pub instruments: bool,
+    /// Pictures shown every other frame drawn half transparent (`flicker = blend`).
+    pub blend_flicker: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
     /// disk).
     pub settings: Option<settings::Settings>,
@@ -213,6 +215,7 @@ impl Default for Options {
             smooth: false,
             palette: Palette::Red,
             instruments: false,
+            blend_flicker: false,
             settings: None,
         }
     }

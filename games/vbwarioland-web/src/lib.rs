@@ -406,6 +406,11 @@ impl Player {
     }
 
     /// The pixels enlarged by OmniScale rather than as squares.
+    /// Pictures shown every other frame drawn half transparent (`flicker = blend`).
+    pub fn set_blend_flicker(&mut self, on: bool) {
+        self.machine.vip.blend_flicker = on;
+    }
+
     pub fn set_smooth(&mut self, on: bool) {
         self.renderer.smooth = on;
     }

@@ -58,6 +58,7 @@ Cardboard and 3D are yours to choose), and the game itself plays as on the conso
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |
 | `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them); off: squares, as the original | on |
 | `music` | `instruments`: a SoundFont's instruments play the music's notes (one is built in; your own `.sf2` in `music/` of the user directory takes its place); `chip`: the original | `instruments` |
+| `flicker` | `blend`: pictures the game shows every other frame (a beam of light, a hurt Wario) half transparent in every frame, as the Virtual Boy shows them; `original`: every other frame (flickers on today's displays) | `blend` |
 | `developer` | the menu's developer lines: set the coins and the lives of the game being played | off |
 
 What the runtime does to run faster (lifted and native code, skipped waiting loops) gives the original's

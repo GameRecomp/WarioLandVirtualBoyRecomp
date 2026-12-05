@@ -44,6 +44,7 @@ pub enum Item {
     Color,
     Volume,
     Music,
+    Flicker,
     Touch,
     FastForward,
     ShowFps,
@@ -56,7 +57,7 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 20] = [
+pub const ITEMS: [Item; 21] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -68,6 +69,7 @@ pub const ITEMS: [Item; 20] = [
     Item::Color,
     Item::Volume,
     Item::Music,
+    Item::Flicker,
     Item::Touch,
     Item::FastForward,
     Item::ShowFps,
@@ -139,6 +141,7 @@ impl Item {
             Item::Color => "COLOURS *",
             Item::Volume => "VOLUME",
             Item::Music => "MUSIC *",
+            Item::Flicker => "FLICKER *",
             Item::Touch => "TOUCH BUTTONS",
             Item::FastForward => "FAST FORWARD",
             Item::ShowFps => "SHOW FPS",
@@ -166,6 +169,7 @@ impl Item {
             Item::Color => s.palette.name().to_uppercase(),
             Item::Volume => format!("{}%", s.volume),
             Item::Music => if s.instruments { "INSTRUMENTS" } else { "CHIP" }.to_string(),
+            Item::Flicker => if s.blend_flicker { "BLEND" } else { "ORIGINAL" }.to_string(),
             Item::Touch => b(s.touch),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
@@ -223,6 +227,10 @@ impl Item {
             }
             Item::Music => {
                 s.instruments = !s.instruments;
+                Effect::Restart
+            }
+            Item::Flicker => {
+                s.blend_flicker = !s.blend_flicker;
                 Effect::Restart
             }
             Item::Volume => {

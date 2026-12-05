@@ -39,7 +39,7 @@ What the player does:
   render mode (2D, anaglyph, Cardboard, 3D), depth, the colours (colour, red, black and white; between colour
   and the others the page starts again), volume, the on-screen buttons (with the first touch, always, never),
   fast forward, the frames a second (`show_fps`: the game's and the display's, top left), smoothing, the
-  music (instruments or the chip), the developer tools (coins, lives, teleport). Kept in `localStorage`;
+  music (instruments or the chip), pictures every other frame (half transparent or flickering), the developer tools (coins, lives, teleport). Kept in `localStorage`;
   the defaults as the window's settings file (smoothing and instruments on).
 - **Tilt**: the mouse or pen held on the picture, or the device's orientation (`DeviceOrientationEvent`, with
   the permission iOS asks for on the Start button; relative to a rest position that follows slowly).

@@ -57,6 +57,14 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
   pack, and painted ones leave pixels unpainted; and a character drawn in one frame may hold the next pose
   by the time the frame is shown, so colours were looked up for the wrong bytes (Wario flickering between
   colour and red every few frames). Colours are now taken when the VIP draws (RENDERING.md, steps 4–5).
+- **Map cell colours are where the captures saw them**: the save points' screen is painted only by map cell
+  (no tile colours), at map 9 from cell `0x921` on for one panel row; the game draws the same row into map
+  1 from cell `0x3c9` on at the first save point (seen 2026-12-05), so places differ between save points.
+  Such tiles now take their most common context colours elsewhere (RENDERING.md, "Colour").
+- **The CPU draws into the frame buffers in the intro**: in every other frame after the VIP drew pair 0,
+  a few pixels in column 0 (rows 0–3); seen 2026-12-05. What they are for **(open)**.
+- **Pictures every other frame**: the intro's beam of light (objects, both eyes) and a hurt Wario
+  (his right eye's objects) are shown every other frame.
 - **Step 2 applied** (the public description's order, most specific first: map cell, palette, layer, the
   tile): pixels still red on the title 1336 → 75, on the file select 768 → 0, in the level 8 → 2.
 

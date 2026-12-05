@@ -29,7 +29,11 @@ come from exactly the pixels the frame buffers get.
 - **Affine worlds**: per eye images (each row's parameters and its own `MP`), parallax `GP`.
 - **Object worlds**: one 8 × 8 quad per object with its own parallax (`JP`), for the eyes it is on.
 - **A frame the CPU wrote into the frame buffers itself** (or one whose layers did not fit the atlas): the two
-  frame buffers as one quad per eye.
+  frame buffers as one quad per eye. When the CPU only changed some pixels after the VIP drew the frame
+  (the intro writes a few at the top left in every other frame), the layers stay, with the changed pixels
+  as one quad per eye over them (`Vip::cpu_drawn`; the VIP's frame buffers are kept per pair to compare);
+  the frame buffers alone only when it changed more than half the picture. Without this, those frames lost
+  their colours and the intro switched between colour and red every frame.
 - **Per-eye pictures** (a left-only world beside a right-only partner) come out as one quad per eye; in the
   layers view only the left one shows, at its own depth **(open: a depth from their disparity)**.
 
@@ -142,4 +146,19 @@ How it applies, in steps:
    pixels away; else it stays red. On the recorded session's level: from 18–84 red sprite pixels a frame,
    changing with Wario's steps, to 0–6.
 
+A tile the pack paints only in contexts (no colours of its own) takes, where none of its contexts
+matches, the colours most of its contexts have: the save points' screen is the same at every save point,
+but the game puts it into other BG map cells than at the one the pack's captures saw, so its panels were red.
+
 Anaglyph shows colour as brightness (the glasses need it); the other views show the colours as they are.
+
+## Pictures every other frame
+
+The game shows some pictures every other frame: the intro's beam of light over the waterfall, a hurt
+Wario. At the Virtual Boy's 50 Hz they look half transparent; on a display at 60 Hz or more the frames
+repeat unevenly and they flicker. `flicker = blend` (the default; `original`: as they are) draws them half
+transparent in every frame (`hw/src/vip/flicker.rs`): a world's picture that was there two frames ago at
+the same place while its world showed nothing for those eyes one frame ago, and an object's 8 × 8
+picture when its world had objects around it two frames ago and none one frame ago (objects move while
+they blink). In the frames without it, its copy from the frame before is shown, at its place among the
+quads. About 0.03 ms a frame.

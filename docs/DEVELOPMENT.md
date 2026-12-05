@@ -187,13 +187,14 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, the colours (`palette = color | red | gray`; the old `color = true/false` is read too), what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
-(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below) and the keyboard (`key_a = X`, several
+(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below), pictures every other frame (`flicker = blend | original`,
+docs/RENDERING.md) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
 
 **Improved by default, every change a setting** (as WarioLand3Recomp's since 2026-12-04): `smooth = true`,
-`music = instruments` and `palette = color` (the colour pack wherever it is: every package and the browser
+`music = instruments`, `flicker = blend` and `palette = color` (the colour pack wherever it is: every package and the browser
 carry it); `view = 2d` (one eye, as the hardware draws it) stays, the render modes (`anaglyph`, `cardboard`,
 `3d`; the old names `left`, `side-by-side`, `layers` are read too) being the player's choice (README.md, "The original, or improved"). Fast forward
 and the menu are on: neither changes the game. Headless runs without `RC_USER_DIR` use

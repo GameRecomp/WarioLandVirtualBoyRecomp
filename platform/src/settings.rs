@@ -61,6 +61,11 @@ smooth = {smooth}
 # music/ here, else the one built in) or chip (the original, the VSU's waves).
 music = {music}
 
+# Pictures the game shows every other frame (a beam of light, a blinking figure): blend (half
+# transparent in every frame, as they look on the Virtual Boy at 50 Hz) or original (every other
+# frame, which flickers on a display at another rate).
+flicker = {flicker}
+
 # The menu's developer lines (setting the coins and the lives of the game being played).
 developer = {developer}
 
@@ -109,6 +114,8 @@ pub struct Settings {
     pub developer: bool,
     /// `music = instruments`.
     pub instruments: bool,
+    /// `flicker = blend`.
+    pub blend_flicker: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -120,6 +127,7 @@ impl Settings {
         Settings {
             smooth: false,
             instruments: false,
+            blend_flicker: false,
             palette: Palette::Red,
             ..Settings::default()
         }
@@ -149,6 +157,7 @@ impl Default for Settings {
             smooth: true,
             developer: false,
             instruments: true,
+            blend_flicker: true,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -224,6 +233,13 @@ impl Settings {
                         Ok(())
                     }
                     _ => Err("chip or instruments"),
+                },
+                "flicker" => match v {
+                    "blend" | "original" => {
+                        s.blend_flicker = v == "blend";
+                        Ok(())
+                    }
+                    _ => Err("blend or original"),
                 },
                 _ => match k
                     .strip_prefix("key_")
@@ -306,6 +322,14 @@ impl Settings {
                     "chip"
                 },
             )
+            .replace(
+                "{flicker}",
+                if self.blend_flicker {
+                    "blend"
+                } else {
+                    "original"
+                },
+            )
             .replace("{keys}", &keys)
     }
 
@@ -332,6 +356,7 @@ impl Settings {
         o.smooth = self.smooth;
         o.palette = self.palette;
         o.instruments = self.instruments;
+        o.blend_flicker = self.blend_flicker;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
     }
@@ -354,9 +379,14 @@ mod tests {
         assert_eq!(s.view, View::Left);
         assert_eq!(s.palette, Palette::Color);
         assert!(s.fast_forward && s.menu);
-        assert!(s.smooth && s.instruments, "improved by default");
+        assert!(
+            s.smooth && s.instruments && s.blend_flicker,
+            "improved by default"
+        );
         let o = Settings::original();
         assert!(!o.smooth && !o.instruments && o.palette == Palette::Red && o.view == View::Left);
+        assert!(!o.blend_flicker);
+        assert!(!Settings::parse("flicker = original\n").0.blend_flicker);
         assert_eq!(
             Settings::parse("color = false\n").0.palette,
             Palette::Red,
