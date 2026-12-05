@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- The launcher icon's foreground layer: the hills, the ground, the coin and the depth marks of
+     tools/icons/vbwarioland.svg (its 128 units, the same shapes), scaled into the middle of the
+     adaptive icon's 108 so every launcher's mask leaves it whole (the safe circle is 66 wide). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The drawing spans x 14..114 and y 27..109 of the SVG: (64, 68) to the middle (54, 54), at
+         0.55 so its farthest point (the hills' lower corners) stays 31.0 from the middle, inside the
+         safe circle (33). -->
+    <group android:scaleX="0.55" android:scaleY="0.55"
+        android:translateX="18.8" android:translateY="16.6">
+        <!-- the far hills -->
+        <path android:fillColor="#5A0000"
+            android:pathData="M14,78 q14,-22 28,0 q14,-26 30,0 q14,-20 28,0 q7,-10 14,-4 v16 h-100 z" />
+        <!-- the ground strip and its blocks -->
+        <path android:fillColor="#A00000"
+            android:pathData="M21,86 H107 A3,3 0 0 1 110,89 V95 A3,3 0 0 1 107,98 H21 A3,3 0 0 1 18,95 V89 A3,3 0 0 1 21,86 Z M32,72 H42 A2,2 0 0 1 44,74 V84 A2,2 0 0 1 42,86 H32 A2,2 0 0 1 30,84 V74 A2,2 0 0 1 32,72 Z M86,66 H96 A2,2 0 0 1 98,68 V84 A2,2 0 0 1 96,86 H86 A2,2 0 0 1 84,84 V68 A2,2 0 0 1 86,66 Z" />
+        <!-- the coin's other eye's picture -->
+        <path android:fillColor="#5A0000"
+            android:pathData="M41,44 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 Z" />
+        <!-- the coin -->
+        <path android:fillColor="#FF2A2A"
+            android:pathData="M49,44 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 Z" />
+        <!-- the coin's slot -->
+        <path android:fillColor="#A00000"
+            android:pathData="M65,34 H67 A3,3 0 0 1 70,37 V51 A3,3 0 0 1 67,54 H65 A3,3 0 0 1 62,51 V37 A3,3 0 0 1 65,34 Z" />
+        <!-- the depth marks -->
+        <path android:fillColor="#FF2A2A"
+            android:pathData="M42.5,104 H57.5 A2.5,2.5 0 0 1 60,106.5 V106.5 A2.5,2.5 0 0 1 57.5,109 H42.5 A2.5,2.5 0 0 1 40,106.5 V106.5 A2.5,2.5 0 0 1 42.5,104 Z" />
+        <path android:fillColor="#5A0000"
+            android:pathData="M70.5,104 H85.5 A2.5,2.5 0 0 1 88,106.5 V106.5 A2.5,2.5 0 0 1 85.5,109 H70.5 A2.5,2.5 0 0 1 68,106.5 V106.5 A2.5,2.5 0 0 1 70.5,104 Z" />
+    </group>
+</vector>

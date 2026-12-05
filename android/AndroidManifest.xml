@@ -2,7 +2,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- The Android shell: SDL3's own SDLActivity (its Java, from SDL's source, compiled by
      tools/build-android) loading libSDL3.so and libmain.so (the game program without lifted code)
-     and calling SDL_main. The converter adds the player's dump and colour pack to
+     and calling SDL_main. The launcher icon is in res/ (vector drawables of
+     tools/icons/vbwarioland.svg's shapes, an adaptive icon). The converter adds the player's dump and colour pack to
      assets/data. tools/build-android puts the version (VERSION) in place of versionCode and
      versionName. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -19,6 +20,8 @@
 
     <application
         android:label="VB Wario Land"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:allowBackup="false"
         android:extractNativeLibs="true"

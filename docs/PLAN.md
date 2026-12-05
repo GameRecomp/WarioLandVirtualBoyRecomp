@@ -282,6 +282,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the
       release workflow; the writers come from WarioLand3Recomp
+- [x] Android's launcher icon: an adaptive icon in android/res (the SVG's shapes as vector drawables, the
+      drawing inside the safe circle), compiled by aapt2 in tools/build-android; `aapt2 dump badging`
+      names it. **Untested on a device**
 - [ ] The APK and the IPA run on devices; iOS built by CI
 
 ### M8 – Browser
