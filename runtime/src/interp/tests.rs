@@ -168,21 +168,30 @@ fn interrupts_wake_halt() {
 }
 
 #[test]
-fn replaced_immediates_and_the_lifted_code_bypassed() {
+fn changed_instructions_and_the_lifted_code_bypassed() {
     let prog = [
         f1(0x10, 2, 5),      // mov 5, r2 (0x0700_0000)
         f5(0x28, 3, 0, 100), // movea 100, r0, r3 (0x0700_0002)
         halt(),
     ];
     let mut m = machine(&prog);
-    assert_eq!(m.immediate(0x0700_0000), 5);
-    assert_eq!(m.immediate(0x0700_0002), 100);
-    m.set_immediates(&[(0x0700_0000, 9), (0x0700_0002, 300)]);
+    assert_eq!(m.instruction(0x0700_0000).imm, 5);
+    assert_eq!(m.instruction(0x0700_0002).imm, 100);
+    use crate::Patch;
+    m.set_patches(&[
+        (0x0700_0000, Patch::Immediate(9)),
+        (0x0700_0002, Patch::Immediate(300)),
+    ]);
     run(&mut m, 20);
     assert_eq!((m.cpu.r[2], m.cpu.r[3]), (9, 300));
+    // A register added to just before an instruction: 7 to r2 (5 by then) before the movea.
+    let mut m = machine(&prog);
+    m.set_patches(&[(0x0700_0002, Patch::AddToRegister(2, 7))]);
+    run(&mut m, 20);
+    assert_eq!((m.cpu.r[2], m.cpu.r[3]), (12, 100));
     // As the ROM has them again.
     let mut m = machine(&prog);
-    m.set_immediates(&[]);
+    m.set_patches(&[]);
     run(&mut m, 20);
     assert_eq!((m.cpu.r[2], m.cpu.r[3]), (5, 100));
 

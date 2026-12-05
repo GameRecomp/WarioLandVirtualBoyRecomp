@@ -18,7 +18,7 @@
 
 use rc_hw::scene::{ViewRect, EYE_W};
 use rc_hw::vip::{Plane, Wide};
-use rc_runtime::Machine;
+use rc_runtime::{Machine, Patch};
 
 /// Where the game keeps the layers whose block map lives in WRAM (blocks that break): four of
 /// 40 bytes.
@@ -527,7 +527,7 @@ impl Widen {
 /// The game's limits for its objects, relative to the camera (docs/RESEARCH.md, "Wider views"):
 /// the instruction, its immediate in the ROM, how it widens. Made beyond the screen, objects are
 /// kept to a little further, so the widened limits keep that order.
-const LIMITS: [(u32, i32, Widen); 52] = [
+const LIMITS: [(u32, i32, Widen); 55] = [
     // Drawn: an object's place on screen from -7 to 383; sprites the room's code draws (decor,
     // a sprite at a place of the level) from -32 to 416 and -16 to 400.
     (0xfff4_3024, -7, Widen::DrawLeft),
@@ -538,6 +538,14 @@ const LIMITS: [(u32, i32, Widen); 52] = [
     (0xfff5_295c, 416, Widen::DrawRight),
     (0xfff5_a160, -16, Widen::DrawLeft),
     (0xfff5_a170, 400, Widen::DrawRight),
+    // Seen (the kind's top bit, which objects drawn as worlds need to be shown at all, the
+    // spiked balls): the object's place plus its extent on the screen below 384 as it runs
+    // (above 0: [`SEEN_LEFT`]), from -32 to 511 as it is made and as some kinds run.
+    (0xfff8_2950, 384, Widen::DrawRight),
+    (0xfff8_2ef0, -32, Widen::DrawLeft),
+    (0xfff8_2ede, 511, Widen::DrawRight),
+    (0xfff8_2c4a, -32, Widen::DrawLeft),
+    (0xfff8_2c3e, 511, Widen::DrawRight),
     // Kept: within 3 (in a level), 8 or 12 blocks of 32 pixels beyond the screen...
     (0xfff8_1e36, 3, Widen::Blocks(32)),
     (0xfff8_1e4c, 8, Widen::Blocks(32)),
@@ -574,8 +582,7 @@ const LIMITS: [(u32, i32, Widen); 52] = [
     (0xfff5_a406, -32, Widen::Left(1)),
     (0xfff5_a412, 416, Widen::Right(1)),
     // Kinds of objects that end themselves off the screen (their place on it: x minus the
-    // camera, or the object's halfword at +14 that holds it), wake up near it, or turn round
-    // 64 pixels beyond it.
+    // camera, or the object's halfword at +14 that holds it), or turn round 64 pixels beyond it.
     (0xfffb_2e50, -16, Widen::Left(1)),
     (0xfffb_2e44, 400, Widen::Right(1)),
     (0xfffb_2fd4, -16, Widen::Left(1)),
@@ -584,8 +591,6 @@ const LIMITS: [(u32, i32, Widen); 52] = [
     (0xfffb_afae, 400, Widen::Right(1)),
     (0xfff7_25d2, -32, Widen::Left(1)),
     (0xfff7_25f0, 416, Widen::Right(1)),
-    (0xfff8_2c4a, -32, Widen::Left(1)),
-    (0xfff8_2c3e, 511, Widen::Right(1)),
     (0xfffb_7736, -64, Widen::Left(1)),
     (0xfffb_7806, 447, Widen::Right(1)),
     (0xfffb_810e, -64, Widen::Left(1)),
@@ -593,6 +598,12 @@ const LIMITS: [(u32, i32, Widen); 52] = [
     (0xfffb_90fe, -64, Widen::Left(1)),
     (0xfffb_91ce, 447, Widen::Right(1)),
 ];
+
+/// Where the game decides whether an object is seen as it runs (`0xFFF82950`): its place plus
+/// its extent must lie below 384 (an immediate, in [`LIMITS`]) and above 0 (a sum's sign, no
+/// immediate): the place, in r6 there and unused after, is moved right by the view's margin
+/// just before.
+const SEEN_LEFT: u32 = 0xfff8_2960;
 
 /// The game's objects in a wider view: made, kept and drawn as far as the view reaches (a change
 /// to the game; with the screen's view, none).
@@ -608,7 +619,9 @@ impl Objects {
     /// Checks the limits against the ROM.
     pub fn new(m: &mut Machine) -> Objects {
         let limits = LIMITS.to_vec();
-        let ok = limits.iter().all(|&(pc, v, _)| m.immediate(pc) == v);
+        let seen = m.instruction(SEEN_LEFT);
+        let ok = limits.iter().all(|&(pc, v, _)| m.instruction(pc).imm == v)
+            && (seen.op, seen.reg1, seen.reg2) == (rc_runtime::Op::Add, 6, 11);
         if !ok {
             eprintln!("wide: the objects' limits are not where expected: objects stay as they are");
         }
@@ -623,8 +636,12 @@ impl Objects {
     /// beyond the screen's, and drawn as far as the view can reach.
     pub fn set(&mut self, m: &mut Machine, width: Option<u16>) {
         let margin = width.map_or(0, |w| (i32::from(w) - EYE_W as i32).max(0));
-        let want = if margin == 0 { 0 } else { self.limits.len() };
-        if margin == self.margin && m.immediates().len() == want {
+        let want = if margin == 0 || self.limits.is_empty() {
+            0
+        } else {
+            self.limits.len() + 1
+        };
+        if margin == self.margin && m.patches().len() == want {
             return;
         }
         if margin != self.margin {
@@ -637,14 +654,15 @@ impl Objects {
             }
         }
         self.margin = margin;
-        let list: Vec<(u32, i32)> = if margin == 0 {
-            Vec::new()
-        } else {
-            self.limits
-                .iter()
-                .map(|&(pc, v, w)| (pc, w.apply(v, (margin + 1) / 2, margin)))
-                .collect()
-        };
-        m.set_immediates(&list);
+        let mut list: Vec<(u32, Patch)> = Vec::new();
+        if want > 0 {
+            list.extend(
+                self.limits.iter().map(|&(pc, v, w)| {
+                    (pc, Patch::Immediate(w.apply(v, (margin + 1) / 2, margin)))
+                }),
+            );
+            list.push((SEEN_LEFT, Patch::AddToRegister(6, margin)));
+        }
+        m.set_patches(&list);
     }
 }

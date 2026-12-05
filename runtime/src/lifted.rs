@@ -45,7 +45,7 @@ pub struct Lifted {
     pub misses: Option<BTreeSet<u32>>,
     pub miss_count: u64,
     /// Table entries taken out ([`Lifted::bypass`]): index and what it held, and for how many
-    /// replaced immediates.
+    /// changed instructions.
     bypassed: Vec<(usize, u32)>,
     bypass_count: usize,
 }
@@ -120,7 +120,7 @@ impl Lifted {
         }
     }
 
-    /// Whether the table was last made without the functions of `count` replaced immediates.
+    /// Whether the table was last made without the functions of `count` changed instructions.
     pub fn bypasses(&self, count: usize) -> bool {
         self.bypass_count == count
     }

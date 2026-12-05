@@ -12,7 +12,7 @@ pub mod rewind;
 pub use rc_discover::trace;
 
 pub use lifted::LiftedFn;
-pub use machine::Machine;
+pub use machine::{Machine, Patch};
 pub use rc_abi::Cpu;
 pub use rc_hw::keypad;
 /// For the generated code.

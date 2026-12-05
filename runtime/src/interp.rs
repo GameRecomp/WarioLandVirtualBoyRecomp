@@ -75,10 +75,15 @@ impl Machine {
             0
         };
         let mut i = decode(h0, h1);
-        // A game module's replacement for this instruction's immediate ([`Machine::set_immediates`]).
-        if !self.immediates.is_empty() {
-            if let Some(&v) = self.immediates.get(&pc) {
-                i.imm = v;
+        // A game module's change to this instruction ([`Machine::set_patches`]).
+        if !self.patches.is_empty() {
+            match self.patches.get(&pc) {
+                Some(&crate::machine::Patch::Immediate(v)) => i.imm = v,
+                Some(&crate::machine::Patch::AddToRegister(r, v)) => {
+                    let x = self.r(r).wrapping_add(v as u32);
+                    self.set(r, x);
+                }
+                None => {}
             }
         }
         if let Some(t) = &mut self.trace {
