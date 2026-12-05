@@ -306,7 +306,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       icon sizes, the version information), and the `.res` linked by `rust-lld` (as `lld-link`) into a
       small Windows test program run under Wine, where Windows' own `GetFileVersionInfoSizeW` and
       `ExtractIconExW` find the version information and the icon (none without the `.res`). The whole
-      program linked against Microsoft's libraries is CI's. As WarioLand3Recomp's
+      game (headless, `x86_64-pc-windows-msvc`, `rust-lld`) compiles and reaches the link with the `.res`
+      and `/SUBSYSTEM:windows`; it stops only at Microsoft's import libraries and C runtime (`kernel32.lib`
+      …, `msvcrt`), which come with Microsoft's SDK under its licence: the link itself is CI's (MSVC on
+      GitHub's Windows runners), or `xwin` here once its licence is accepted As WarioLand3Recomp's
 - [x] Windows packages as one `.exe`: the code, the dump, the colour pack and `LICENSES.txt` appended to
       the program (`rc_convert::bundle`, read by `rc_platform::bundle` wherever a file beside the program
       is read; `--licenses` prints them); tried here with the Linux program so filled: the files found
