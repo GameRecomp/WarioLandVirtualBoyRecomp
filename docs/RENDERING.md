@@ -184,9 +184,11 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
   distance to the view's sides; drawing by all of it. Not moved: the writes into the BG map's ring
   (it holds only 512 pixels), Wario's wrap round a screen, and the limits of screens that do not
   scroll (RESEARCH.md). The
-  runtime replaces the immediates of those instructions (`Machine::set_immediates`), and the
+  runtime replaces the immediates of those instructions (`Machine::set_patches`), and the
   functions that hold them run on the interpreter (lifted and native code have the original's built
-  in): about 240 more instructions interpreted a frame. With the original's view nothing is replaced.
+  in): about 240 more instructions interpreted a frame. Where the game compares a sum's sign rather
+  than an immediate (whether an object is seen at the screen's left), a register is added to just
+  before the instruction instead (`Patch::AddToRegister`). With the original's view nothing is replaced.
   The game plays a little differently (enemies are about longer), so a scripted run goes its own way.
 - **The status bar** stays in the view's middle while the screen moves off it: as it draws, the VIP
   takes backgrounds across the screen that have no plane, do not scroll (their source is where they

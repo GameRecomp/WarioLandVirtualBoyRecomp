@@ -267,6 +267,14 @@ screen as WarioLand3Recomp's M6c:
       bonus games?)**.
     - *Not a limit*: a table indexed by x from -64 to 447 (`0xFFF9AAA6`), a choice by place
       (`0xFFF96798`).
+    - *Seen*: the top bit of an object's kind says it is on the screen; objects drawn as worlds
+      (the spiked balls: two affine worlds each, from `0x0500942C`, put into the frame's list by
+      `0xFFFC38AE`) are shown only with it. As objects run, `0xFFF82950` sets it while their place
+      plus their extent (bytes +36 and +37) lies below 384 and above 0; the left test is the sign
+      of the sum (`add r6, r11` at `0xFFF82960`), with no immediate. As they are made and as some
+      kinds run, `0xFFF82C3E` and `0xFFF82ED4` set it within -32 to 511. Found 2026-12-05 from the
+      maintainer's report that balls still vanished in a wide view: they were made and kept, but
+      not seen beyond the screen.
   In the lifted and native code all these limits are constants.
 - **No objects in the status bar's rows in a level**: the status bar is a background only; objects in
   its rows are the level's (Wario sinking into the ground; as the first level starts after the intro
