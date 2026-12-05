@@ -185,7 +185,8 @@ it unless `RC_USER_DIR` is set.
 red); everything that is not the original is a setting (README.md, "As the original, unless you choose
 otherwise"). Fast forward and the menu are on by default: neither changes the game.
 
-**The menu** (F1, or Back and Start on a gamepad; `menu = false` turns it off) shows the settings over the
+**The menu** (F1, Back and Start on a gamepad, Start and Select on the touch buttons or their menu button
+in the top right corner, Android's back button; `menu = false` turns it off) shows the settings over the
 game, which waits while it is open: the arrows or the d-pad choose and change, Enter or A confirms,
 Escape, Backspace or B closes without saving, "save and close" writes the file. Changes apply at once,
 the colour pack at the next start. `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a

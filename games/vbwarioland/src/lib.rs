@@ -688,7 +688,7 @@ fn render_shot(
         Some(at) => {
             let mut t = rc_platform::touch::Touch::default();
             t.put(0, at);
-            t.circles(w as f32, h as f32)
+            t.circles(w as f32, h as f32, options.menu, false)
         }
         None => Vec::new(),
     };

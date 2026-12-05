@@ -35,7 +35,7 @@ What the player does:
   forward (Tab, a gamepad's right trigger): 8 frames a picture, without their sound.
 - **Input**: the keyboard (as natively: arrows, I J K L, X, Z, Q, W, Enter, Backspace; V the next view),
   gamepads (the Gamepad API's standard mapping, both sticks for both pads), touch buttons.
-- **Settings** (the bar, F1, or Back and Start on a gamepad; the game waits while they are open): view,
+- **Settings** (the bar, F1, Back and Start on a gamepad, or Start and Select on the touch buttons; the game waits while they are open): view,
   depth, colour (from the next start), volume, the on-screen buttons (with the first touch, always, never),
   fast forward. Kept in `localStorage`; the original unless chosen otherwise, as the window's settings file.
 - **Tilt**: the mouse or pen held on the picture, or the device's orientation (`DeviceOrientationEvent`, with

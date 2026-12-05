@@ -32,7 +32,8 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
    `linux-arm64`, `windows-arm64`) writes the game ready to run (Linux: an AppImage; Android: an APK).
 3. Or play on the browser page: your dump stays in your browser.
 4. Options are in `WarioLandVirtualBoyRecomp.cfg`, written with explanations on the first start, or in the
-   menu (F1, or Back and Start on a gamepad) ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Settings").
+   menu (F1, Back and Start on a gamepad, Start and Select on the touch buttons, their menu button,
+   or Android's back button) ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Settings").
 
 ## As the original, unless you choose otherwise
 

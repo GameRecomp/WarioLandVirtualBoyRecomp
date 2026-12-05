@@ -219,6 +219,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       presentation (code done, checked on a Linux desktop without gyros only)
 - [x] Settings file `WarioLandVirtualBoyRecomp.cfg` in the user directory: view, depth, colour, scale, full
       screen, integer scaling, volume; the command line over it
+- [x] On a touch screen: Start and Select together open the menu, a menu button in the top right corner
+      (as TechnoMageRecomp's pause button), the pad works the menu (A confirms, B goes back) and is drawn
+      over it; Android's back button opens it (trapped, no longer ending the app), and the window is
+      always the whole screen there (sticky immersive). The browser's pad opens its settings the same way
 - [x] A settings menu over the game (`rc_platform::menu`, F1 or Back and Start; the game waits), drawn by
       the renderer over the game's place; changes apply at once, "save and close" writes the file;
       `fast_forward` and `menu` settings; the original (left eye, red) by default

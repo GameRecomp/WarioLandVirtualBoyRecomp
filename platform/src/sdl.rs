@@ -99,12 +99,18 @@ impl Window {
         // SAFETY: plain SDL calls in the documented order; every pointer is checked before use
         // and owned by the returned Window, which releases them in Drop.
         let (window, handles) = unsafe {
+            // Android's back button as a key (AC_BACK: the menu), not the end of the app.
+            if cfg!(target_os = "android") {
+                SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, c"1".as_ptr());
+            }
             if !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR) {
                 return Err(error("SDL_Init"));
             }
             let mut flags =
                 SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | handles::WINDOW_FLAGS;
-            if options.fullscreen {
+            // Android: always the whole screen (SDL hides the system bars, sticky immersive, only
+            // for a fullscreen window).
+            if options.fullscreen || cfg!(target_os = "android") {
                 flags |= SDL_WINDOW_FULLSCREEN;
             }
             let window = SDL_CreateWindow(
@@ -200,7 +206,7 @@ impl Window {
             keys: scancodes(&options.keys),
             tilt_source: options.tilt,
             vsync: options.vsync,
-            fullscreen: options.fullscreen,
+            fullscreen: options.fullscreen || cfg!(target_os = "android"),
             quit: false,
             frames: 0,
             shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
@@ -289,7 +295,8 @@ impl Window {
                         }
                         s if s == SDL_SCANCODE_ESCAPE
                             || s == SDL_SCANCODE_BACKSPACE
-                            || s == SDL_SCANCODE_F1 =>
+                            || s == SDL_SCANCODE_F1
+                            || s == SDL_SCANCODE_AC_BACK =>
                         {
                             Some(Press::Back)
                         }
@@ -301,8 +308,13 @@ impl Window {
                 } else if ty == SDL_EVENT_KEY_DOWN && !ev.key.repeat {
                     let alt = (ev.key.r#mod & SDL_KMOD_ALT) != 0;
                     let sc = ev.key.scancode;
-                    if sc == SDL_SCANCODE_F1 && self.menu_enabled {
+                    // Android's back button opens the menu too.
+                    let menu_key = sc == SDL_SCANCODE_F1
+                        || (cfg!(target_os = "android") && sc == SDL_SCANCODE_AC_BACK);
+                    if menu_key && self.menu_enabled {
                         self.menu = Some(Menu::new(self.settings.clone()));
+                    } else if cfg!(target_os = "android") {
+                        // Always the whole screen there.
                     } else if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
                         self.fullscreen = !self.fullscreen;
                         SDL_SetWindowFullscreen(self.window, self.fullscreen);
@@ -390,6 +402,26 @@ impl Window {
                     self.reconfigure();
                 }
             }
+        }
+        self.touch_menu();
+    }
+
+    /// The on-screen buttons and the menu: its button or Start and Select together open and
+    /// close it, and while it is open the pad works it (A confirms, B goes back).
+    fn touch_menu(&mut self) {
+        let (w, h) = (self.config.width as f32, self.config.height as f32);
+        let open = self.menu.is_some();
+        let Some(t) = &mut self.touch else {
+            return;
+        };
+        let (toggle, presses) = t.menu(w, h, open);
+        if toggle && open {
+            self.menu_press(Press::Back);
+        } else if toggle && self.menu_enabled {
+            self.menu = Some(Menu::new(self.settings.clone()));
+        }
+        for p in presses {
+            self.menu_press(p);
         }
     }
 
@@ -565,9 +597,10 @@ impl Window {
         if e == Effect::Window {
             // SAFETY: the window is alive.
             unsafe {
-                if self.fullscreen != s.fullscreen {
-                    self.fullscreen = s.fullscreen;
-                    SDL_SetWindowFullscreen(self.window, s.fullscreen);
+                let full = s.fullscreen || cfg!(target_os = "android");
+                if self.fullscreen != full {
+                    self.fullscreen = full;
+                    SDL_SetWindowFullscreen(self.window, full);
                 }
                 if !self.fullscreen {
                     let k = s.scale.max(1) as i32;
@@ -619,11 +652,6 @@ impl Window {
         };
         self.renderer
             .draw(&self.queue, &mut encoder, &target, self.view, camera);
-        if let Some(t) = &self.touch {
-            let circles = t.circles(target.width as f32, target.height as f32);
-            self.renderer
-                .draw_overlay(&self.queue, &mut encoder, &target, &circles);
-        }
         if let Some(m) = &self.menu {
             let px = m.draw();
             self.renderer.draw_image(
@@ -635,6 +663,17 @@ impl Window {
                 &px,
                 (crate::menu::W as u32, crate::menu::H as u32),
             );
+        }
+        // Over the menu too: on a touch screen the pad works it and the button closes it.
+        if let Some(t) = &self.touch {
+            let circles = t.circles(
+                target.width as f32,
+                target.height as f32,
+                self.menu_enabled || self.menu.is_some(),
+                self.menu.is_some(),
+            );
+            self.renderer
+                .draw_overlay(&self.queue, &mut encoder, &target, &circles);
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(texture);
@@ -694,10 +733,14 @@ impl Window {
             tilt: self.tilt.get(),
             depth: self.depth,
         };
-        let circles = self
-            .touch
-            .as_ref()
-            .map_or(Vec::new(), |t| t.circles(w as f32, h as f32));
+        let circles = self.touch.as_ref().map_or(Vec::new(), |t| {
+            t.circles(
+                w as f32,
+                h as f32,
+                self.menu_enabled || self.menu.is_some(),
+                self.menu.is_some(),
+            )
+        });
         let menu = self.menu.as_ref().map(|m| m.draw());
         let image = menu
             .as_deref()

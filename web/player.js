@@ -173,8 +173,16 @@ $('go').onclick = async () => {
     canvas.onpointermove = (e) => { if (tilt.pointer) tilt.pointer = e; };
     canvas.onpointerup = () => { tilt.pointer = null; };
     let menuHeld = false;
+    let touchMenuHeld = false;
     const keys = () => {
       let k = pressed();
+      // The on-screen Start and Select together: the settings (as in the window).
+      const both = (1 << 12) | (1 << 13);
+      if ((k & both) === both) {
+        if (!touchMenuHeld) { touchMenuHeld = true; toggleSettings(); }
+        return 0;
+      }
+      touchMenuHeld = false;
       for (const c of held) k |= KEYS[c];
       let padFast = false;
       for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {

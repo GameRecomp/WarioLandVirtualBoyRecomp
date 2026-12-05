@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! On-screen buttons for touch screens, laid out as on the browser page (`web/style.css`): the left
 //! pad at the bottom left, B and A at the bottom right, L and R at the top corners, Select and Start
-//! at the bottom middle. They appear with the first touch; the renderer draws them as circles over
-//! the picture ([`rc_render::Circle`]).
+//! at the bottom middle, and the settings menu's own button in the top right corner (a phone has no
+//! F1). They appear with the first touch; the renderer draws them as circles over the picture
+//! ([`rc_render::Circle`]). Start and Select together open the menu too, and while it is open the
+//! pad works it.
 
 use crate::keypad;
+use crate::menu::Press;
 use rc_render::Circle;
 use std::collections::BTreeMap;
 
@@ -53,6 +56,50 @@ pub fn layout(w: f32, h: f32) -> Vec<Button> {
             ..b(w / 2.0 + 2.4 * u, h - 1.8 * u, keypad::START)
         },
     ]
+}
+
+/// The settings menu's button, in the top right corner below R (as TechnoMageRecomp's pause
+/// button: a phone has no F1, and iOS no back button). It holds no Virtual Boy button.
+pub fn menu_button(w: f32, h: f32) -> Button {
+    let u = w.min(h) / 25.0;
+    Button {
+        x: w - 3.1 * u,
+        y: 7.0 * u,
+        r: 1.2 * u,
+        keys: 0,
+    }
+}
+
+/// Whether a finger at (x, y) is on button `b` (a little larger to the touch than drawn).
+pub fn hits(b: &Button, x: f32, y: f32) -> bool {
+    (x - b.x).hypot(y - b.y) <= b.r * 1.25
+}
+
+/// What the on-screen buttons do for the settings menu, from what they held before and now:
+/// whether the menu opens or closes (Start and Select together, one of them just pressed), and
+/// the presses that work it while it is open (A confirms, B goes back).
+pub fn menu_presses(last: u16, now: u16, open: bool) -> (bool, Vec<Press>) {
+    let new = now & !last;
+    let both = keypad::START | keypad::SELECT;
+    if now & both == both && new & both != 0 {
+        return (true, Vec::new());
+    }
+    if !open {
+        return (false, Vec::new());
+    }
+    let presses = [
+        (keypad::LEFT_UP, Press::Up),
+        (keypad::LEFT_DOWN, Press::Down),
+        (keypad::LEFT_LEFT, Press::Left),
+        (keypad::LEFT_RIGHT, Press::Right),
+        (keypad::A, Press::Confirm),
+        (keypad::B, Press::Back),
+    ]
+    .into_iter()
+    .filter(|(bit, _)| new & bit != 0)
+    .map(|(_, p)| p)
+    .collect();
+    (false, presses)
 }
 
 /// What the fingers at these window positions hold. A finger on the pad (within its box) holds
@@ -112,6 +159,9 @@ pub struct Touch {
     fingers: BTreeMap<u64, [f32; 2]>,
     /// Set by the first touch.
     pub shown: bool,
+    /// What the buttons held at the last look, and whether a finger was on the menu's button.
+    last: u16,
+    tap_last: bool,
 }
 
 impl Touch {
@@ -139,26 +189,61 @@ impl Touch {
         keys(&layout(w, h), self.positions(w, h))
     }
 
-    /// The circles to draw (none until the first touch); a held button is brighter.
-    pub fn circles(&self, w: f32, h: f32) -> Vec<Circle> {
+    /// The menu after new touches (window `w` × `h`): whether it opens or closes (its button
+    /// tapped, or Start and Select together), and the presses that work it while it is `open`.
+    pub fn menu(&mut self, w: f32, h: f32, open: bool) -> (bool, Vec<Press>) {
+        if !self.shown {
+            return (false, Vec::new());
+        }
+        let now = self.keys(w, h);
+        let (toggle, presses) = menu_presses(self.last, now, open);
+        self.last = now;
+        let m = menu_button(w, h);
+        let tap = self.positions(w, h).any(|[x, y]| hits(&m, x, y));
+        let tapped = tap && !self.tap_last;
+        self.tap_last = tap;
+        (toggle || tapped, presses)
+    }
+
+    /// The circles to draw (none until the first touch); a held button is brighter. With
+    /// `menu`, the menu's button too (three rows of dots), lit while the menu is `open`.
+    pub fn circles(&self, w: f32, h: f32, menu: bool, open: bool) -> Vec<Circle> {
         if !self.shown {
             return Vec::new();
         }
         let buttons = layout(w, h);
         let held = keys(&buttons, self.positions(w, h));
-        buttons
+        let dim = [1.0, 1.0, 1.0, 0.13];
+        let lit = [1.0, 1.0, 1.0, 0.33];
+        let mut out: Vec<Circle> = buttons
             .iter()
             .map(|b| Circle {
                 x: b.x,
                 y: b.y,
                 r: b.r,
-                color: if held & b.keys != 0 {
-                    [1.0, 1.0, 1.0, 0.33]
-                } else {
-                    [1.0, 1.0, 1.0, 0.13]
-                },
+                color: if held & b.keys != 0 { lit } else { dim },
             })
-            .collect()
+            .collect();
+        if menu {
+            let m = menu_button(w, h);
+            out.push(Circle {
+                x: m.x,
+                y: m.y,
+                r: m.r,
+                color: if open { lit } else { dim },
+            });
+            for row in [-0.3f32, 0.0, 0.3] {
+                for k in 0..7 {
+                    out.push(Circle {
+                        x: m.x + (k as f32 / 6.0 - 0.5) * m.r,
+                        y: m.y + row * m.r,
+                        r: m.r * 0.08,
+                        color: [1.0, 1.0, 1.0, 0.5],
+                    });
+                }
+            }
+        }
+        out
     }
 }
 
@@ -198,11 +283,61 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_button_is_apart_from_the_buttons() {
+        for (w, h) in [(2400.0, 1080.0), (1000.0, 500.0), (800.0, 800.0)] {
+            let m = menu_button(w, h);
+            assert!(hits(&m, m.x, m.y) && !hits(&m, w / 2.0, h / 2.0));
+            assert!(m.x + m.r <= w && m.y - m.r >= 0.0);
+            let l = layout(w, h);
+            assert_eq!(keys(&l, [[m.x, m.y]].into_iter()), 0);
+            for b in &l {
+                let d = (b.x - m.x).hypot(b.y - m.y);
+                assert!(d > (b.r + m.r) * 1.25, "{b:?} at {w}x{h}");
+            }
+        }
+    }
+
+    #[test]
+    fn start_and_select_open_the_menu_and_the_pad_works_it() {
+        let (s, t) = (keypad::START, keypad::SELECT);
+        assert_eq!(menu_presses(0, s, false), (false, vec![]));
+        assert_eq!(menu_presses(s, s | t, false), (true, vec![]));
+        assert_eq!(menu_presses(0, s | t, false), (true, vec![]));
+        // Held on: nothing more.
+        assert_eq!(menu_presses(s | t, s | t, true), (false, vec![]));
+        let down = keypad::LEFT_DOWN;
+        assert_eq!(menu_presses(0, down, true), (false, vec![Press::Down]));
+        assert_eq!(menu_presses(down, down, true), (false, vec![]));
+        assert_eq!(
+            menu_presses(0, keypad::A, true),
+            (false, vec![Press::Confirm])
+        );
+        assert_eq!(menu_presses(0, keypad::B, true), (false, vec![Press::Back]));
+        assert_eq!(menu_presses(0, keypad::A, false), (false, vec![]));
+        assert_eq!(menu_presses(s | t, 0, true), (false, vec![]));
+    }
+
+    #[test]
+    fn a_tap_on_the_menu_button_toggles_once() {
+        let (w, h) = (1000.0, 500.0);
+        let m = menu_button(w, h);
+        let mut t = Touch::default();
+        t.put(1, [m.x / w, m.y / h]);
+        assert_eq!(t.menu(w, h, false), (true, vec![]));
+        assert_eq!(t.menu(w, h, true), (false, vec![]), "held: once");
+        t.lift(1);
+        assert_eq!(t.menu(w, h, true), (false, vec![]));
+        t.put(2, [m.x / w, m.y / h]);
+        assert_eq!(t.menu(w, h, true), (true, vec![]));
+    }
+
+    #[test]
     fn hidden_until_the_first_touch() {
         let mut t = Touch::default();
-        assert!(t.circles(800.0, 400.0).is_empty());
+        assert!(t.circles(800.0, 400.0, true, false).is_empty());
         t.put(1, [0.5, 0.5]);
-        assert_eq!(t.circles(800.0, 400.0).len(), 10);
+        assert_eq!(t.circles(800.0, 400.0, false, false).len(), 10);
+        assert_eq!(t.circles(800.0, 400.0, true, false).len(), 10 + 1 + 21);
         assert_eq!(t.keys(800.0, 400.0), 0);
         t.lift(1);
         assert!(t.shown);
