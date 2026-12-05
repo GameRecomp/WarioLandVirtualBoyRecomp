@@ -558,6 +558,7 @@ impl Window {
         self.rumble = s.rumble;
         self.rewind = s.rewind;
         self.show_fps = s.show_fps;
+        self.screen.set_profile(s.show_fps);
         self.screen
             .set_look(s.integer_scale, s.smooth, s.palette == crate::Palette::Gray);
         match (&self.touch, s.touch) {

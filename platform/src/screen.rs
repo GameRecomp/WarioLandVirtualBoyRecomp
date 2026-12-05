@@ -152,6 +152,9 @@ mod gpu {
             self.renderer.behind = behind;
         }
 
+        /// (The GPU's time is its own: `RC_PROFILE` measures the game's.)
+        pub fn set_profile(&mut self, _on: bool) {}
+
         pub fn set_vsync(&mut self, on: bool) {
             self.config.present_mode = if on {
                 wgpu::PresentMode::Fifo
@@ -345,6 +348,11 @@ mod sdl2d {
         smooth: bool,
         gray: bool,
         behind: f32,
+        /// `show_fps`: where a picture's time goes, written to the log every 250 pictures
+        /// (uploading the atlas, the drawing calls, presenting).
+        profile: bool,
+        times: [std::time::Duration; 3],
+        pictures: u32,
     }
 
     /// Where an eye's picture goes and how its quads move: the picture's rectangle, the screen
@@ -400,6 +408,9 @@ mod sdl2d {
                 smooth: options.smooth,
                 gray: options.palette == crate::Palette::Gray,
                 behind: 0.0,
+                profile: options.show_fps,
+                times: [std::time::Duration::ZERO; 3],
+                pictures: 0,
             })
         }
 
@@ -421,6 +432,10 @@ mod sdl2d {
 
         pub fn set_behind(&mut self, behind: f32) {
             self.behind = behind.clamp(0.0, 1.0);
+        }
+
+        pub fn set_profile(&mut self, on: bool) {
+            self.profile = on;
         }
 
         pub fn set_vsync(&mut self, on: bool) {
@@ -552,11 +567,17 @@ mod sdl2d {
                         w: f32::from(q.w),
                         h: f32::from(q.h),
                     };
+                    // Its edges on whole output pixels: quads side by side meet without a seam at a
+                    // scale that is no whole number (a 720p screen: 3.2 pixels a game pixel).
+                    let x0 = (pass.rect.x + (x - view_x) * pass.scale).round();
+                    let x1 = (pass.rect.x + (x + f32::from(q.w) - view_x) * pass.scale).round();
+                    let y0 = (pass.rect.y + y * pass.scale).round();
+                    let y1 = (pass.rect.y + (y + f32::from(q.h)) * pass.scale).round();
                     let dst = SDL_FRect {
-                        x: pass.rect.x + (x - view_x) * pass.scale,
-                        y: pass.rect.y + y * pass.scale,
-                        w: f32::from(q.w) * pass.scale,
-                        h: f32::from(q.h) * pass.scale,
+                        x: x0,
+                        y: y0,
+                        w: x1 - x0,
+                        h: y1 - y0,
                     };
                     SDL_RenderTexture(self.renderer, self.atlas, &src, &dst);
                 }
@@ -594,10 +615,12 @@ mod sdl2d {
             overlay: Overlay<'_>,
             _circles: &[Circle],
         ) -> bool {
+            let t0 = std::time::Instant::now();
             if self.upload {
                 self.upload = false;
                 self.upload_atlas();
             }
+            let t1 = std::time::Instant::now();
             let (ow, oh) = self.size();
             let view_w = u32::from(self.scene.view.w).max(1);
             let columns = view.columns();
@@ -709,8 +732,29 @@ mod sdl2d {
                         SDL_RenderTexture(self.renderer, self.overlay, std::ptr::null(), &r);
                     }
                 }
-                SDL_RenderPresent(self.renderer)
             }
+            let t2 = std::time::Instant::now();
+            // SAFETY: the renderer is alive.
+            let shown = unsafe { SDL_RenderPresent(self.renderer) };
+            if self.profile {
+                let t3 = std::time::Instant::now();
+                self.times[0] += t1 - t0;
+                self.times[1] += t2 - t1;
+                self.times[2] += t3 - t2;
+                self.pictures += 1;
+                if self.pictures >= 250 {
+                    let per = |d: std::time::Duration| d.as_secs_f64() * 1e3 / 250.0;
+                    eprintln!(
+                        "screen: upload {:.2} ms, drawing {:.2} ms, present {:.2} ms a picture",
+                        per(self.times[0]),
+                        per(self.times[1]),
+                        per(self.times[2])
+                    );
+                    self.times = [std::time::Duration::ZERO; 3];
+                    self.pictures = 0;
+                }
+            }
+            shown
         }
 
         /// (`RC_WINDOW_SHOT` is wgpu's.)
