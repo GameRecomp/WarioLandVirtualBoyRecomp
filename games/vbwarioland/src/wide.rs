@@ -527,10 +527,17 @@ impl Widen {
 /// The game's limits for its objects, relative to the camera (docs/RESEARCH.md, "Wider views"):
 /// the instruction, its immediate in the ROM, how it widens. Made beyond the screen, objects are
 /// kept to a little further, so the widened limits keep that order.
-const LIMITS: [(u32, i32, Widen); 42] = [
-    // Drawn: an object's place on screen from -7 to 383.
+const LIMITS: [(u32, i32, Widen); 52] = [
+    // Drawn: an object's place on screen from -7 to 383; sprites the room's code draws (decor,
+    // a sprite at a place of the level) from -32 to 416 and -16 to 400.
     (0xfff4_3024, -7, Widen::DrawLeft),
     (0xfff4_302c, 383, Widen::DrawRight),
+    (0xfff5_27f2, -32, Widen::DrawLeft),
+    (0xfff5_27fe, 416, Widen::DrawRight),
+    (0xfff5_2950, -32, Widen::DrawLeft),
+    (0xfff5_295c, 416, Widen::DrawRight),
+    (0xfff5_a160, -16, Widen::DrawLeft),
+    (0xfff5_a170, 400, Widen::DrawRight),
     // Kept: within 3 (in a level), 8 or 12 blocks of 32 pixels beyond the screen...
     (0xfff8_1e36, 3, Widen::Blocks(32)),
     (0xfff8_1e4c, 8, Widen::Blocks(32)),
@@ -561,23 +568,30 @@ const LIMITS: [(u32, i32, Widen); 42] = [
     (0xfff8_72cc, 26, Widen::Across(16)),
     (0xfff8_7306, -32, Widen::Left(16)),
     (0xfff8_7384, 26, Widen::Across(16)),
-    // Kinds of objects that end themselves off the screen.
-    (0xfff5_a160, -16, Widen::Left(1)),
-    (0xfff5_a170, 400, Widen::Right(1)),
-    (0xfff5_a30e, -32, Widen::Left(1)),
-    (0xfff5_a31a, 416, Widen::Right(1)),
+    // A breaking block's animation (else the block changes at once).
+    (0xfff5_a35a, -32, Widen::Left(1)),
+    (0xfff5_a366, 416, Widen::Right(1)),
     (0xfff5_a406, -32, Widen::Left(1)),
     (0xfff5_a412, 416, Widen::Right(1)),
-    (0xfff5_a86a, -32, Widen::Left(1)),
-    (0xfff5_a87a, 416, Widen::Right(1)),
-    (0xfff5_a8e8, -32, Widen::Left(1)),
-    (0xfff5_a8f8, 416, Widen::Right(1)),
+    // Kinds of objects that end themselves off the screen (their place on it: x minus the
+    // camera, or the object's halfword at +14 that holds it), wake up near it, or turn round
+    // 64 pixels beyond it.
     (0xfffb_2e50, -16, Widen::Left(1)),
     (0xfffb_2e44, 400, Widen::Right(1)),
     (0xfffb_2fd4, -16, Widen::Left(1)),
     (0xfffb_2fc8, 400, Widen::Right(1)),
+    (0xfffb_afba, -16, Widen::Left(1)),
+    (0xfffb_afae, 400, Widen::Right(1)),
+    (0xfff7_25d2, -32, Widen::Left(1)),
+    (0xfff7_25f0, 416, Widen::Right(1)),
     (0xfff8_2c4a, -32, Widen::Left(1)),
     (0xfff8_2c3e, 511, Widen::Right(1)),
+    (0xfffb_7736, -64, Widen::Left(1)),
+    (0xfffb_7806, 447, Widen::Right(1)),
+    (0xfffb_810e, -64, Widen::Left(1)),
+    (0xfffb_81de, 447, Widen::Right(1)),
+    (0xfffb_90fe, -64, Widen::Left(1)),
+    (0xfffb_91ce, 447, Widen::Right(1)),
 ];
 
 /// The game's objects in a wider view: made, kept and drawn as far as the view reaches (a change
