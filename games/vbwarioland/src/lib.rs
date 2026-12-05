@@ -202,6 +202,8 @@ OPTIONS:
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
+    --font            the status bar's and the save points' digits from the outline font
+                      (setting `font`; the window draws them, screenshots keep the game's)
     --instruments     the music played by a SoundFont's instruments (setting `music`)
     --blend-flicker   pictures shown every other frame half transparent (setting `flicker`)
     --rumble          rumble when Wario is hurt or something breaks (setting `rumble`)
@@ -295,6 +297,7 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => a.options.fullscreen = true,
             "--integer-scale" => a.options.integer_scale = true,
             "--smooth" => a.options.smooth = true,
+            "--font" => a.options.font = true,
             "--instruments" => a.options.instruments = true,
             "--blend-flicker" => a.options.blend_flicker = true,
             "--rumble" => a.options.rumble = true,
@@ -556,6 +559,9 @@ fn run() -> Result<(), String> {
     let mut surroundings = wide::Surroundings::new(&machine);
     let mut objects = wide::Objects::new(&mut machine);
     let mut aspect = args.options.aspect.ratio(None);
+    // The simple text from the outline font: its setting, changed in the menu.
+    let glyphs = std::sync::Arc::new(glyph_table());
+    let mut font = args.options.font;
     let mut audio = Vec::new();
     let wav_path = std::env::var("RC_WAV").ok();
     let mut wav = wav_path.as_ref().map(|_| Vec::<i16>::new());
@@ -630,6 +636,7 @@ fn run() -> Result<(), String> {
                 let width = aspect.and_then(rc_hw::scene::ViewRect::width_for);
                 objects.set(&mut machine, width);
                 machine.vip.wide = surroundings.wide(&machine, width);
+                machine.vip.text = font.then(|| glyphs.clone());
                 machine.run_frame();
             }
         }
@@ -710,6 +717,7 @@ fn run() -> Result<(), String> {
         rewind_held = input.rewind;
         if !args.headless {
             aspect = input.aspect;
+            font = input.font;
         }
         if let Some(e) = input.edit {
             dev_edit(&mut machine, e);
@@ -938,6 +946,15 @@ fn dev_edit(machine: &mut rc_runtime::Machine, e: rc_platform::DevEdit) {
         }
         Err(err) => eprintln!("developer: {e:?}: {err}"),
     }
+}
+
+/// Which characters make the game's simple text (`assets/glyphs.txt`: the status bar's and a save
+/// point's digits), for the outline font (`rc_hw::text`).
+pub const GLYPHS: &str = include_str!("../assets/glyphs.txt");
+
+/// [`GLYPHS`] read.
+pub fn glyph_table() -> rc_hw::text::Table {
+    rc_hw::text::Table::parse(GLYPHS).expect("the built-in glyph table")
 }
 
 /// Frames from the reset to the room: the game's start through the title and the file select

@@ -49,6 +49,8 @@ pub struct Input {
     /// The shape (width over height) of the view the window wants ([`Aspect`]); none: the
     /// screen's.
     pub aspect: Option<f32>,
+    /// The game's simple text drawn from the outline font (`font`).
+    pub font: bool,
 }
 
 /// A change to the running game from the developer menu, made at once and kept in the save.
@@ -95,6 +97,8 @@ pub struct Options {
     pub teleports: Vec<(u32, String)>,
     /// The pixels enlarged by OmniScale rather than as squares.
     pub smooth: bool,
+    /// The game's simple text from the outline font (`font`).
+    pub font: bool,
     /// The colours ([`Palette`]); gray is the renderer's, colour the pack's.
     pub palette: Palette,
     /// The music played by a SoundFont's instruments (`music = instruments`).
@@ -275,6 +279,7 @@ impl Default for Options {
             show_fps: false,
             teleports: Vec::new(),
             smooth: false,
+            font: false,
             palette: Palette::Red,
             instruments: false,
             blend_flicker: false,

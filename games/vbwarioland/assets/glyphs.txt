@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Virtual Boy Wario Land's simple text, drawn again from the outline font (docs/RENDERING.md,
+# "Outline font"): the characters a letter is made of, by the key of their 16 bytes (FNV-1a, as
+# colour packs key them; measured on the VRAM of a save point), left to right, rows split by `/`;
+# `:h`, `:v`, `:hv` for a flipped cell. Only keys here: nothing of the game's pictures.
+
+# The status bar: digits of 8 x 16 (on a filled background, a shadow to their right), the clock's
+# colon. (The times sign stays the game's: the built-in font has none.)
+8fa16e7b / 948596cf = 0
+a511884c / 24f4d8b4 = 1
+28b9116d / 41b9a616 = 2
+29f645ed / e90510bf = 3
+7c2c7043 / 034b5b68 = 4
+08aeb3ed / e90510bf = 5
+f061c92d / 9c8bdbaf = 6
+26d86583 / 642e432f = 7
+78aeec15 / 9c8bdbaf = 8
+61adbf1b / 03379a22 = 9
+370f9651 / 370f9651:v = :
+
+# A save point's totals (coins and time): digits of 8 x 16 with an outline, the clock's colons.
+45a74034 / 674b4874 = 0
+22a9d09c / f0bd28ac = 1
+5818326c / 26810fb7 = 2
+17033b9c / f99f67b6 = 3
+0277e5db / 18afd6d4 = 4
+1c3951b2 / 9ebcbcdf = 5
+f570db41 / 8fd3cdef = 6
+d057f84e / 78a44d23 = 7
+f6296690 / 8fd3cdef = 8
+e6fd6527 / bc6f6fff = 9
+616d56b5 / 616d56b5 = :

@@ -520,6 +520,16 @@ impl Player {
         self.renderer.smooth = on;
     }
 
+    /// The status bar's and the save points' digits from the outline font (`font`).
+    pub fn set_font(&mut self, on: bool) {
+        self.machine.vip.text = on.then(|| {
+            std::sync::Arc::new(
+                rc_hw::text::Table::parse(include_str!("../../vbwarioland/assets/glyphs.txt"))
+                    .expect("the built-in glyph table"),
+            )
+        });
+    }
+
     pub fn set_depth(&mut self, depth: f32) {
         self.depth = depth;
     }

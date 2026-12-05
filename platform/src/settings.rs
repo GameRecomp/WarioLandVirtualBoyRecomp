@@ -72,6 +72,10 @@ show_fps = {show_fps}
 # the original.
 smooth = {smooth}
 
+# The digits of the status bar and of a save point's totals drawn again from an outline font
+# (M PLUS Rounded 1c), as smooth as the window is large; false: the game's own, the original.
+font = {font}
+
 # The music: instruments (a SoundFont's instruments play the wave channels' notes: the first .sf2 in
 # music/ here, else the one built in) or chip (the original, the VSU's waves).
 music = {music}
@@ -128,6 +132,8 @@ pub struct Settings {
     pub menu: bool,
     pub show_fps: bool,
     pub smooth: bool,
+    /// The game's simple text from the outline font.
+    pub font: bool,
     pub developer: bool,
     /// `music = instruments`.
     pub instruments: bool,
@@ -150,6 +156,7 @@ impl Settings {
     pub fn original() -> Settings {
         Settings {
             smooth: false,
+            font: false,
             instruments: false,
             blend_flicker: false,
             rumble: false,
@@ -180,6 +187,7 @@ impl Default for Settings {
             menu: true,
             show_fps: false,
             smooth: true,
+            font: true,
             developer: false,
             instruments: true,
             blend_flicker: true,
@@ -259,6 +267,7 @@ impl Settings {
                 "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
                 "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
                 "smooth" => flag(v).map(|b| s.smooth = b).ok_or("true or false"),
+                "font" => flag(v).map(|b| s.font = b).ok_or("true or false"),
                 "developer" => flag(v).map(|b| s.developer = b).ok_or("true or false"),
                 "music" => match v {
                     "chip" | "instruments" => {
@@ -349,6 +358,7 @@ impl Settings {
             .replace("{menu}", b(self.menu))
             .replace("{show_fps}", b(self.show_fps))
             .replace("{smooth}", b(self.smooth))
+            .replace("{font}", b(self.font))
             .replace("{developer}", b(self.developer))
             .replace(
                 "{music}",
@@ -390,6 +400,7 @@ impl Settings {
         o.menu = self.menu;
         o.show_fps = self.show_fps;
         o.smooth = self.smooth;
+        o.font = self.font;
         o.palette = self.palette;
         o.instruments = self.instruments;
         o.blend_flicker = self.blend_flicker;
@@ -419,12 +430,12 @@ mod tests {
         assert_eq!(s.palette, Palette::Color);
         assert!(s.fast_forward && s.menu);
         assert!(
-            s.smooth && s.instruments && s.blend_flicker,
+            s.smooth && s.font && s.instruments && s.blend_flicker,
             "improved by default"
         );
         let o = Settings::original();
         assert!(!o.smooth && !o.instruments && o.palette == Palette::Red && o.view == View::Left);
-        assert!(!o.blend_flicker && !o.rumble && !o.rewind);
+        assert!(!o.blend_flicker && !o.rumble && !o.rewind && !o.font);
         assert!(s.rumble && !s.rewind, "rumble on, rewind off by default");
         assert!(Settings::parse("rewind = on\n").0.rewind);
         assert_eq!(

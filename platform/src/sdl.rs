@@ -48,6 +48,8 @@ pub struct Window {
     view: View,
     /// The view's shape (`aspect`).
     aspect: crate::Aspect,
+    /// The game's simple text from the outline font (`font`).
+    font: bool,
     depth: f32,
     /// The keyboard (from the settings).
     keys: Vec<(SDL_Scancode, Button)>,
@@ -224,6 +226,7 @@ impl Window {
             touch: options.touch.then(Touch::default),
             view: options.view,
             aspect: options.aspect,
+            font: options.font,
             depth: options.depth,
             keys: scancodes(&options.keys),
             tilt_source: options.tilt,
@@ -471,6 +474,7 @@ impl Window {
             aspect: self
                 .aspect
                 .ratio(Some((self.config.width / columns, self.config.height))),
+            font: self.font,
             ..Input::default()
         };
         // SAFETY: SDL's keyboard state array has an entry for every scancode and lives as long
@@ -631,6 +635,7 @@ impl Window {
     fn take_settings(&mut self, s: &Settings, e: Effect) {
         self.view = s.view;
         self.aspect = s.aspect;
+        self.font = s.font;
         self.depth = s.depth;
         self.tilt_source = s.tilt;
         self.volume = s.volume.min(100) as f32 / 100.0;
