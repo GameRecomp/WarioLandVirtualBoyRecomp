@@ -55,7 +55,7 @@ out, as CI does.
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
 | `recomp native [--target T] [-o FILE] ROM` | the game's code as a native blob (Cranelift) for T (default this machine) |
 | `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
-| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `android`; `macos` and `ios` are switched off in `platforms.json`): zip, AppImage, one `.exe` (Windows: the code, the dump, the pack and the licences inside) or signed APK, with native code |
+| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`; `platforms.json` lists them): zip, AppImage, one `.exe` (Windows: the code, the dump, the pack and the licences inside) or signed APK, with native code |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
 
 `recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
@@ -279,7 +279,7 @@ first touch (the left pad, B, A, L, R, Select, Start, as on the browser page; wi
 
 ## Continuous integration
 
-- `ci.yml` (every push): the audit; fmt, clippy and the tests on Linux and Windows (macOS switched off) with SDL3 built from
+- `ci.yml` (every push): the audit; fmt, clippy and the tests on Linux, Windows and macOS with SDL3 built from
   source (a software Vulkan on Linux for the renderer's test); clippy for the browser's crates; and that the
   colour pack's pinned URL still serves the same file with CORS.
 - `pages.yml` (pushes to `main`): `tools/build-web` and GitHub Pages.

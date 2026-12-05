@@ -41,8 +41,8 @@ pub const SYSTEMS: [&str; 7] = [
     "ios",
 ];
 
-/// The repository's `platforms.json`: which systems are offered (macOS and iOS are switched off,
-/// docs/PLAN.md decision log; their code stays, so switching them on is this file).
+/// The repository's `platforms.json`: which systems are offered (a system switched off there is
+/// refused, its code kept).
 const PLATFORMS: &str = include_str!("../../../../platforms.json");
 
 /// Whether packages are made for `system` (`"name": true` in `platforms.json`).
@@ -624,13 +624,12 @@ mod tests {
     }
 
     #[test]
-    fn macos_and_ios_are_switched_off() {
-        // platforms.json: their code stays, but no template or package is made for them.
-        for sys in ["macos", "ios"] {
-            assert!(!enabled(sys));
-            assert!(make_template(sys, "vbwarioland", b"prog", None, &[], b"").is_err());
+    fn every_system_is_offered() {
+        // platforms.json: macOS and iOS switched on again (2026-12-05).
+        for sys in SYSTEMS {
+            assert!(enabled(sys), "{sys}");
         }
-        assert!(enabled("linux") && enabled("android"));
+        assert!(!enabled("switch"));
     }
 
     #[test]

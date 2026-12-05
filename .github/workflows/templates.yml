@@ -2,9 +2,8 @@
 # The shell templates of every system offered, one runner per machine (called by pages.yml and
 # release.yml): the shells built without lifted code, SDL3 linked statically, each packed by
 # `recomp template` into template-SYSTEM.zip (artifact template-SYSTEM; Linux as AppImages, Android
-# as a signed APK), and the converter of each desktop system (artifact converter-SYSTEM). macOS and
-# iOS are switched off (platforms.json, docs/PLAN.md decision log): their jobs stay, off, for
-# switching them on again.
+# as a signed APK; macOS as an app bundle, iOS as an IPA), and the converter of each desktop system
+# (artifact converter-SYSTEM).
 name: templates
 on:
   workflow_call:
@@ -40,9 +39,13 @@ jobs:
           path: build/templates
 
   ios:
-    # Switched off (platforms.json): remove this line to build it (and switch it on in platforms.json).
-    if: false
     runs-on: macos-latest
+    env:
+      # One minimum iOS for Rust and for SDL3 (its CMake build reads MACOSX_DEPLOYMENT_TARGET for
+      # iOS too), the IPA's MinimumOSVersion: else SDL3 is built for the SDK's newest and the link
+      # with Rust's older minimum misses symbols (___chkstk_darwin). As WarioLand3Recomp's.
+      IPHONEOS_DEPLOYMENT_TARGET: '14.0'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -73,7 +76,7 @@ jobs:
           - { os: ubuntu-22.04-arm, system: linux-arm64, exe: '' }
           - { os: windows-latest, system: windows, exe: '.exe' }
           - { os: windows-11-arm, system: windows-arm64, exe: '.exe' }
-          # Switched off (platforms.json): - { os: macos-latest, system: macos, exe: '' }
+          - { os: macos-latest, system: macos, exe: '' }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
