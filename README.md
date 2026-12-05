@@ -146,7 +146,7 @@ format: [docs/SAVES.md](docs/SAVES.md).
 
 - Checked in long scripted runs, frame for frame against the reference, and by hand on Linux; not yet played
   through from start to end. The Windows, macOS, Android and iOS packages and browsers other than Firefox have
-  had the least testing (macOS and iOS none on a device yet; the Switch only in an emulator).
+  had the least testing (macOS, iOS and the Switch none on a device yet).
 - The colour pack does not paint every room and pose (the second stage, the bonus games, Wario on the far
   plane): those get colours by their depth, which are ours, not the pack's.
 - Widescreen: screens that do not scroll (save points, boss rooms, bonus games) stay as they are, black beside

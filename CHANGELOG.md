@@ -6,8 +6,8 @@
   and the page) builds one `.nro` with the game's native code inside the program (no JIT) and your dump and
   the colour pack in its RomFS; SDL3 with a Switch backend, Rust's std built for the Switch. The layers are
   drawn on the GPU by SDL's renderer there (smooth motion and the views included; the pixels as they are by
-  default, no round font). Saves and settings in `sdmc:/switch/WarioLandVirtualBoyRecomp/`. Tried in an
-  emulator only so far.
+  default, no round font). Saves and settings in `sdmc:/switch/WarioLandVirtualBoyRecomp/`. Not yet tried
+  on a console.
 - iOS and macOS: clang's runtime library linked for SDL3 (the iOS shell did not link on CI).
 
 ## 1.0.0 (2026-12-05)

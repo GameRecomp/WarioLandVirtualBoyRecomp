@@ -136,27 +136,7 @@ its RomFS. It goes to `/switch/` on the SD card and starts from the homebrew men
 "title override", it gets the most memory). The user directory is `sdmc:/switch/WarioLandVirtualBoyRecomp/`;
 the program writes what it prints into `log.txt` there.
 
-**In an emulator** (no Switch here): Ryubing 1.4.0 (`ryujinx-1.4.0-linux_x64.tar.gz` from
-git.ryujinx.app's releases, SHA-256 `a1fba9f2…a19307eeb9`) runs homebrew without keys or firmware; never give
-it Nintendo's keys or system files. Run it in a container (Debian with Xvfb, xdotool, ImageMagick, Mesa's
-Vulkan drivers), never on your own display, with the software page table:
-
-```sh
-Xvfb :99 -screen 0 1280x800x24 &
-DISPLAY=:99 HOME=/tmp/emu SDL_AUDIO_DRIVER=disk SDL_AUDIO_DISK_OUTPUT_FILE=/tmp/sound.raw \
-  publish/Ryujinx --no-gui --memory-manager-mode SoftwarePageTable out/VBWarioLand-switch.nro
-DISPLAY=:99 xdotool key p                                  # with the profile below: + (Start)
-DISPLAY=:99 xwd -root -silent | convert xwd:- shot.png     # keep screenshots and sound out of the repository
-```
-
-Ryujinx's keyboard: Z = A, X = B, the arrows; its + and − are SDL's `+` and `-` keys, so the first run's
-`Config.json` (in `.config/Ryujinx/`) gets `button_plus = "P"` and `button_minus = "M"`. The game asks for
-Start on the precaution screen (after a moment), on AUTOMATIC PAUSE, the title and the file select; in a
-level Start pauses. A `WarioLandVirtualBoyRecomp.cfg` in the emulator's SD card (`sdcard/switch/…`) sets
-`show_fps`. Checked so (2026-12-05): the program starts, finds its code (17 253 blocks) and the files in its
-RomFS, draws on the GPU (`opengles2`), sounds, reads the pad (A and B the pad's own) and plays the first level.
-The emulator runs it at 6 to 21 frames a second there (software rendering on a loaded machine); not tried
-on a Switch.
+Not tried on a console yet.
 
 ### The browser player (M8)
 
