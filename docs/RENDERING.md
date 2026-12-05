@@ -174,9 +174,17 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
 - **At a level's sides** the view stops there and the screen moves off the middle (the level's widest
   plane decides); a level narrower than the view lies in its middle.
 - **Other worlds and objects** that cross the screen's edge are drawn on into the view while a level
-  shows (the enemies the game keeps up to 95 pixels beyond the screen); elsewhere (title, menus, save
-  points) they stop at the screen's edge, and the view is black beside the picture, as the Virtual
-  Boy's own background.
+  shows; elsewhere (title, menus, save points) they stop at the screen's edge, and the view is black
+  beside the picture, as the Virtual Boy's own background.
+- **Objects as far as the view reaches** (`wide::Objects`, a change to the game, as
+  WarioLand3Recomp's): the game makes its enemies 80 pixels beyond the screen, ends them 97 behind it
+  and draws them only while their place is on the screen (RESEARCH.md, "Wider views"). With a wider
+  view these limits are moved out: making and keeping by half the view's extra width (rounded up to
+  the game's blocks), so they keep their distance to the view's sides; drawing by all of it. The
+  runtime replaces the immediates of those instructions (`Machine::set_immediates`), and the
+  functions that hold them run on the interpreter (lifted and native code have the original's built
+  in): about 240 more instructions interpreted a frame. With the original's view nothing is replaced.
+  The game plays a little differently (enemies are about longer), so a scripted run goes its own way.
 - **The status bar** stays in the view's middle while the screen moves off it: as it draws, the VIP
   takes backgrounds across the screen that have no plane, do not scroll (their source is where they
   are shown) and lie beside the level's rows for such pictures, and moves them to the view's middle.
@@ -185,7 +193,8 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
 - The view a frame shows is the one its pictures were drawn for (the VIP draws a frame ahead of the
   one shown), so the pictures and the view never disagree by a frame.
 
-Held over a scripted session (`games/vbwarioland/tests/wide.rs`): the game's frames are the same, the
+Held over a scripted session (`games/vbwarioland/tests/wide.rs`), without the objects' change: the
+game's frames are the same, the
 screen's part of the view is the plain picture in every frame and either eye (the status bar at its place
 in the view's middle), and beside the screen the level shows in 3060 of 3062 sides. Over 24 stages
 from every save point, up and down, a plane of the level goes without its layer only for a few frames

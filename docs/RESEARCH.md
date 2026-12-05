@@ -224,16 +224,29 @@ screen as WarioLand3Recomp's M6c:
   camera stops at them.
 - **Objects beyond the screen**: over the first level the game's objects lie from 48 pixels left of the
   screen to 95 right of it (`JX`), so a wide view shows enemies coming and going there.
-- **Where the game makes and ends its objects** (2026-12-05, first look): the camera's place is the
-  halfword at `0x05002E4A` (16.16 from `0x05002E48`; its y at `0x05002E4C`). Enemies are block
-  attributes in the level's layout: `0xFFF86BE8` walks a grid of 32-pixel blocks from 64 pixels left
-  of and above the camera to 448 pixels right of it (17 columns, 12 rows), asks `0xFFF56A12` for each
-  block's attributes and makes the object (`0xFFF86574`) where they say so; neighbouring routines
-  (`0xFFF86DDA` and on) make the column or row that comes into reach as the camera moves. Each kind of
-  object then ends itself when it is too far off the screen, by its own measure: one at `0xFFFB2E36`
-  (an object struct: x at +4, y at +8) when x minus the camera is below -16 or above 400, others at
-  -32/416. In the lifted and native code these limits are constants. **(open)**: the other kinds'
-  limits; how the status bar's area and the objects' drawing relate.
+- **Where the game makes, keeps and draws its objects** (2026-12-05): the camera's place is the
+  halfword at `0x05002E4A` (16.16 from `0x05002E48`; its y at `0x05002E4C`; a copy at `0x0500906C`).
+  The objects are 92-byte entries from `0x050087C0` (the kind in the first word, 0 when free; x and y
+  in the level at +4 and +8). Measured over the first level: made 464 pixels right of the camera (80
+  beyond the screen), ended 97 left of it (257 for some kinds).
+  - *Made*: enemies are block attributes in the level's layout. `0xFFF86BE8` walks a grid of 32-pixel
+    blocks from 64 pixels left of the camera (17 across, 12 down) when a room starts and makes the
+    object (`0xFFF86574`) where a block says so; `0xFFF86DC2`/`0xFFF86E82` make the column coming
+    into reach right (448) and left (-64), `0xFFF86F42`/`0xFFF87002` the row below and above. A second
+    set does the same in blocks of 16 pixels (`0xFFF86CE2`, `0xFFF870C2` and on: from -32, 29
+    across, the right column at 416), with the camera's copy.
+  - *Kept*: `0xFFF81E04` ends an object (and gives its block back) when it lies more than r21 · 32
+    pixels left of the camera or right of the screen (r21 = 3 in a level, else 8 or 12; up and down
+    alike); `0xFFF81EEE` the same in steps of 16 with the copy.
+  - *Drawn*: `0xFFF43000` and on puts an object into the sprite list (`0x0500B998`, 16 bytes an entry,
+    128 at most, made into the OAM buffer at `0x0500C19C` by `0xFFFC1C20` and copied to the VIP) only
+    while its place on the screen lies from -7 to 383 (and -7 to 223 down): sprites cut at the
+    screen's edge. Parts of a sprite are cut by y only.
+  - Some kinds end themselves off the screen by their own measure (`0xFFF5A160`, `0xFFF5A30E`,
+    `0xFFF5A406`, `0xFFF5A86A`, `0xFFF5A8E8`, `0xFFFB2E44`, `0xFFFB2FC8`: -16/400 or -32/416;
+    `0xFFF82C3E`: -32/511 with the copy). Other pairs of such limits in the code compare places not
+    taken from the camera there **(open)**.
+  In the lifted and native code all these limits are constants.
 - **No objects in the status bar's rows in a level**: the status bar is a background only; objects in
   its rows are the level's (Wario sinking into the ground).
 - The background is black (`BKCOL` 0), so where a wider view has nothing, black is the original's look.
