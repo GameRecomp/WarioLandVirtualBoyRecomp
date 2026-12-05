@@ -34,7 +34,7 @@ pub use rc_hw::scene::Scene;
 pub use rc_render::View;
 
 /// What the host reports after a frame.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Input {
     /// Held buttons ([`keypad`] bits).
     pub keys: u16,
@@ -46,6 +46,9 @@ pub struct Input {
     pub rewind: bool,
     /// The developer menu asked to change the running game (the game module does it).
     pub edit: Option<DevEdit>,
+    /// The shape (width over height) of the view the window wants ([`Aspect`]); none: the
+    /// screen's.
+    pub aspect: Option<f32>,
 }
 
 /// A change to the running game from the developer menu, made at once and kept in the save.
@@ -100,6 +103,8 @@ pub struct Options {
     pub blend_flicker: bool,
     /// Rumble when something in the game hits hard (`rumble`).
     pub rumble: bool,
+    /// The view's shape (`aspect`).
+    pub aspect: Aspect,
     /// The game goes back while the rewind key, the left trigger or the on-screen button is held
     /// (`rewind`).
     pub rewind: bool,
@@ -151,6 +156,54 @@ impl Palette {
     /// Whether the colour pack is loaded for it (the VIP's colours: the next start).
     pub fn wants_pack(self) -> bool {
         self == Palette::Color
+    }
+}
+
+/// The view's shape (`aspect`): the screen's, or wider with the level around the picture
+/// (docs/RENDERING.md, "Wider views"; not the original).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Aspect {
+    /// 384 × 224, as the hardware shows it.
+    #[default]
+    Original,
+    Wide16x9,
+    Wide21x9,
+    /// The window's shape, as it is resized.
+    Window,
+}
+
+impl Aspect {
+    pub const ALL: [Aspect; 4] = [
+        Aspect::Original,
+        Aspect::Wide16x9,
+        Aspect::Wide21x9,
+        Aspect::Window,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Aspect::Original => "original",
+            Aspect::Wide16x9 => "16:9",
+            Aspect::Wide21x9 => "21:9",
+            Aspect::Window => "window",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Aspect> {
+        Aspect::ALL.into_iter().find(|a| a.name() == s)
+    }
+
+    /// The view's width over its height, for a window (or page) of `size` pixels; none for the
+    /// screen's own shape.
+    pub fn ratio(self, size: Option<(u32, u32)>) -> Option<f32> {
+        match self {
+            Aspect::Original => None,
+            Aspect::Wide16x9 => Some(16.0 / 9.0),
+            Aspect::Wide21x9 => Some(21.0 / 9.0),
+            Aspect::Window => size
+                .filter(|&(w, h)| w > 0 && h > 0)
+                .map(|(w, h)| w as f32 / h as f32),
+        }
     }
 }
 
@@ -227,6 +280,7 @@ impl Default for Options {
             blend_flicker: false,
             rumble: false,
             rewind: false,
+            aspect: Aspect::Original,
             settings: None,
         }
     }

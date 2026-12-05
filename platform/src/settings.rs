@@ -3,7 +3,7 @@
 //! written with the defaults and explanations on the first start. Unknown keys are kept as they
 //! are; the command line wins over the file.
 
-use crate::{keypad, Button, Options, Palette, TiltSource, View};
+use crate::{keypad, Aspect, Button, Options, Palette, TiltSource, View};
 
 /// The file's name in the user directory.
 pub const FILE: &str = "WarioLandVirtualBoyRecomp.cfg";
@@ -19,6 +19,11 @@ const TEMPLATE: &str = "\
 # picture whose layers move apart when you tilt the device, a gamepad with a gyro, or move the mouse
 # with the right button held: not the original). V switches while playing.
 view = {view}
+
+# The view's shape: original (384 x 224, as the hardware shows it), 16:9, 21:9 or window (the
+# window's shape as it is resized). Wider than the original, the level goes on beside the picture
+# (not the original; screens without a level stay as they are, black beside them).
+aspect = {aspect}
 
 # How far the layers move at full tilt, in screen pixels per pixel of the game's parallax (layers).
 depth = {depth}
@@ -132,6 +137,8 @@ pub struct Settings {
     /// Rewind while its key, the left trigger or the on-screen button is held. Off by default:
     /// keeping the states costs memory and a little time.
     pub rewind: bool,
+    /// The view's shape.
+    pub aspect: Aspect,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -177,6 +184,7 @@ impl Default for Settings {
             blend_flicker: true,
             rumble: true,
             rewind: false,
+            aspect: Aspect::Original,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -209,6 +217,9 @@ impl Settings {
             };
             let ok = match k {
                 "view" => View::from_name(v).map(|x| s.view = x).ok_or("a view name"),
+                "aspect" => Aspect::from_name(v)
+                    .map(|a| s.aspect = a)
+                    .ok_or("original, 16:9, 21:9 or window"),
                 "depth" => v
                     .parse()
                     .ok()
@@ -321,6 +332,7 @@ impl Settings {
         }
         TEMPLATE
             .replace("{view}", self.view.name())
+            .replace("{aspect}", self.aspect.name())
             .replace("{depth}", &self.depth.to_string())
             .replace("{scale}", &self.scale.to_string())
             .replace("{fullscreen}", b(self.fullscreen))
@@ -382,6 +394,7 @@ impl Settings {
         o.blend_flicker = self.blend_flicker;
         o.rumble = self.rumble;
         o.rewind = self.rewind;
+        o.aspect = self.aspect;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
     }
@@ -413,6 +426,19 @@ mod tests {
         assert!(!o.blend_flicker && !o.rumble && !o.rewind);
         assert!(s.rumble && !s.rewind, "rumble on, rewind off by default");
         assert!(Settings::parse("rewind = on\n").0.rewind);
+        assert_eq!(
+            s.aspect,
+            Aspect::Original,
+            "the original's shape by default"
+        );
+        assert_eq!(
+            Settings::parse("aspect = 21:9\n").0.aspect,
+            Aspect::Wide21x9
+        );
+        assert_eq!(
+            Settings::parse("aspect = window\n").0.aspect,
+            Aspect::Window
+        );
         assert!(!Settings::parse("rumble = off\n").0.rumble);
         assert!(!Settings::parse("flicker = original\n").0.blend_flicker);
         assert_eq!(

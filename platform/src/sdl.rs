@@ -16,7 +16,7 @@ use crate::touch::Touch;
 use crate::{
     keypad, Button, Host, Input, Options, Scene, TiltSource, View, AUDIO_RATE, FRAME_NANOS,
 };
-use rc_hw::scene::{EYE_H, EYE_W};
+use rc_hw::scene::{ViewRect, EYE_H, EYE_W};
 use rc_render::{Camera, Renderer, Target};
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString};
@@ -46,6 +46,8 @@ pub struct Window {
     /// The on-screen buttons (shown with the first touch, unless the settings turn them off).
     touch: Option<Touch>,
     view: View,
+    /// The view's shape (`aspect`).
+    aspect: crate::Aspect,
     depth: f32,
     /// The keyboard (from the settings).
     keys: Vec<(SDL_Scancode, Button)>,
@@ -132,7 +134,7 @@ impl Window {
             }
             let window = SDL_CreateWindow(
                 title.as_ptr(),
-                EYE_W as i32 * scale,
+                window_width(options.aspect) * scale,
                 EYE_H as i32 * scale,
                 flags,
             );
@@ -221,6 +223,7 @@ impl Window {
             tilt: Tilt::default(),
             touch: options.touch.then(Touch::default),
             view: options.view,
+            aspect: options.aspect,
             depth: options.depth,
             keys: scancodes(&options.keys),
             tilt_source: options.tilt,
@@ -457,8 +460,17 @@ impl Window {
 
     /// The buttons held now, from the keyboard and every gamepad; the mouse's tilt.
     fn input(&mut self) -> Input {
+        // The view's shape: the setting's, or the window's (each picture's, side by side).
+        let columns = if matches!(self.view, View::SideBySide | View::CrossEyed) {
+            2
+        } else {
+            1
+        };
         let mut input = Input {
             quit: self.quit,
+            aspect: self
+                .aspect
+                .ratio(Some((self.config.width / columns, self.config.height))),
             ..Input::default()
         };
         // SAFETY: SDL's keyboard state array has an entry for every scancode and lives as long
@@ -618,6 +630,7 @@ impl Window {
     /// screen when `e` asks for it. The colour pack waits for the next start.
     fn take_settings(&mut self, s: &Settings, e: Effect) {
         self.view = s.view;
+        self.aspect = s.aspect;
         self.depth = s.depth;
         self.tilt_source = s.tilt;
         self.volume = s.volume.min(100) as f32 / 100.0;
@@ -654,7 +667,7 @@ impl Window {
                 }
                 if !self.fullscreen {
                     let k = s.scale.max(1) as i32;
-                    SDL_SetWindowSize(self.window, EYE_W as i32 * k, EYE_H as i32 * k);
+                    SDL_SetWindowSize(self.window, window_width(s.aspect) * k, EYE_H as i32 * k);
                 }
             }
         }
@@ -780,6 +793,15 @@ impl Window {
         self.queue.present(texture);
         true
     }
+}
+
+/// The window's width at scale 1 for a view of shape `aspect`: the view's (16:9, 21:9), else the
+/// screen's (`window` follows whatever the window is made).
+fn window_width(aspect: crate::Aspect) -> i32 {
+    aspect
+        .ratio(None)
+        .and_then(ViewRect::width_for)
+        .map_or(EYE_W as i32, i32::from)
 }
 
 /// The program's icon on the window (and the task bar).

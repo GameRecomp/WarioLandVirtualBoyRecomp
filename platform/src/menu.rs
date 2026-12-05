@@ -39,6 +39,7 @@ pub enum Item {
     Smooth,
     Vsync,
     View,
+    Aspect,
     Depth,
     Tilt,
     Color,
@@ -59,13 +60,14 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 23] = [
+pub const ITEMS: [Item; 24] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Smooth,
     Item::Vsync,
     Item::View,
+    Item::Aspect,
     Item::Depth,
     Item::Tilt,
     Item::Color,
@@ -140,6 +142,7 @@ impl Item {
             Item::Smooth => "SMOOTH PIXELS",
             Item::Vsync => "VSYNC",
             Item::View => "VIEW",
+            Item::Aspect => "SHAPE",
             Item::Depth => "DEPTH (LAYERS)",
             Item::Tilt => "TILT BY",
             Item::Color => "COLOURS *",
@@ -170,6 +173,7 @@ impl Item {
             Item::Smooth => b(s.smooth),
             Item::Vsync => b(s.vsync),
             Item::View => s.view.name().to_uppercase(),
+            Item::Aspect => s.aspect.name().to_uppercase(),
             Item::Depth => format!("{:.1}", s.depth),
             Item::Tilt => s.tilt.name().to_uppercase(),
             Item::Color => s.palette.name().to_uppercase(),
@@ -214,6 +218,11 @@ impl Item {
             Item::View => {
                 s.view = cycle(&View::ALL, s.view, step);
                 Effect::Live
+            }
+            Item::Aspect => {
+                s.aspect = cycle(&crate::Aspect::ALL, s.aspect, step);
+                // A window not on the whole screen takes the view's shape.
+                Effect::Window
             }
             Item::Depth => {
                 s.depth = (s.depth + 0.5 * step as f32).clamp(0.0, 5.0);
