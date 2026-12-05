@@ -55,7 +55,7 @@ out, as CI does.
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
 | `recomp native [--target T] [-o FILE] ROM` | the game's code as a native blob (Cranelift) for T (default this machine) |
 | `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
-| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `android`; `macos` and `ios` are switched off in `platforms.json`): zip, AppImage or signed APK, with native code |
+| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `android`; `macos` and `ios` are switched off in `platforms.json`): zip, AppImage, one `.exe` (Windows: the code, the dump, the pack and the licences inside) or signed APK, with native code |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
 
 `recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
@@ -94,7 +94,7 @@ RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p
 target/release/recomp template --system linux --shell target/template/dist/vbwarioland \
     --appimage-runtime runtime-x86_64 --icon tools/icons/vbwarioland.svg -o template-linux.zip
 target/release/recomp licenses -o LICENSES.txt   # what template puts into every package (cargo metadata)
-target/release/recomp convert orig/*.vb --template template-linux.zip -o out   # out/VBWarioLand-linux.AppImage
+target/release/recomp convert orig/*.vb --template template-linux.zip -o out   # out/VBWarioLand-linux.AppImage (Windows: one VBWarioLand-windows.exe)
 tools/build-android shell.apk                  # Android SDK, NDK, JDK, CMake (ANDROID_HOME, ANDROID_NDK_HOME)
 target/release/recomp template --system android --shell shell.apk -o template-android.zip
 ```

@@ -51,7 +51,7 @@ USAGE:
                                        a package for S (linux, linux-arm64, windows, windows-arm64,
                                        macos, android, ios) from its template with your dump and
                                        the colour pack (default: found beside the dump, in orig/):
-                                       a zip, an AppImage, a signed APK or an IPA, with the
+                                       a zip, an AppImage, one .exe, a signed APK or an IPA, with the
                                        game's native code (Cranelift) for S's machines (not iOS
                                        yet; --no-code: the interpreter only)
     recomp disasm ROM ADDR [COUNT]     the code at a CPU address (hex), for looking only: never

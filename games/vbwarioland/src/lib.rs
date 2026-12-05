@@ -187,7 +187,7 @@ USAGE:
     vbwarioland [OPTIONS] [ROM]
 
 ROM is your cartridge image (.vb); without it the program looks at $RC_ROM, then in orig/ and
-data/ beside the program. The colour pack (recomp colorpack fetch) is looked for beside the ROM,
+data/ beside the program (a Windows package carries it inside the program). The colour pack (recomp colorpack fetch) is looked for beside the ROM,
 in orig/, data/ and the user directory, or given with --colorpack or $RC_COLORPACK.
 Settings: WarioLandVirtualBoyRecomp.cfg in the user directory, written with the defaults and
 explanations on the first start; the options below win over it.
@@ -208,6 +208,8 @@ OPTIONS:
     --no-colorpack    the original red
     --check           identify the ROM and the colour pack and stop
     --demo            the renderer's test scene instead of the game
+    --licenses        the licences of what the program is made of (a package's LICENSES.txt;
+                      inside the program on Windows)
 
 Scripted runs (headless): RC_INPUT=N:keys:frames,... holds keys from frame N (u d l r: left pad,
 U D L R: right pad, a b, q w: L and R, s: start, e: select); RC_SCREENSHOT=file.png@N,... saves
@@ -258,6 +260,16 @@ fn parse_args() -> Result<Args, String> {
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "-h" | "--help" => return Err(USAGE.into()),
+            "--licenses" => {
+                let beside = std::env::current_exe()
+                    .ok()
+                    .and_then(|e| Some(e.parent()?.join("LICENSES.txt")));
+                match beside.and_then(|p| rc_platform::read_file(&p).ok()) {
+                    Some(text) => println!("{}", String::from_utf8_lossy(&text)),
+                    None => println!("no LICENSES.txt with this program (see `recomp licenses`)"),
+                }
+                std::process::exit(0);
+            }
             "--headless" => a.headless = true,
             "--frames" => a.frames = num(it.next(), "--frames")? as u64,
             "--scale" => a.options.scale = num(it.next(), "--scale")? as u32,

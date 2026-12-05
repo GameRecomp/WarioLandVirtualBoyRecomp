@@ -18,6 +18,7 @@ pub mod sdl;
 #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
 pub mod offscreen;
 
+pub mod bundle;
 pub mod icon;
 pub mod menu;
 pub mod null;
@@ -182,13 +183,30 @@ pub const AUDIO_RATE: u32 = rc_hw::vsu::RATE;
 pub const FRAME_NANOS: u64 = 20_000_000;
 
 /// A file's bytes. On Android a relative path is read from the APK's assets (through SDL, which
-/// knows them); everywhere else this is `std::fs::read`.
+/// knows them). A file beside the program (`data/code-….bin`, the dump, …) is first looked for
+/// inside it, where a Windows package carries everything ([`bundle`]). Everywhere else this is
+/// `std::fs::read`.
 pub fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     #[cfg(all(feature = "sdl", target_os = "android"))]
     if path.is_relative() {
         return sdl::load_asset(path);
     }
+    if let Some(b) = bundled(path) {
+        return Ok(b);
+    }
     std::fs::read(path)
+}
+
+/// `path` among the files appended to the running program (its name below the program's
+/// folder, as `data/VBWarioLand.vb`).
+fn bundled(path: &std::path::Path) -> Option<Vec<u8>> {
+    let exe = std::env::current_exe().ok()?;
+    let rel = path.strip_prefix(exe.parent()?).ok()?;
+    let name: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    bundle::file_in(&exe, &name.join("/"))
 }
 
 /// Where the program keeps saves and settings: `$RC_USER_DIR`, else the system's per-user

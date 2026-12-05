@@ -24,7 +24,7 @@ What the start page does:
   (`crypto.subtle`) and that it is the pinned file, and keeps it in OPFS.
 - **Systems**: Windows, Linux (both also ARM64) and Android: the site's template for it
   (`templates/template-<system>.zip`, built from the same commit), the dump and the pack go to the worker, which
-  makes the package with the game's code for that machine; the browser saves it (an AppImage, a zip or an
+  makes the package with the game's code for that machine; the browser saves it (one .exe, an AppImage, a zip or an
   APK). macOS and iOS are switched off in `platforms.json`. **Play in this browser** opens the player.
 
 What the player does:

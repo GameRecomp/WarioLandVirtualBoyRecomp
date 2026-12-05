@@ -6,16 +6,17 @@
 //!   linked in) as a template zip. CI makes one per system (`recomp template`).
 //! - [`template`]: read one.
 //! - [`package`]: the template's files with the player's dump as `data/VBWarioLand.vb` and the
-//!   colour pack, if they have it, under its own name: a zip (Windows, Linux without AppImage,
-//!   macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
+//!   colour pack, if they have it, under its own name: one `.exe` with the files appended
+//!   (Windows, [`bundle`]), a zip (Linux without AppImage, macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
 //!   signed with the converter's key) or an IPA (iOS, for sideloading tools that sign it).
 //!
-//! The packages run the game on the interpreter; the shell finds its files in `data/` beside
-//! itself (Android: in the APK's assets). Nothing here touches the file system: the caller reads
+//! The shell finds its files in `data/` beside itself (Windows: inside itself; Android: in the
+//! APK's assets). Nothing here touches the file system: the caller reads
 //! and writes, so the crate can also run on a converter page in the browser. The zip, APK,
 //! SquashFS and Mach-O writers come from WarioLand3Recomp (MIT, the same toolchain).
 
 pub mod apk;
+pub mod bundle;
 pub mod macho;
 pub mod squashfs;
 pub mod zip;
@@ -295,6 +296,8 @@ pub struct Template<'a> {
     pub system: String,
     pub apk: bool,
     pub appimage: bool,
+    /// A Windows template: the package is its program with the files appended ([`bundle`]).
+    pub exe: bool,
 }
 
 pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
@@ -311,12 +314,27 @@ pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
         .ok_or("shell template: no data/system (made by `recomp template`?)")?;
     let apk = entries.iter().any(|e| e.name == "AndroidManifest.xml");
     let appimage = entries.iter().any(|e| e.name == APPIMAGE_RUNTIME);
+    let exe = system.starts_with("windows") && exe_program(&entries, &data).is_some();
     Ok(Template {
         entries,
         data,
         system,
         apk,
         appimage,
+        exe,
+    })
+}
+
+/// A template's Windows program: the `.exe` beside its `data/`.
+fn exe_program<'e, 'a>(
+    entries: &'e [zip::StoredEntry<'a>],
+    data: &str,
+) -> Option<&'e zip::StoredEntry<'a>> {
+    let root = data.strip_suffix("data/")?;
+    entries.iter().find(|e| {
+        !e.is_dir
+            && e.name.strip_prefix(root).is_some_and(|n| !n.contains('/'))
+            && e.name.to_ascii_lowercase().ends_with(".exe")
     })
 }
 
@@ -328,6 +346,8 @@ pub fn package_name(tpl: &Template<'_>) -> String {
         "AppImage"
     } else if tpl.system == "ios" {
         "ipa"
+    } else if tpl.exe {
+        "exe"
     } else {
         "zip"
     };
@@ -381,6 +401,9 @@ pub fn package(
     if tpl.appimage {
         return appimage(tpl, &files);
     }
+    if tpl.exe {
+        return exe(tpl, &files);
+    }
     if tpl.apk {
         let key = apk::ApkKey::builtin();
         let mut z = zip::ZipWriter::new(apk::Chunked::new(Vec::new()));
@@ -412,6 +435,26 @@ pub fn package(
         z.file(name, 0o644, data).map_err(io)?;
     }
     z.finish().map_err(io)
+}
+
+/// One Windows program: the template's `.exe` with the other files appended ([`bundle`]), named
+/// by their paths beside the program (`data/code-<target>.bin`, `data/VBWarioLand.vb`, the
+/// colour pack, `LICENSES.txt`).
+fn exe(tpl: &Template<'_>, files: &[(String, &[u8])]) -> Result<Vec<u8>, Error> {
+    let program = exe_program(&tpl.entries, &tpl.data).ok_or("Windows template: no program")?;
+    let root = tpl.data.strip_suffix("data/").unwrap_or_default();
+    let marker = format!("{}{SYSTEM_FILE}", tpl.data);
+    let mut inside: Vec<(&str, &[u8])> = Vec::new();
+    for e in &tpl.entries {
+        if e.is_dir || e.name == marker || e.name == program.name {
+            continue;
+        }
+        inside.push((e.name.strip_prefix(root).unwrap_or(&e.name), &e.data[..]));
+    }
+    for (name, data) in files {
+        inside.push((name.strip_prefix(root).unwrap_or(name), data));
+    }
+    bundle::append(&program.data, &inside)
 }
 
 /// An AppImage: the runtime, then a SquashFS image of the AppDir (the template's files below its
@@ -500,6 +543,42 @@ mod tests {
             .into_iter()
             .map(|e| e.name)
             .collect()
+    }
+
+    #[test]
+    fn a_windows_package_is_one_program_with_everything_inside() {
+        let tpl = make_template(
+            "windows",
+            "vbwarioland.exe",
+            b"MZ shell",
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
+        let t = template(&tpl).unwrap();
+        assert!(t.exe);
+        assert_eq!(package_name(&t), "VBWarioLand-windows.exe");
+        let pkg = package(
+            &t,
+            b"ROM",
+            Some(("pack.vbcp", b"colours")),
+            &[("x86_64-windows", b"CODE")],
+        )
+        .unwrap();
+        assert!(pkg.starts_with(b"MZ shell"));
+        let files = bundle::read(&pkg).unwrap();
+        let get = |n: &str| files.iter().find(|(name, _)| name == n).map(|(_, d)| *d);
+        assert_eq!(get("data/code-x86_64-windows.bin"), Some(&b"CODE"[..]));
+        assert_eq!(get("data/VBWarioLand.vb"), Some(&b"ROM"[..]));
+        assert_eq!(get("data/pack.vbcp"), Some(&b"colours"[..]));
+        assert_eq!(get("LICENSES.txt"), Some(&b"the licences"[..]));
+        assert_eq!(
+            files.len(),
+            4,
+            "{:?}",
+            files.iter().map(|f| &f.0).collect::<Vec<_>>()
+        );
     }
 
     #[test]
