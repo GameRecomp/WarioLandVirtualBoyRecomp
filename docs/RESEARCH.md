@@ -44,7 +44,19 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
      (the colours agree with the mask in every pixel only at that offset);
   5. a `u32`, 63: the reference brightness **(open: its scale)**.
   The record size of section 4 was found by searching sizes and key offsets for known keys (216, key at
-  4: 162 of the first 200 known; no other size above 14). The context section `VBGOCTX1` **(open)**.
+  4: 162 of the first 200 known; no other size above 14).
+- **`VBGOCTX1`** (measured 2026-12-05, 67 320 bytes up to the ROM record): a `u32` count (128), then per
+  character (a sprite) a `u32` count and that many keys (1 to 167; 2819 of the 2866 keys are tiles of the
+  pack); then a `u32` count (266) and records of 208 bytes: key, character (`u32`, below 128), mask, 64
+  colours. No record's key is among its own character's keys, and 161 keys have one to four records: the
+  keys per character are its **markers** (tiles only it has), the records a tile several characters share,
+  coloured as each of them, as the public description says ("the shared tile takes that character's colors
+  wherever one of its markers was drawn nearby"). How near is not described; we take 32 pixels.
+- **Not every pose is painted**: the game streams Wario's poses into the same characters (the public
+  description names Wario Land for it). Over the recorded session 139 of 1124 object keys are not in the
+  pack, and painted ones leave pixels unpainted; and a character drawn in one frame may hold the next pose
+  by the time the frame is shown, so colours were looked up for the wrong bytes (Wario flickering between
+  colour and red every few frames). Colours are now taken when the VIP draws (RENDERING.md, steps 4–5).
 - **Step 2 applied** (the public description's order, most specific first: map cell, palette, layer, the
   tile): pixels still red on the title 1336 → 75, on the file select 768 → 0, in the level 8 → 2.
 

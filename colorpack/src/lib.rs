@@ -19,7 +19,8 @@
 //! | palette colours: count `u32`, then key `u32`, palette `u32` (0–3), mask `u64`, 64 × RGB each | measured |
 //! | map cell colours: count `u32`, then place `u32` (bits 12–15 the BG map, 0–11 the cell; the upper half **(open)**), key `u32`, mask `u64`, 8 bytes (zero), 64 × RGB each | measured |
 //! | the reference brightness `u32` | measured (63 in the pinned pack), its scale **(open)** |
-//! | `VBGOCTX1`, `VBGOAMB1` (per-character contexts, tiles painted two ways) | kept as bytes **(open)** |
+//! | `VBGOCTX1`: count `u32`, then per character (a sprite) a count `u32` and the keys of its markers (tiles only it has); then count `u32` and records key `u32`, character `u32`, mask `u64`, 64 × RGB: a tile several characters share, coloured as that character | measured |
+//! | `VBGOCTXL`, `VBGOAMB1` (background figures' markers, tiles painted two ways) | not in the pinned pack **(open)** |
 //! | ROM record, always the last 16 bytes | `VBGOROM1`, CRC-32 `u32`, size `u32` |
 //!
 //! A tile's key is the 32-bit FNV-1a hash of the character's 16 bytes as they are in VRAM
@@ -73,6 +74,11 @@ pub struct Contexts<'a> {
     pub palettes: Vec<ContextColors<'a>>,
     pub cells: Vec<ContextColors<'a>>,
     pub reference_brightness: Option<u32>,
+    /// `VBGOCTX1`: per character (a sprite), its markers, the keys of tiles only it has.
+    pub markers: Vec<Vec<u32>>,
+    /// `VBGOCTX1`: a shared sprite tile's colours as one character's (context: the character,
+    /// an index into `markers`), taken where one of its markers is drawn nearby.
+    pub shared: Vec<ContextColors<'a>>,
 }
 
 /// A record's colours: its mask at `mask_at`, its 64 colours at `rgb_at`.
@@ -126,7 +132,48 @@ fn contexts(rest: &[u8]) -> Option<Contexts<'_>> {
     c.reference_brightness = rest.get(p..p + 4).map(|b| u32_at(b, 0));
     // The per-character contexts follow, under their marker (or nothing).
     let next = rest.get(p + 4..p + 12);
+    if next == Some(b"VBGOCTX1") {
+        if let Some((markers, shared)) = characters(&rest[p + 12..]) {
+            c.markers = markers;
+            c.shared = shared;
+        }
+    }
     (next.is_none() || next == Some(b"VBGOCTX1") || rest.len() == p + 4).then_some(c)
+}
+
+/// The `VBGOCTX1` section after its marker: the characters' markers, then the shared tiles'
+/// colours per character; none when it does not fit.
+#[allow(clippy::type_complexity)]
+fn characters(b: &[u8]) -> Option<(Vec<Vec<u32>>, Vec<ContextColors<'_>>)> {
+    let mut p = 0usize;
+    let mut take_u32 = || -> Option<u32> {
+        let v = b.get(p..p + 4)?;
+        p += 4;
+        Some(u32::from_le_bytes(v.try_into().ok()?))
+    };
+    let n = take_u32()? as usize;
+    let mut markers = Vec::with_capacity(n.min(4096));
+    for _ in 0..n {
+        let m = take_u32()? as usize;
+        if m > 1 << 16 {
+            return None;
+        }
+        markers.push((0..m).map(|_| take_u32()).collect::<Option<Vec<u32>>>()?);
+    }
+    let r = take_u32()? as usize;
+    let all = b.get(p..p + r.checked_mul(208)?)?;
+    let mut shared = Vec::with_capacity(r);
+    for rec in all.as_chunks::<208>().0 {
+        let character = u32_at(rec, 4);
+        if character as usize >= n {
+            return None;
+        }
+        shared.push(ContextColors {
+            context: character,
+            colors: colors(rec, u32_at(rec, 0), 8, 16),
+        });
+    }
+    Some((markers, shared))
 }
 
 /// A parsed pack; it borrows the file's bytes.
@@ -290,6 +337,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_characters_markers() {
+        let mut b = Vec::new();
+        let u = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+        // Two characters: markers [7] and [8, 9]; tile 5 coloured as the second.
+        for v in [2, 1, 7, 2, 8, 9, 1, 5, 1] {
+            u(&mut b, v);
+        }
+        b.extend_from_slice(&1u64.to_le_bytes());
+        b.extend_from_slice(&[3; 192]);
+        let (markers, shared) = characters(&b).unwrap();
+        assert_eq!(markers, [vec![7], vec![8, 9]]);
+        assert_eq!(shared[0].context, 1);
+        assert_eq!(shared[0].colors.key, 5);
+        assert_eq!(shared[0].colors.color(0, 0), Some([3, 3, 3]));
+        assert!(characters(&b[..b.len() - 1]).is_none());
+    }
+
+    #[test]
     fn tile_key_is_fnv1a() {
         // FNV-1a's offset basis for no bytes; a blank character.
         assert_eq!(tile_key(&[0; 16]), {
@@ -310,6 +375,8 @@ mod tests {
         let b = std::fs::read(path).unwrap();
         let p = Pack::parse(&b).unwrap();
         assert_eq!(p.len(), 6348);
+        assert_eq!(p.contexts.markers.len(), 128);
+        assert_eq!(p.contexts.shared.len(), 266);
         assert_eq!(
             p.rom,
             Some(RomId {
