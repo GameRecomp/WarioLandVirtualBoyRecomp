@@ -17,7 +17,7 @@
 //! frame is shown, so brightness changes and colour packs apply to what is on display.
 
 use crate::colors::{Borrowed, Colors};
-use crate::scene::{eyes, Quad, Scene, ATLAS, EYE_H, EYE_W};
+use crate::scene::{eyes, Quad, Scene, ViewRect, ATLAS, EYE_H, EYE_W};
 use std::sync::Arc;
 
 /// CPU cycles (20 MHz) per display frame (20 ms).
@@ -29,6 +29,47 @@ const DRAW_MAX: u32 = FRAME_CYCLES - 4 * MS;
 /// The drawing's time with nothing to draw (the hardware's measured cost of an empty frame).
 #[cfg(test)]
 const DRAW_EMPTY: u32 = 54_688 + 308;
+
+/// A view wider than the screen (docs/RENDERING.md, "Wider views"): where it lies, and what a
+/// game module knows of the planes beside the screen. The frame buffers stay the hardware's; only
+/// the layers reach beyond the screen.
+#[derive(Debug, Clone, Default)]
+pub struct Wide {
+    /// The view ([`ViewRect::SCREEN`]: none).
+    pub view: ViewRect,
+    /// Worlds whose plane goes on beside the screen, drawn across the whole view.
+    pub planes: Vec<Plane>,
+    /// A level shows: the other worlds and the objects that cross the screen's edge are drawn on
+    /// into the view (else they stop at the screen's edge, where screens keep things unseen).
+    pub level: bool,
+}
+
+/// One world's plane beside the screen, as a game module builds it (from the level's map).
+#[derive(Debug, Clone)]
+pub struct Plane {
+    pub world: u8,
+    /// The BG map the world shows it in (it applies only while the world shows that map).
+    pub map: u8,
+    /// The first column of `cells`, in 8-pixel columns of the world's plane (as `MX` counts).
+    pub col0: i32,
+    /// Per column, the cells of the BG map's 64 rows; [`Plane::NONE`] where there is nothing.
+    pub cells: Vec<[u16; 64]>,
+}
+
+impl Plane {
+    /// No cell: transparent (beyond the level).
+    pub const NONE: u16 = 0xffff;
+
+    /// The cell at source pixel (sx, sy), and its place as the BG map would hold it.
+    fn cell(&self, sx: i32, sy: i32) -> Option<(u16, u16)> {
+        let col = sx.div_euclid(8);
+        let row = (sy.div_euclid(8)).rem_euclid(64) as usize;
+        let c = self.cells.get(usize::try_from(col - self.col0).ok()?)?[row];
+        let place =
+            u16::from(self.map & 15) << 12 | (row * 64 + col.rem_euclid(64) as usize) as u16;
+        (c != Plane::NONE).then_some((c, place))
+    }
+}
 
 /// VRAM: frame buffers, characters, background maps, world attributes, column tables, objects.
 pub const VRAM_SIZE: usize = 0x4_0000;
@@ -599,6 +640,8 @@ pub struct Vip {
     flicker: flicker::Flicker,
     /// Time spent drawing (`RC_PROFILE`).
     pub draw_time: std::time::Duration,
+    /// A view wider than the screen, set by the host before each frame (not the original).
+    pub wide: Wide,
 }
 
 crate::state_of! {
@@ -690,6 +733,7 @@ impl Default for Vip {
             blend_flicker: false,
             flicker: flicker::Flicker::default(),
             draw_time: std::time::Duration::ZERO,
+            wide: Wide::default(),
         }
     }
 }
@@ -1114,20 +1158,39 @@ impl Vip {
     }
 
     /// A row of a background from source pixel (sx, sy) into `out`, a cell at a time.
-    #[allow(clippy::too_many_arguments)]
-    fn bg_row(&self, head: u16, ovr: u16, mut sx: i32, sy: i32, out: &mut [u32], world: u8) {
+    fn bg_row(&self, head: u16, ovr: u16, sx: i32, sy: i32, out: &mut [u32], world: u8) {
+        self.cells_row(sx, sy, out, world, |x, y| {
+            Some(self.bg_cell(head, ovr, x, y))
+        });
+    }
+
+    /// A row from source pixel (sx, sy) into `out`, a cell at a time, the cells (and their places)
+    /// from `cell_at` (none: transparent).
+    fn cells_row(
+        &self,
+        mut sx: i32,
+        sy: i32,
+        out: &mut [u32],
+        world: u8,
+        cell_at: impl Fn(i32, i32) -> Option<(u16, u16)>,
+    ) {
         let contexts = self.colors.has_contexts();
         let mut k = 0;
         while k < out.len() {
-            let (cell, place) = self.bg_cell(head, ovr, sx, sy);
+            let first = (sx & 7) as usize;
+            let run = (8 - first).min(out.len() - k);
+            let Some((cell, place)) = cell_at(sx, sy) else {
+                out[k..k + run].fill(0);
+                k += run;
+                sx += run as i32;
+                continue;
+            };
             let set = if contexts {
                 self.colors
                     .context(cell & 0x7ff, Some(place), (cell >> 14) as u8, world)
             } else {
                 0
             };
-            let first = (sx & 7) as usize;
-            let run = (8 - first).min(out.len() - k);
             let ch = cell & 0x7ff;
             let ty = if cell & 0x1000 != 0 {
                 7 - (sy & 7)
@@ -1273,6 +1336,17 @@ impl Vip {
         if width <= 0 || height <= 0 {
             return;
         }
+        // A wider view: the view's edges, and the plane beside the screen if a game module gave one.
+        let (v0, v1) = (
+            i32::from(self.wide.view.x),
+            i32::from(self.wide.view.x) + i32::from(self.wide.view.w),
+        );
+        let plane = self
+            .wide
+            .planes
+            .iter()
+            .find(|p| usize::from(p.world) == w && u16::from(p.map) == head & 15)
+            .filter(|_| mode < 2 && self.wide.view.is_wide());
         // Each eye's picture, then one quad for both when they are the same.
         let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new(); // quad, start in img, w, h
         img.clear();
@@ -1287,8 +1361,13 @@ impl Vip {
             }
             let s = side.sign();
             let x0 = gx + s * gp;
-            // Clipped to the screen.
-            let (cx0, cx1) = (x0.max(0), (x0 + width).min(EYE_W as i32));
+            // Clipped to the screen, or to a wider view; a plane that goes on beside the screen
+            // fills the whole view.
+            let (cx0, cx1) = match plane {
+                Some(_) => (v0, v1),
+                None if self.wide.level => (x0.max(v0), (x0 + width).min(v1)),
+                None => (x0.max(0), (x0 + width).min(EYE_W as i32)),
+            };
             let (cy0, cy1) = (gy.max(0), (gy + height).min(EYE_H as i32));
             if cx0 >= cx1 || cy0 >= cy1 {
                 continue;
@@ -1310,14 +1389,22 @@ impl Vip {
                                 self.hw(0x2_0000 | ((usize::from(param) * 2 + off) & 0x1_ffff) | 2);
                             sx0 += sext(if side == Side::Left { l } else { r }, 13);
                         }
-                        self.bg_row(
-                            head,
-                            ovr,
-                            sx0 + (cx0 - x0),
-                            my + j,
-                            &mut img[row..row + iw],
-                            w as u8,
-                        );
+                        let out = &mut img[row..row + iw];
+                        match plane {
+                            None => self.bg_row(head, ovr, sx0 + (cx0 - x0), my + j, out, w as u8),
+                            Some(p) => {
+                                // The hardware's picture on the screen, the plane beside it.
+                                let a = x0.max(0).clamp(cx0, cx1);
+                                let b = (x0 + width).min(EYE_W as i32).clamp(a, cx1);
+                                let (left, rest) = out.split_at_mut((a - cx0) as usize);
+                                let (mid, right) = rest.split_at_mut((b - a) as usize);
+                                let at = |x: i32| sx0 + (x - x0);
+                                let from_plane = |x, y| p.cell(x, y);
+                                self.cells_row(at(cx0), my + j, left, w as u8, from_plane);
+                                self.bg_row(head, ovr, at(a), my + j, mid, w as u8);
+                                self.cells_row(at(b), my + j, right, w as u8, from_plane);
+                            }
+                        }
                     }
                     _ => {
                         let off = usize::try_from(j).unwrap_or(0) * 16;
@@ -1340,7 +1427,8 @@ impl Vip {
                         }
                     }
                 }
-                for x in cx0..cx1 {
+                // The frame buffer: the screen only.
+                for x in cx0.max(0)..cx1.min(EYE_W as i32) {
                     let t = img[row + (x - cx0) as usize];
                     if t & tag::OPAQUE != 0 {
                         pic[y as usize * EYE_W + x as usize] = tag::shade(t);
@@ -1496,8 +1584,17 @@ impl Vip {
                     }
                 }
             }
-            let onscreen = (-8..EYE_W as i32 + 8).contains(&jx) && (-8..EYE_H as i32).contains(&jy);
-            if onscreen || jp.abs() > 0 {
+            let (v0, v1) = if self.wide.level {
+                let v = self.wide.view;
+                (i32::from(v.x), i32::from(v.x) + i32::from(v.w))
+            } else {
+                (0, EYE_W as i32)
+            };
+            // Seen by an eye: within the view, an eye's parallax away.
+            let reach = 8 + jp.abs();
+            let onscreen =
+                (v0 - reach..v1 + reach).contains(&jx) && (-8..EYE_H as i32).contains(&jy);
+            if onscreen {
                 let mask = if lon && ron {
                     eyes::BOTH
                 } else if lon {
@@ -1563,6 +1660,7 @@ impl Vip {
     pub fn scene(&mut self, out: &mut Scene) {
         self.frame_done = false;
         out.quads.clear();
+        out.view = self.wide.view;
         out.background = 0xff00_0000;
         if !(self.disp && self.synce) {
             out.atlas_rows = 0;

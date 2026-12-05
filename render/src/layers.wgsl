@@ -6,6 +6,8 @@
 // enlarged by OmniScale (below) instead of drawn as squares. The output is premultiplied by alpha.
 
 struct Pass {
+    /// The view in screen pixels: left, top, width, height (the screen, or a wider view).
+    view: vec4<f32>,
     shift: vec2<f32>,
     eye_mask: u32,
     mono: u32,
@@ -34,8 +36,6 @@ struct Out {
     @location(3) @interpolate(flat) hi: vec2<f32>,
 };
 
-const SCREEN: vec2<f32> = vec2<f32>(384.0, 224.0);
-
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, q: Instance) -> Out {
     var corners = array<vec2<f32>, 6>(
@@ -54,7 +54,8 @@ fn vs(@builtin(vertex_index) vi: u32, q: Instance) -> Out {
     }
     let e = pass_.layers * q.layers_shift;
     let p = q.rect.xy + c * q.rect.zw + vec2<f32>(e, 0.0) + pass_.shift * (q.parallax + e);
-    out.pos = vec4<f32>(p.x / SCREEN.x * 2.0 - 1.0, 1.0 - p.y / SCREEN.y * 2.0, 0.0, 1.0);
+    let v = (p - pass_.view.xy) / pass_.view.zw;
+    out.pos = vec4<f32>(v.x * 2.0 - 1.0, 1.0 - v.y * 2.0, 0.0, 1.0);
     return out;
 }
 

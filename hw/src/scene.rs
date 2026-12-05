@@ -49,6 +49,46 @@ pub struct Quad {
     pub layers_shift: i16,
 }
 
+/// The part of the plane a frame shows, in screen pixels: the screen itself, or a wider view
+/// around it (docs/RENDERING.md, "Wider views"), always the screen's height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewRect {
+    /// The view's left edge (0 or less: the screen lies inside the view).
+    pub x: i16,
+    /// Its width (at least [`EYE_W`]).
+    pub w: u16,
+}
+
+impl ViewRect {
+    /// The screen alone.
+    pub const SCREEN: ViewRect = ViewRect {
+        x: 0,
+        w: EYE_W as u16,
+    };
+
+    /// Whether the view is wider than the screen.
+    pub fn is_wide(self) -> bool {
+        self != ViewRect::SCREEN
+    }
+
+    /// The width of a view `ratio` (width over height) wide at the screen's height: whole
+    /// pixels, an even number, from the screen's width to [`MAX_VIEW_W`]. None for the screen's
+    /// own shape or narrower.
+    pub fn width_for(ratio: f32) -> Option<u16> {
+        let w = ((EYE_H as f32 * ratio / 2.0).round() * 2.0) as i32;
+        (w > EYE_W as i32).then(|| w.min(MAX_VIEW_W as i32) as u16)
+    }
+}
+
+/// The widest view drawn (about 2.9:1); a wider window shows it between bars.
+pub const MAX_VIEW_W: usize = 640;
+
+impl Default for ViewRect {
+    fn default() -> ViewRect {
+        ViewRect::SCREEN
+    }
+}
+
 /// A frame as layers.
 #[derive(Debug, Clone)]
 pub struct Scene {
@@ -62,6 +102,8 @@ pub struct Scene {
     pub background: u32,
     /// The atlas changed since the last frame (the renderer uploads its rows in use again).
     pub atlas_changed: bool,
+    /// What the frame shows: the screen, or a wider view.
+    pub view: ViewRect,
 }
 
 impl Default for Scene {
@@ -72,6 +114,7 @@ impl Default for Scene {
             quads: Vec::new(),
             background: 0xff00_0000,
             atlas_changed: true,
+            view: ViewRect::SCREEN,
         }
     }
 }
@@ -86,7 +129,18 @@ pub enum Eye {
 /// The reference picture of one eye: every quad for that eye, back to front, shifted by its
 /// parallax, a pixel with alpha 0 transparent (the VIP's palettes give no other transparency).
 pub fn compose(scene: &Scene, eye: Eye) -> Vec<u32> {
-    let mut out = vec![scene.background; EYE_W * EYE_H];
+    compose_rect(scene, eye, ViewRect::SCREEN)
+}
+
+/// One eye's picture of the whole view ([`Scene::view`]: `view.w × EYE_H` pixels), composed as
+/// [`compose`] composes the screen.
+pub fn compose_view(scene: &Scene, eye: Eye) -> Vec<u32> {
+    compose_rect(scene, eye, scene.view)
+}
+
+fn compose_rect(scene: &Scene, eye: Eye, view: ViewRect) -> Vec<u32> {
+    let (vx, vw) = (i32::from(view.x), usize::from(view.w));
+    let mut out = vec![scene.background; vw * EYE_H];
     let (mask, sign) = match eye {
         Eye::Left => (eyes::LEFT, -1),
         Eye::Right => (eyes::RIGHT, 1),
@@ -99,8 +153,8 @@ pub fn compose(scene: &Scene, eye: Eye) -> Vec<u32> {
                 continue;
             }
             for col in 0..i32::from(q.w) {
-                let x = x0 + col;
-                if !(0..EYE_W as i32).contains(&x) {
+                let x = x0 + col - vx;
+                if !(0..vw as i32).contains(&x) {
                     continue;
                 }
                 let (u, v) = (
@@ -109,7 +163,7 @@ pub fn compose(scene: &Scene, eye: Eye) -> Vec<u32> {
                 );
                 let p = scene.atlas[v * ATLAS + u];
                 if p >> 24 != 0 {
-                    out[y as usize * EYE_W + x as usize] = p;
+                    out[y as usize * vw + x as usize] = p;
                 }
             }
         }
@@ -158,5 +212,30 @@ mod tests {
         let r = compose(&s, Eye::Right);
         assert_eq!(r[0], 0xff11_1111);
         assert_eq!(r[1], s.background);
+    }
+
+    #[test]
+    fn a_wider_view_shows_beside_the_screen() {
+        let mut s = Scene::default();
+        std::sync::Arc::make_mut(&mut s.atlas)[0] = 0xff00_00ff;
+        s.quads.push(Quad {
+            x: -5,
+            y: 2,
+            w: 1,
+            h: 1,
+            eyes: eyes::BOTH,
+            ..Quad::default()
+        });
+        s.view = ViewRect { x: -8, w: 400 };
+        assert!(s.view.is_wide());
+        assert_eq!(ViewRect::width_for(16.0 / 9.0), Some(398));
+        assert_eq!(ViewRect::width_for(21.0 / 9.0), Some(522));
+        assert_eq!(ViewRect::width_for(4.0), Some(MAX_VIEW_W as u16));
+        assert_eq!(ViewRect::width_for(384.0 / 224.0), None);
+        let v = compose_view(&s, Eye::Left);
+        assert_eq!(v.len(), 400 * EYE_H);
+        assert_eq!(v[2 * 400 + 3], 0xff00_00ff);
+        // The screen alone does not show it.
+        assert!(!compose(&s, Eye::Left).contains(&0xff00_00ff));
     }
 }

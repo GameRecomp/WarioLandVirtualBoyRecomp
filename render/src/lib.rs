@@ -12,7 +12,7 @@
 
 pub mod demo;
 
-use rc_hw::scene::{eyes, Scene, ATLAS, EYE_H, EYE_W};
+use rc_hw::scene::{eyes, Scene, ViewRect, ATLAS, EYE_H, EYE_W};
 
 /// How the two eyes' pictures are shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -115,9 +115,10 @@ pub struct Placement {
     pub h: f32,
 }
 
-/// The largest placement that keeps the pictures' proportions, or whole multiples.
-pub fn place(width: u32, height: u32, columns: u32, integer: bool) -> Placement {
-    let (cw, ch) = ((EYE_W as u32 * columns) as f32, EYE_H as f32);
+/// The largest placement of `columns` pictures `view_w` pixels wide (the screen's, or a wider
+/// view's) side by side that keeps their proportions, or whole multiples.
+pub fn place(width: u32, height: u32, columns: u32, integer: bool, view_w: u32) -> Placement {
+    let (cw, ch) = ((view_w * columns) as f32, EYE_H as f32);
     let mut s = (width as f32 / cw).min(height as f32 / ch);
     if integer && s >= 1.0 {
         s = s.floor();
@@ -126,7 +127,7 @@ pub fn place(width: u32, height: u32, columns: u32, integer: bool) -> Placement 
     Placement {
         x: ((width as f32 - w) / 2.0).floor(),
         y: ((height as f32 - h) / 2.0).floor(),
-        w: EYE_W as f32 * s,
+        w: view_w as f32 * s,
         h,
     }
 }
@@ -146,6 +147,8 @@ struct Instance {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Pass {
+    /// The view in screen pixels: left, top, width, height.
+    view: [f32; 4],
     shift: [f32; 2],
     eye_mask: u32,
     mono: u32,
@@ -153,6 +156,7 @@ struct Pass {
     layers: f32,
     /// 1: the texels smoothed by OmniScale (layers.wgsl).
     smooth: u32,
+    _pad: [u32; 2],
 }
 
 /// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
@@ -167,6 +171,8 @@ pub struct Renderer {
     atlas: wgpu::Texture,
     instances: wgpu::Buffer,
     count: u32,
+    /// The view of the frame prepared last.
+    view: ViewRect,
     pub integer_scale: bool,
     /// Pixel art enlarged by OmniScale rather than drawn as squares (not the original).
     pub smooth: bool,
@@ -655,6 +661,7 @@ impl Renderer {
             atlas,
             instances,
             count: 0,
+            view: ViewRect::SCREEN,
             integer_scale: false,
             smooth: false,
             gray: false,
@@ -674,6 +681,11 @@ impl Renderer {
     }
 
     /// Takes a game frame: uploads the atlas if it changed and the quads.
+    /// The view of the frame prepared last (where the screen lies in the pictures).
+    pub fn view_rect(&self) -> ViewRect {
+        self.view
+    }
+
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         if scene.atlas_changed && scene.atlas_rows > 0 {
             let rows = scene.atlas_rows.min(ATLAS);
@@ -697,10 +709,16 @@ impl Renderer {
                 },
             );
         }
-        // The background first: a solid quad over the whole screen, for both eyes.
+        self.view = scene.view;
+        // The background first: a solid quad over the whole view, for both eyes.
         let mut list = Vec::with_capacity(scene.quads.len() + 1);
         list.push(Instance {
-            rect: [-64.0, -64.0, EYE_W as f32 + 128.0, EYE_H as f32 + 128.0],
+            rect: [
+                f32::from(scene.view.x) - 64.0,
+                -64.0,
+                f32::from(scene.view.w) + 128.0,
+                EYE_H as f32 + 128.0,
+            ],
             uv: [0.0; 2],
             parallax: 0.0,
             eyes: u32::from(eyes::BOTH),
@@ -744,6 +762,7 @@ impl Renderer {
             target.height,
             view.columns(),
             self.integer_scale,
+            u32::from(self.view.w),
         );
         // (pipeline, eye mask, horizontal eye shift, mono, column)
         let left = (0, eyes::LEFT, -1.0, false, 0.0);
@@ -770,6 +789,12 @@ impl Renderer {
                 [eye, 0.0]
             };
             let pass = Pass {
+                view: [
+                    f32::from(self.view.x),
+                    0.0,
+                    f32::from(self.view.w),
+                    EYE_H as f32,
+                ],
                 shift,
                 eye_mask: u32::from(if view == View::Layers {
                     eyes::LEFT
@@ -779,6 +804,7 @@ impl Renderer {
                 mono: u32::from(mono || self.gray),
                 layers: if view == View::Layers { 1.0 } else { 0.0 },
                 smooth: u32::from(self.smooth),
+                _pad: [0; 2],
             };
             queue.write_buffer(
                 &self.uniforms,
@@ -888,12 +914,17 @@ impl Renderer {
                 depth_or_array_layers: 1,
             },
         );
-        let p = place(
+        // Over the screen's part of the (first) picture.
+        let mut p = place(
             target.width,
             target.height,
             view.columns(),
             self.integer_scale,
+            u32::from(self.view.w),
         );
+        let scale = p.h / EYE_H as f32;
+        p.x -= f32::from(self.view.x) * scale;
+        p.w = EYE_W as f32 * scale;
         let (tw, th) = (target.width as f32, target.height as f32);
         let to_clip = |x: f32, y: f32| [x / tw * 2.0 - 1.0, 1.0 - y / th * 2.0];
         let [l, t] = to_clip(p.x, p.y);

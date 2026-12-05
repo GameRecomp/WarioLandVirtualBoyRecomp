@@ -3,7 +3,7 @@
 //! the hardware's, pixel for pixel. Needs a GPU (or a software adapter); skipped without one.
 
 use super::*;
-use rc_hw::scene::{compose, Eye};
+use rc_hw::scene::{compose, compose_view, Eye};
 
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance =
@@ -32,7 +32,7 @@ fn render_with(
     render_at(device, queue, scene, view, circles, 1, false)
 }
 
-/// The picture at `k` times the eye's size, smoothed or not.
+/// The picture at `k` times the view's size, smoothed or not.
 fn render_at(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -43,7 +43,7 @@ fn render_at(
     smooth: bool,
 ) -> Vec<u32> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let (w, h) = (EYE_W as u32 * k, EYE_H as u32 * k);
+    let (w, h) = (u32::from(scene.view.w) * k, EYE_H as u32 * k);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -118,6 +118,26 @@ fn each_eye_equals_the_reference() {
 }
 
 #[test]
+fn a_wider_view_equals_the_reference() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let mut scene = demo::Demo::new().scene(37);
+    // 448 pixels (rows of whole 256 bytes), the screen 40 pixels from the left.
+    scene.view = ViewRect { x: -40, w: 448 };
+    for (view, eye) in [(View::Left, Eye::Left), (View::Right, Eye::Right)] {
+        let got = render(&device, &queue, &scene, view);
+        let want: Vec<u32> = compose_view(&scene, eye)
+            .iter()
+            .map(|p| p | 0xff00_0000)
+            .collect();
+        let diff = got.iter().zip(&want).filter(|(a, b)| a != b).count();
+        assert_eq!(diff, 0, "{view:?}: {diff} pixels differ");
+    }
+}
+
+#[test]
 fn the_overlay_blends_circles_over_the_picture() {
     let Some((device, queue)) = gpu() else {
         eprintln!("no GPU adapter: skipped");
@@ -146,12 +166,15 @@ fn the_overlay_blends_circles_over_the_picture() {
 
 #[test]
 fn placement_keeps_the_proportions() {
-    let p = place(1920, 1080, 1, false);
+    let p = place(1920, 1080, 1, false, 384);
     assert_eq!(p.h, 1080.0);
     assert!((p.w - 384.0 * 1080.0 / 224.0).abs() < 0.01);
-    let p = place(1920, 1080, 1, true);
+    let p = place(1920, 1080, 1, true, 384);
     assert_eq!((p.w, p.h, p.x, p.y), (1536.0, 896.0, 192.0, 92.0));
-    assert_eq!(place(768, 224, 2, true).w, 384.0);
+    assert_eq!(place(768, 224, 2, true, 384).w, 384.0);
+    // A 16:9 view in a 16:9 window fills it.
+    let p = place(1920, 1080, 1, false, 398);
+    assert!(p.x.abs() < 1.0 && (p.w - 1920.0).abs() < 6.0);
 }
 
 #[test]
@@ -181,6 +204,7 @@ fn smoothing_rounds_a_staircase_and_keeps_flat_areas() {
         }],
         background: 0xff00_0000,
         atlas_changed: true,
+        view: ViewRect::SCREEN,
     };
     let k = 4;
     let colours = |px: &[u32]| {
