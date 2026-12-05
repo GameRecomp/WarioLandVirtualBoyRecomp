@@ -14,6 +14,7 @@ use std::path::Path;
 const PROJECT: &str = include_str!("../../../../LICENSE");
 const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
 const SOUNDFONT: &str = include_str!("../../../../LICENSES/GeneralUser-GS.txt");
+const FONT: &str = include_str!("../../../../LICENSES/MPLUSRounded1c.txt");
 /// The licence texts of crates that carry none in their package (copied from their repositories).
 const CRATE_TEXTS: &[(&str, &str)] = &[(
     "rustysynth",
@@ -157,8 +158,8 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
         "WarioLandVirtualBoyRecomp: the licences of what this program is made of\n\
          =======================================================================\n\n\
          The program is WarioLandVirtualBoyRecomp's (MIT, part 1), with OmniScale ported from SameBoy\n\
-         (part 2), the SoundFont GeneralUser GS (part 3) and the Rust crates and libraries listed in\n\
-         part 4 (SDL3 among them, as sdl3-src).\n\
+         (part 2), the SoundFont GeneralUser GS (part 3), the font M PLUS Rounded 1c (part 4) and the\n\
+         Rust crates and libraries listed in part 5 (SDL3 among them, as sdl3-src).\n\
          The game itself is not part of it: it comes from your own cartridge dump; the colour pack, if\n\
          you use it, is fetched from its home and keeps its own licence.\n\n",
     );
@@ -171,8 +172,13 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
          ------------------------------------------------------------------------------------\n\n",
     );
     s.push_str(SOUNDFONT.trim_end());
+    s.push_str(
+        "\n\n4. M PLUS Rounded 1c (the built-in outline font, cut down)\n\
+         ----------------------------------------------------------\n\n",
+    );
+    s.push_str(FONT.trim_end());
     s.push_str(&format!(
-        "\n\n4. Crates and libraries ({})\n----------------------------\n\n",
+        "\n\n5. Crates and libraries ({})\n----------------------------\n\n",
         crates.len()
     ));
     for (name, licence) in &crates {
@@ -180,7 +186,7 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     }
     for (i, (text, users)) in texts.values().enumerate() {
         s.push_str(&format!(
-            "\n4.{} Used by: {}\n{}\n\n{}\n",
+            "\n5.{} Used by: {}\n{}\n\n{}\n",
             i + 1,
             users.iter().cloned().collect::<Vec<_>>().join(", "),
             "-".repeat(60),

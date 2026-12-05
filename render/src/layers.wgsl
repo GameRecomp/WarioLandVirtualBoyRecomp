@@ -13,10 +13,15 @@ struct Pass {
     mono: u32,
     layers: f32,
     smoothed: u32,
+    /// Texels of the glyphs' texture per screen pixel.
+    glyph_scale: f32,
 };
 
 @group(0) @binding(0) var<uniform> pass_: Pass;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
+/// Letters from the outline font: coverage, drawn per size (render/src/glyphs.rs).
+@group(0) @binding(2) var glyphs: texture_2d<f32>;
+@group(0) @binding(3) var glyph_sampler: sampler;
 
 struct Instance {
     @location(0) rect: vec4<f32>,
@@ -25,6 +30,8 @@ struct Instance {
     @location(3) eyes: u32,
     @location(4) solid: u32,
     @location(5) layers_shift: f32,
+    @location(6) glyph: u32,
+    @location(7) colors: vec3<u32>,
 };
 
 struct Out {
@@ -34,6 +41,8 @@ struct Out {
     /// The quad's texels in the atlas: smoothing samples only them (the edge repeats).
     @location(2) @interpolate(flat) lo: vec2<f32>,
     @location(3) @interpolate(flat) hi: vec2<f32>,
+    @location(4) @interpolate(flat) glyph: u32,
+    @location(5) @interpolate(flat) colors: vec3<u32>,
 };
 
 @vertex
@@ -46,6 +55,8 @@ fn vs(@builtin(vertex_index) vi: u32, q: Instance) -> Out {
     var out: Out;
     out.uv = q.uv + c * q.rect.zw;
     out.solid = q.solid;
+    out.glyph = q.glyph;
+    out.colors = q.colors;
     out.lo = q.uv;
     out.hi = q.uv + q.rect.zw - vec2<f32>(1.0, 1.0);
     if (q.eyes & pass_.eye_mask) == 0u {
@@ -66,6 +77,8 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     var c: vec4<f32>;
     if in.solid != 0u {
         c = unpack4x8unorm(in.solid);
+    } else if in.glyph != 0u {
+        c = letter(in.uv, in.colors);
     } else if pass_.smoothed != 0u {
         c = omniscale(in.uv, in.lo, in.hi, length(d));
     } else {
@@ -80,6 +93,41 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         c = vec4<f32>(l, l, l, c.a);
     }
     return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+/// The glyphs' coverage at `p` (screen pixels in their texture).
+fn cover(p: vec2<f32>) -> f32 {
+    return textureSampleLevel(glyphs, glyph_sampler, p * pass_.glyph_scale / 2048.0, 0.0).r;
+}
+
+/// `src` over `dst`, premultiplied.
+fn over(src: vec4<f32>, dst: vec4<f32>) -> vec4<f32> {
+    return src + dst * (1.0 - src.a);
+}
+
+/// A letter at `p`: its outline (the coverage one pixel around), its shadow (one pixel to the
+/// right), its ink, each in its colour if it has one (alpha 0: none). Unpremultiplied.
+fn letter(p: vec2<f32>, colors: vec3<u32>) -> vec4<f32> {
+    let ink = unpack4x8unorm(colors.x);
+    let shadow = unpack4x8unorm(colors.y);
+    let outline = unpack4x8unorm(colors.z);
+    var acc = vec4<f32>(0.0);
+    if outline.a > 0.0 {
+        var o = 0.0;
+        for (var i = 0; i < 8; i++) {
+            let a = f32(i) * 0.7853982;
+            o = max(o, cover(p + vec2<f32>(cos(a), sin(a))));
+        }
+        acc = over(vec4<f32>(outline.rgb, 1.0) * o * outline.a, acc);
+    }
+    if shadow.a > 0.0 {
+        acc = over(vec4<f32>(shadow.rgb, 1.0) * cover(p - vec2<f32>(1.0, 0.0)) * shadow.a, acc);
+    }
+    acc = over(vec4<f32>(ink.rgb, 1.0) * cover(p) * ink.a, acc);
+    if acc.a <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(acc.rgb / acc.a, acc.a);
 }
 
 // ---- OmniScale: pixel art enlarged by any factor, as a resolution independent picture ----

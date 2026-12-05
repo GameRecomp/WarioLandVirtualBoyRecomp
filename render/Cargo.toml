@@ -12,6 +12,7 @@ publish.workspace = true
 rc-hw.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
+ab_glyph.workspace = true
 
 [dev-dependencies]
 pollster.workspace = true

@@ -9,6 +9,7 @@ pub mod colors;
 pub mod music;
 pub mod pad;
 pub mod scene;
+pub mod text;
 pub mod timer;
 pub mod vip;
 pub mod vsu;

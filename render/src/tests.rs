@@ -205,6 +205,7 @@ fn smoothing_rounds_a_staircase_and_keeps_flat_areas() {
         background: 0xff00_0000,
         atlas_changed: true,
         view: ViewRect::SCREEN,
+        glyphs: Vec::new(),
     };
     let k = 4;
     let colours = |px: &[u32]| {

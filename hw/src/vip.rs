@@ -155,6 +155,94 @@ fn paint(colors: &Colors, t: u32) -> Option<[u8; 3]> {
     .or_else(|| colors.auto(ch, texel, tag::shade(t)))
 }
 
+/// A letter found in a quad as a [`crate::text::Glyph`], in the colours its pixels have in the
+/// atlas: the most used shade (transparency too) is its background, the brightest other shade
+/// its ink, shade 2 below shade 3 its shadow, shade 1 around it its outline; each the colour most
+/// of its pixels have. None without ink.
+fn glyph(
+    table: &crate::text::Table,
+    f: &Found,
+    q: &Quad,
+    tags: &[u32],
+    atlas: &[u32],
+) -> Option<crate::text::Glyph> {
+    let entry = &table.entries[usize::from(f.entry)];
+    let (w, h) = (usize::from(entry.cols) * 8, usize::from(entry.rows) * 8);
+    let (u, v) = (
+        usize::from(q.u) + usize::from(f.x),
+        usize::from(q.v) + usize::from(f.y),
+    );
+    let at = |x: usize, y: usize| (v + y) * ATLAS + u + x;
+    // Per class (shades 0–3 opaque, 4 transparent): how many pixels, and their colours.
+    let class = |t: u32| {
+        if t & tag::OPAQUE == 0 {
+            4
+        } else {
+            usize::from(tag::shade(t))
+        }
+    };
+    let mut count = [0usize; 5];
+    let mut colours: [Vec<u32>; 5] = Default::default();
+    for y in 0..h {
+        for x in 0..w {
+            let c = class(tags[at(x, y)]);
+            count[c] += 1;
+            colours[c].push(atlas[at(x, y)]);
+        }
+    }
+    let paper = (0..5).max_by_key(|&c| (count[c], c == 4)).unwrap();
+    let ink = (0..4).rev().find(|&c| c != paper && count[c] > 0)?;
+    let top = colours.map(|mut v| {
+        v.sort_unstable();
+        let mut best = (0, 0);
+        for run in v.chunk_by(|a, b| a == b) {
+            if run.len() > best.0 {
+                best = (run.len(), run[0]);
+            }
+        }
+        best.1
+    });
+    let most = |c: usize| top[c];
+    let shadow = (ink == 3 && paper != 2 && count[2] > 0).then_some(2);
+    let outline = (ink != 1 && paper != 1 && count[1] > 0).then_some(1);
+    // The ink's box (its shadow's column to its right left out).
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    let mut ink_right = 0;
+    for y in 0..h {
+        for x in 0..w {
+            let c = class(tags[at(x, y)]);
+            if c == ink || Some(c) == shadow {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+            if c == ink {
+                ink_right = ink_right.max(x + 1);
+            }
+        }
+    }
+    if shadow.is_some() && ink_right < x1 {
+        x1 -= 1;
+    }
+    let paper_colour = if paper == 4 { 0 } else { most(paper) };
+    let g = crate::text::Glyph {
+        ch: entry.ch,
+        x: q.x + (f.x as i16) + x0 as i16,
+        y: q.y + (f.y as i16) + y0 as i16,
+        w: (x1 - x0) as u8,
+        h: (y1 - y0) as u8,
+        u: q.u,
+        v: q.v,
+        parallax: q.parallax,
+        eyes: q.eyes,
+        layers_shift: q.layers_shift,
+        ink: most(ink),
+        shadow: shadow.map_or(0, most),
+        outline: outline.map_or(0, most),
+        paper: paper_colour,
+        cells: [u as u16, v as u16, w as u16, h as u16],
+    };
+    Some(g)
+}
+
 /// A texel's colour as the pack had it when the VIP drew it ([`Layers::snapshot`]): painted and the
 /// colour, or 0.
 const PAINTED: u32 = 0x0100_0000;
@@ -186,6 +274,17 @@ pub struct Layers {
     paints: Vec<u32>,
     /// The view the layers were drawn for ([`Wide`]): shown with them, a frame after it was set.
     view: ViewRect,
+    /// The letters of the glyph table found in the worlds ([`Vip::text`]).
+    text: Vec<Found>,
+}
+
+/// A letter of the glyph table in a quad: its cells' box from the quad's top left corner.
+#[derive(Debug, Clone, Copy)]
+struct Found {
+    quad: usize,
+    x: u16,
+    y: u16,
+    entry: u16,
 }
 
 impl Layers {
@@ -194,6 +293,7 @@ impl Layers {
         self.quads.clear();
         self.object.clear();
         self.palette.clear();
+        self.text.clear();
         self.shelf_x = 0;
         self.shelf_y = 0;
         self.shelf_h = 0;
@@ -680,6 +780,10 @@ pub struct Vip {
     /// it), which the bar hides where it happens to have a glyph on the screen: in the view those
     /// rows show no objects.
     fixed: Vec<(u8, i32, i32)>,
+    /// Letters drawn again from an outline font: the game's glyph table (none: the original).
+    pub text: Option<std::sync::Arc<crate::text::Table>>,
+    /// The characters' keys in the frame being drawn (with `text`).
+    chr_keys: Vec<u32>,
 }
 
 crate::state_of! {
@@ -773,6 +877,8 @@ impl Default for Vip {
             draw_time: std::time::Duration::ZERO,
             wide: Wide::default(),
             fixed: Vec::new(),
+            text: None,
+            chr_keys: Vec::new(),
         }
     }
 }
@@ -1301,6 +1407,15 @@ impl Vip {
         let mut img = std::mem::take(&mut self.world_img);
         self.collect_marks();
         self.fixed = self.fixed_pictures();
+        if self.text.is_some() {
+            let mut keys = std::mem::take(&mut self.chr_keys);
+            keys.clear();
+            keys.extend((0..2048u16).map(|c| {
+                let a = chr_addr(c);
+                rc_colorpack::tile_key(self.vram[a..a + 16].try_into().unwrap())
+            }));
+            self.chr_keys = keys;
+        }
         let mut group = 3usize;
         for w in (0..32usize).rev() {
             let a = 0x3_d800 + w * 32;
@@ -1390,6 +1505,8 @@ impl Vip {
             .filter(|_| mode < 2 && self.wide.view.is_wide());
         // Each eye's picture, then one quad for both when they are the same.
         let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new(); // quad, start in img, w, h
+                                                                      // Per quad: the source pixel at its left edge (letters are looked for in normal worlds).
+        let mut sources: Vec<i32> = Vec::new();
         img.clear();
         for side in [Side::Left, Side::Right] {
             let on = if side == Side::Left {
@@ -1479,6 +1596,7 @@ impl Vip {
             // The quad sits where the picture's content is from the middle: content parallax
             // GP − MP for backgrounds (the source moves by MP), GP for affine worlds.
             let parallax = if mode == 2 { gp } else { gp - mp };
+            sources.push(mx + s * mp + (cx0 - x0));
             let q = Quad {
                 x: (cx0 - s * parallax) as i16,
                 y: cy0 as i16,
@@ -1505,12 +1623,78 @@ impl Vip {
             {
                 let mut q = a.0;
                 q.eyes = eyes::BOTH;
+                let n = layers.quads.len();
                 layers.add(&img[a.1..a.1 + a.2 * a.3], a.2, a.3, q);
+                if mode == 0 && plane.is_none() && layers.quads.len() > n {
+                    self.find_text(head, ovr, layers, n, sources[0], my + (q.y as i32 - gy));
+                }
                 return;
             }
         }
-        for (q, start, iw, ih) in quads {
+        for ((q, start, iw, ih), sx) in quads.into_iter().zip(sources) {
+            let n = layers.quads.len();
             layers.add(&img[start..start + iw * ih], iw, ih, q);
+            if mode == 0 && plane.is_none() && layers.quads.len() > n {
+                self.find_text(head, ovr, layers, n, sx, my + (q.y as i32 - gy));
+            }
+        }
+    }
+
+    /// The glyph table's letters in quad `qi` of a normal world, whose top left texel shows source
+    /// pixel (`sx`, `sy`) of its BG map: those whose every cell lies whole in the quad.
+    fn find_text(&self, head: u16, ovr: u16, layers: &mut Layers, qi: usize, sx: i32, sy: i32) {
+        let Some(table) = self.text.as_deref() else {
+            return;
+        };
+        let q = layers.quads[qi];
+        let (w, h) = (i32::from(q.w), i32::from(q.h));
+        let (c0, r0) = (sx.div_euclid(8), sy.div_euclid(8));
+        let (c1, r1) = ((sx + w - 1).div_euclid(8), (sy + h - 1).div_euclid(8));
+        let (cols, rows) = ((c1 - c0 + 1) as usize, (r1 - r0 + 1) as usize);
+        // The cells of the quad that belong to letters: key and flip.
+        let mut cells: Vec<Option<(u32, u8)>> = vec![None; cols * rows];
+        let mut any = false;
+        for r in 0..rows {
+            for c in 0..cols {
+                let (cell, _) = self.bg_cell(head, ovr, (c0 + c as i32) * 8, (r0 + r as i32) * 8);
+                let key = self.chr_keys[usize::from(cell & 0x7ff)];
+                if table.has(key) {
+                    cells[r * cols + c] = Some((key, ((cell >> 12) & 3) as u8));
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            return;
+        }
+        for r in 0..rows {
+            for c in 0..cols {
+                let Some((key, flip)) = cells[r * cols + c] else {
+                    continue;
+                };
+                for &e in table.starting(key, flip) {
+                    let entry = &table.entries[usize::from(e)];
+                    let (ec, er) = (usize::from(entry.cols), usize::from(entry.rows));
+                    // Whole in the quad.
+                    let (x, y) = ((c0 + c as i32) * 8 - sx, (r0 + r as i32) * 8 - sy);
+                    if x < 0 || y < 0 || x + ec as i32 * 8 > w || y + er as i32 * 8 > h {
+                        continue;
+                    }
+                    let fits = (0..er).all(|j| {
+                        (0..ec)
+                            .all(|i| cells[(r + j) * cols + c + i] == Some(entry.cells[j * ec + i]))
+                    });
+                    if fits {
+                        layers.text.push(Found {
+                            quad: qi,
+                            x: x as u16,
+                            y: y as u16,
+                            entry: e,
+                        });
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -1759,6 +1943,7 @@ impl Vip {
     pub fn scene(&mut self, out: &mut Scene) {
         self.frame_done = false;
         out.quads.clear();
+        out.glyphs.clear();
         out.view = self.wide.view;
         out.background = 0xff00_0000;
         if !(self.disp && self.synce) {
@@ -1873,6 +2058,13 @@ impl Vip {
         out.atlas_changed = true;
         out.quads.extend_from_slice(&layers.quads);
         place_per_eye_pictures(&layers.tags, &mut out.quads);
+        if let Some(table) = self.text.as_deref() {
+            for f in &layers.text {
+                if let Some(g) = glyph(table, f, &out.quads[f.quad], &layers.tags, atlas) {
+                    out.glyphs.push(g);
+                }
+            }
+        }
         if self.blend_flicker {
             if std::ptr::eq(layers, &self.layers[buf]) {
                 out.atlas_rows = self.flicker.apply(layers, atlas, rows, &mut out.quads);

@@ -11,6 +11,7 @@
 //! the camera as the gyro reports it then.
 
 pub mod demo;
+pub mod glyphs;
 
 use rc_hw::scene::{eyes, Scene, ViewRect, ATLAS, EYE_H, EYE_W};
 
@@ -142,6 +143,10 @@ struct Instance {
     solid: u32,
     /// `Quad::layers_shift` in pixels.
     layers_shift: f32,
+    /// 1: a letter from the outline font (`uv` its slot in the glyphs' texture, in pixels).
+    glyph: u32,
+    /// A letter's ink, shadow and outline colours.
+    colors: [u32; 3],
 }
 
 #[repr(C)]
@@ -156,7 +161,9 @@ struct Pass {
     layers: f32,
     /// 1: the texels smoothed by OmniScale (layers.wgsl).
     smooth: u32,
-    _pad: [u32; 2],
+    /// Texels of the glyphs' texture per screen pixel.
+    glyph_scale: f32,
+    _pad: u32,
 }
 
 /// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
@@ -181,6 +188,7 @@ pub struct Renderer {
     overlay: Overlay,
     image: Picture,
     lens: Lens,
+    glyphs: glyphs::Glyphs,
 }
 
 /// The Cardboard view's lens correction (`lens.wgsl`): its pipeline, and the texture the two
@@ -586,8 +594,25 @@ impl Renderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
+        let glyphs = glyphs::Glyphs::new(device);
         let atlas_view = atlas.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("layers"),
@@ -605,6 +630,14 @@ impl Renderer {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(&atlas_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&glyphs.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&glyphs.sampler),
+                },
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -613,7 +646,8 @@ impl Renderer {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![
-            0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32, 5 => Float32
+            0 => Float32x4, 1 => Float32x2, 2 => Float32, 3 => Uint32, 4 => Uint32, 5 => Float32,
+            6 => Uint32, 7 => Uint32x3
         ];
         let pipeline = |mask: wgpu::ColorWrites| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -668,6 +702,7 @@ impl Renderer {
             overlay: Overlay::new(device, format),
             lens: Lens::new(device, format),
             image: Picture::new(device, format),
+            glyphs,
         }
     }
 
@@ -724,20 +759,69 @@ impl Renderer {
             eyes: u32::from(eyes::BOTH),
             solid: scene.background | 0xff00_0000,
             layers_shift: 0.0,
+            glyph: 0,
+            colors: [0; 3],
         });
-        list.extend(scene.quads.iter().map(|q| Instance {
-            rect: [
-                f32::from(q.x),
-                f32::from(q.y),
-                f32::from(q.w),
-                f32::from(q.h),
-            ],
-            uv: [f32::from(q.u), f32::from(q.v)],
-            parallax: f32::from(q.parallax),
-            eyes: u32::from(q.eyes),
-            solid: 0,
-            layers_shift: f32::from(q.layers_shift) * 0.5,
-        }));
+        for q in &scene.quads {
+            list.push(Instance {
+                rect: [
+                    f32::from(q.x),
+                    f32::from(q.y),
+                    f32::from(q.w),
+                    f32::from(q.h),
+                ],
+                uv: [f32::from(q.u), f32::from(q.v)],
+                parallax: f32::from(q.parallax),
+                eyes: u32::from(q.eyes),
+                solid: 0,
+                layers_shift: f32::from(q.layers_shift) * 0.5,
+                glyph: 0,
+                colors: [0; 3],
+            });
+            // The letters in it, from the outline font.
+            for g in scene.glyphs.iter().filter(|g| (g.u, g.v) == (q.u, q.v)) {
+                let Some([x, y]) = self.glyphs.slot(g) else {
+                    continue;
+                };
+                // Its cells in the atlas take its background (the font draws the letter).
+                let [cu, cv, cw, ch] = g.cells.map(u32::from);
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.atlas,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: cu, y: cv, z: 0 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(&vec![g.paper; (cw * ch) as usize]),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(cw * 4),
+                        rows_per_image: Some(ch),
+                    },
+                    wgpu::Extent3d {
+                        width: cw,
+                        height: ch,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                let m = glyphs::MARGIN as f32;
+                list.push(Instance {
+                    rect: [
+                        f32::from(g.x) - m,
+                        f32::from(g.y) - m,
+                        f32::from(g.w) + 2.0 * m,
+                        f32::from(g.h) + 2.0 * m,
+                    ],
+                    uv: [x as f32, y as f32],
+                    parallax: f32::from(g.parallax),
+                    eyes: u32::from(g.eyes),
+                    solid: 0,
+                    layers_shift: f32::from(g.layers_shift) * 0.5,
+                    glyph: 1,
+                    colors: [g.ink, g.shadow, g.outline],
+                });
+            }
+        }
         let bytes = (list.len() * size_of::<Instance>()) as u64;
         if bytes > self.instances.size() {
             self.instances =
@@ -764,6 +848,10 @@ impl Renderer {
             self.integer_scale,
             u32::from(self.view.w),
         );
+        // The letters at the size the picture is shown at.
+        let glyph_scale = (p.w / f32::from(self.view.w)).ceil().max(1.0) as u32;
+        self.glyphs.rasterize(queue, glyph_scale);
+        let glyph_scale = self.glyphs.scale() as f32;
         // (pipeline, eye mask, horizontal eye shift, mono, column)
         let left = (0, eyes::LEFT, -1.0, false, 0.0);
         let right = (0, eyes::RIGHT, 1.0, false, 0.0);
@@ -804,7 +892,8 @@ impl Renderer {
                 mono: u32::from(mono || self.gray),
                 layers: if view == View::Layers { 1.0 } else { 0.0 },
                 smooth: u32::from(self.smooth),
-                _pad: [0; 2],
+                glyph_scale,
+                _pad: 0,
             };
             queue.write_buffer(
                 &self.uniforms,

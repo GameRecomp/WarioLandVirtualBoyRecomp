@@ -198,6 +198,7 @@ impl Machine {
         std::mem::swap(&mut fresh.vip.colors, &mut self.vip.colors);
         fresh.vsu.music = self.vsu.music.as_ref().map(|_| Default::default());
         fresh.vip.blend_flicker = self.vip.blend_flicker;
+        fresh.vip.text = self.vip.text.take();
         fresh.irq_peek = self.irq_peek.take().map(|mut p| {
             p.seen.clear();
             p

@@ -154,6 +154,7 @@ impl Demo {
             background: 0xff00_0000,
             atlas_changed: changed,
             view: rc_hw::scene::ViewRect::SCREEN,
+            glyphs: Vec::new(),
         }
     }
 }

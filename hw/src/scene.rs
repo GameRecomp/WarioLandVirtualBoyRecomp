@@ -104,6 +104,9 @@ pub struct Scene {
     pub atlas_changed: bool,
     /// What the frame shows: the screen, or a wider view.
     pub view: ViewRect,
+    /// Letters to draw from an outline font, each right after the quad it lies in
+    /// ([`crate::text`]; none unless the game gave a glyph table).
+    pub glyphs: Vec<crate::text::Glyph>,
 }
 
 impl Default for Scene {
@@ -115,6 +118,7 @@ impl Default for Scene {
             background: 0xff00_0000,
             atlas_changed: true,
             view: ViewRect::SCREEN,
+            glyphs: Vec::new(),
         }
     }
 }
