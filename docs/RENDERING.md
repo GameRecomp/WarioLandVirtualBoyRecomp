@@ -163,6 +163,12 @@ the original's.
 A tile the pack paints only in contexts (no colours of its own) takes, where none of its contexts
 matches, the colours most of its contexts have: the save points' screen is the same at every save point,
 but the game puts it into other BG map cells than at the one the pack's captures saw, so its panels were red.
+Such a tile that the pack also leaves to the mode's colours (a plain fill: blue gray on the panels) is
+used by the stages' far backgrounds too, which the pack does not paint: there its fallback showed as
+squares in another colour. Per frame and character (`fills_among_unpainted`), where fewer than one in
+nine of the pixels beside it (of other characters) are painted, it takes the colours by depth as the
+picture around it (the panels: about one in three painted; a far background: none). A test at the
+second stage (`games/vbwarioland/tests/far_background.rs`, with the pack).
 
 Anaglyph shows colour as brightness (the glasses need it); the other views show the colours as they are.
 
@@ -180,7 +186,9 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
   naming, for each plane, a layer that agrees with what its world shows on screen) and kept while it
   fits, and each plane's columns beside the screen are built as the game builds them. The VIP draws such a world across the whole view: the BG map on the screen, the layer's
   cells beside it (`Plane`), with the same tags, so colour packs, smoothing and the eyes' parallax apply
-  there as on the screen.
+  there as on the screen. One plane a BG map, with the rows of every world that shows it: the
+  stages' far backgrounds show their upper rows plain and their lower rows in an H-bias world of the
+  same map, and a plane made for the lower rows alone left the upper ones black beside the screen.
 - **At a level's sides** the view stops there and the screen moves off the middle (the level's widest
   plane decides); a level narrower than the view lies in its middle.
 - **Other worlds and objects** that cross the screen's edge are drawn on into the view while a level
