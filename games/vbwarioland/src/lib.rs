@@ -554,6 +554,7 @@ fn run() -> Result<(), String> {
     // A wider view (wide.rs): the level beside the screen. The window says the shape it wants
     // (its setting, its size); headless, `--aspect`.
     let mut surroundings = wide::Surroundings::new(&machine);
+    let mut objects = wide::Objects::new(&mut machine);
     let mut aspect = args.options.aspect.ratio(None);
     let mut audio = Vec::new();
     let wav_path = std::env::var("RC_WAV").ok();
@@ -626,8 +627,9 @@ fn run() -> Result<(), String> {
                 if let Some(h) = &mut history {
                     h.push(&machine);
                 }
-                machine.vip.wide =
-                    surroundings.wide(&machine, aspect.and_then(rc_hw::scene::ViewRect::width_for));
+                let width = aspect.and_then(rc_hw::scene::ViewRect::width_for);
+                objects.set(&mut machine, width);
+                machine.vip.wide = surroundings.wide(&machine, width);
                 machine.run_frame();
             }
         }

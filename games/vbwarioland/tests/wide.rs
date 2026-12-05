@@ -196,3 +196,71 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
         "{sides_drawn} of {sides} sides"
     );
 }
+
+/// Objects in WRAM (92 bytes from 0x0500_87C0, a kind in the first word, x in the second):
+/// the places relative to the camera where they are made this frame.
+fn made(m: &rc_runtime::Machine, before: &mut [u32; 24]) -> Vec<i32> {
+    let w = &m.wram;
+    let word = |o: usize| u32::from_le_bytes([w[o], w[o + 1], w[o + 2], w[o + 3]]);
+    let camera = i32::from(i16::from_le_bytes([w[0x2e4a], w[0x2e4b]]));
+    let mut out = Vec::new();
+    for (s, kind) in before.iter_mut().enumerate() {
+        let o = 0x87c0 + s * 0x5c;
+        let now = word(o);
+        if *kind == 0 && now != 0 {
+            out.push(word(o + 4) as i32 - camera);
+        }
+        *kind = now;
+    }
+    out
+}
+
+/// Objects the game puts beyond the screen into the VIP's object memory, as it draws them.
+fn beside(m: &rc_runtime::Machine) -> usize {
+    let v = &m.vip.vram;
+    let hw = |a: usize| u16::from_le_bytes([v[a], v[a + 1]]);
+    (0..1024)
+        .filter(|i| {
+            let a = 0x3_e000 + i * 8;
+            let x = i32::from(((hw(a) << 6) as i16) >> 6);
+            hw(a + 2) & 0xc000 != 0 && !(-48..432).contains(&x)
+        })
+        .count()
+}
+
+#[test]
+fn objects_are_made_kept_and_drawn_as_far_as_the_view_reaches() {
+    let Some(rom) = rom() else {
+        eprintln!("no dump in orig/: skipped");
+        return;
+    };
+    let width = ViewRect::width_for(21.0 / 9.0);
+    let mut farthest = [0; 2];
+    let mut drawn = [0; 2];
+    for (k, wide) in [false, true].into_iter().enumerate() {
+        let mut m = rc_runtime::Machine::new(rom.clone());
+        let mut objects = vbwarioland::wide::Objects::new(&mut m);
+        let mut kinds = [0; 24];
+        for frame in 0..3500 {
+            m.set_keys(keys(frame));
+            objects.set(&mut m, width.filter(|_| wide));
+            m.run_frame();
+            assert!(!m.fatal, "frame {frame}");
+            if frame >= 2050 {
+                for x in made(&m, &mut kinds) {
+                    farthest[k] = farthest[k].max(x);
+                }
+                drawn[k] += beside(&m);
+            } else {
+                made(&m, &mut kinds);
+            }
+        }
+    }
+    eprintln!(
+        "made up to {farthest:?} pixels right of the camera, drawn beyond the screen {drawn:?}"
+    );
+    // The original makes them 80 pixels beyond the screen; the view reaches 69 further.
+    assert!((460..=470).contains(&farthest[0]));
+    assert!(farthest[1] >= farthest[0] + 69);
+    assert!(drawn[1] > drawn[0] * 2, "{drawn:?}");
+}

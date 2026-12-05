@@ -171,6 +171,7 @@ pub struct Player {
     /// The view's shape (`aspect`), and what the wider view knows of the level.
     aspect: rc_platform::Aspect,
     surroundings: wide::Surroundings,
+    objects: wide::Objects,
 }
 
 /// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
@@ -256,6 +257,7 @@ pub async fn create(
         machine.sram[..n].copy_from_slice(&raw[..n]);
     }
     let surroundings = wide::Surroundings::new(&machine);
+    let objects = wide::Objects::new(&mut machine);
     Ok(Player {
         machine,
         scene: Scene::default(),
@@ -279,6 +281,7 @@ pub async fn create(
         rewinding: None,
         aspect: rc_platform::Aspect::Original,
         surroundings,
+        objects,
     })
 }
 
@@ -324,10 +327,9 @@ impl Player {
                 let ratio = self
                     .aspect
                     .ratio(Some((self.config.width / columns, self.config.height)));
-                self.machine.vip.wide = self.surroundings.wide(
-                    &self.machine,
-                    ratio.and_then(rc_hw::scene::ViewRect::width_for),
-                );
+                let width = ratio.and_then(rc_hw::scene::ViewRect::width_for);
+                self.objects.set(&mut self.machine, width);
+                self.machine.vip.wide = self.surroundings.wide(&self.machine, width);
                 self.machine.run_frame();
             }
         }

@@ -6,9 +6,12 @@
 //! fills one or two cells ahead of the screen. The whole plane is described by a *layer*: a block
 //! map (a byte per block), a table of blocks (2 × 2 or 4 × 4 cells each) and the map's size. The
 //! game builds the ring's columns from it; here the columns beside the screen are built the same
-//! way, so the view shows the level as far as it goes. Which layer a world shows is found by
-//! comparing the cells on screen with each layer's (the game keeps no list of them where it could
-//! be read), and kept while they agree. The game's state is only read.
+//! way, so the view shows the level as far as it goes. Each plane's layer comes from the room's
+//! list of layers, found by the layers that agree with what the worlds show on screen.
+//!
+//! The game makes, keeps and draws its objects only near the screen; [`Objects`] widens those
+//! limits by the view's margin (a change to the game, part of the wider view, as
+//! WarioLand3Recomp's: enemies are made and kept as far as the view reaches).
 //!
 //! Shared by the window (this crate) and the browser player (`games/vbwarioland-web`, by path):
 //! it uses the runtime and the hardware only.
@@ -487,5 +490,138 @@ impl Surroundings {
             self.retry[i] = self.frame.wrapping_add(RETRY);
         }
         found
+    }
+}
+
+/// How a limit of the game's objects widens with a view's margin `m` (pixels beyond the screen on
+/// a side; for drawing, all a side can have where the screen is off the view's middle).
+#[derive(Debug, Clone, Copy)]
+enum Widen {
+    /// Where objects are drawn: the whole margin left or right.
+    DrawLeft,
+    DrawRight,
+    /// A place left of the screen: `m` (rounded up to the block size) further left.
+    Left(i32),
+    /// A place right of the screen: further right.
+    Right(i32),
+    /// A count of blocks across: a block size's worth more on each side.
+    Across(i32),
+    /// A distance in blocks: as many more blocks as `m` takes.
+    Blocks(i32),
+}
+
+impl Widen {
+    fn apply(self, original: i32, m: i32, all: i32) -> i32 {
+        let up = |b: i32| (m + b - 1) / b;
+        match self {
+            Widen::DrawLeft => original - all,
+            Widen::DrawRight => original + all,
+            Widen::Left(b) => original - up(b) * b,
+            Widen::Right(b) => original + up(b) * b,
+            Widen::Across(b) => original + 2 * up(b),
+            Widen::Blocks(b) => original + up(b),
+        }
+    }
+}
+
+/// The game's limits for its objects, relative to the camera (docs/RESEARCH.md, "Wider views"):
+/// the instruction, its immediate in the ROM, how it widens. Made beyond the screen, objects are
+/// kept to a little further, so the widened limits keep that order.
+const LIMITS: [(u32, i32, Widen); 42] = [
+    // Drawn: an object's place on screen from -7 to 383.
+    (0xfff4_3024, -7, Widen::DrawLeft),
+    (0xfff4_302c, 383, Widen::DrawRight),
+    // Kept: within 3 (in a level), 8 or 12 blocks of 32 pixels beyond the screen...
+    (0xfff8_1e36, 3, Widen::Blocks(32)),
+    (0xfff8_1e4c, 8, Widen::Blocks(32)),
+    (0xfff8_1e52, 12, Widen::Blocks(32)),
+    // ... or of 16 pixels.
+    (0xfff8_1f20, 3, Widen::Blocks(16)),
+    (0xfff8_1f36, 8, Widen::Blocks(16)),
+    (0xfff8_1f3c, 12, Widen::Blocks(16)),
+    // Made from the level's blocks of 32 pixels: the grid around the screen when a room starts
+    // (from 64 pixels left, 17 blocks across), the column coming into reach right and left, the
+    // row below and above.
+    (0xfff8_6c10, -64, Widen::Left(32)),
+    (0xfff8_6cbe, -64, Widen::Left(32)),
+    (0xfff8_6ca8, 14, Widen::Across(32)),
+    (0xfff8_6de4, 448, Widen::Right(32)),
+    (0xfff8_6ea4, -64, Widen::Left(32)),
+    (0xfff8_6f64, -64, Widen::Left(32)),
+    (0xfff8_6fe8, 14, Widen::Across(32)),
+    (0xfff8_7024, -64, Widen::Left(32)),
+    (0xfff8_70a8, 14, Widen::Across(32)),
+    // The same for blocks of 16 pixels (from 32 pixels left, 29 across).
+    (0xfff8_6d04, -32, Widen::Left(16)),
+    (0xfff8_6d9a, -32, Widen::Left(16)),
+    (0xfff8_6d86, 26, Widen::Across(16)),
+    (0xfff8_70de, 416, Widen::Right(16)),
+    (0xfff8_7196, -32, Widen::Left(16)),
+    (0xfff8_724e, -32, Widen::Left(16)),
+    (0xfff8_72cc, 26, Widen::Across(16)),
+    (0xfff8_7306, -32, Widen::Left(16)),
+    (0xfff8_7384, 26, Widen::Across(16)),
+    // Kinds of objects that end themselves off the screen.
+    (0xfff5_a160, -16, Widen::Left(1)),
+    (0xfff5_a170, 400, Widen::Right(1)),
+    (0xfff5_a30e, -32, Widen::Left(1)),
+    (0xfff5_a31a, 416, Widen::Right(1)),
+    (0xfff5_a406, -32, Widen::Left(1)),
+    (0xfff5_a412, 416, Widen::Right(1)),
+    (0xfff5_a86a, -32, Widen::Left(1)),
+    (0xfff5_a87a, 416, Widen::Right(1)),
+    (0xfff5_a8e8, -32, Widen::Left(1)),
+    (0xfff5_a8f8, 416, Widen::Right(1)),
+    (0xfffb_2e50, -16, Widen::Left(1)),
+    (0xfffb_2e44, 400, Widen::Right(1)),
+    (0xfffb_2fd4, -16, Widen::Left(1)),
+    (0xfffb_2fc8, 400, Widen::Right(1)),
+    (0xfff8_2c4a, -32, Widen::Left(1)),
+    (0xfff8_2c3e, 511, Widen::Right(1)),
+];
+
+/// The game's objects in a wider view: made, kept and drawn as far as the view reaches (a change
+/// to the game; with the screen's view, none).
+#[derive(Debug, Clone, Default)]
+pub struct Objects {
+    /// The margin the limits are widened for now.
+    margin: i32,
+    /// The limits found in the ROM as expected (none: the change is not made).
+    limits: Vec<(u32, i32, Widen)>,
+}
+
+impl Objects {
+    /// Checks the limits against the ROM.
+    pub fn new(m: &mut Machine) -> Objects {
+        let limits = LIMITS.to_vec();
+        let ok = limits.iter().all(|&(pc, v, _)| m.immediate(pc) == v);
+        if !ok {
+            eprintln!("wide: the objects' limits are not where expected: objects stay as they are");
+        }
+        Objects {
+            margin: 0,
+            limits: if ok { limits } else { Vec::new() },
+        }
+    }
+
+    /// Widens the limits for a view `width` pixels wide (none: the original's): objects are made
+    /// and kept as far beyond the view's sides (the screen in its middle) as the original's
+    /// beyond the screen's, and drawn as far as the view can reach.
+    pub fn set(&mut self, m: &mut Machine, width: Option<u16>) {
+        let margin = width.map_or(0, |w| (i32::from(w) - EYE_W as i32).max(0));
+        let want = if margin == 0 { 0 } else { self.limits.len() };
+        if margin == self.margin && m.immediates().len() == want {
+            return;
+        }
+        self.margin = margin;
+        let list: Vec<(u32, i32)> = if margin == 0 {
+            Vec::new()
+        } else {
+            self.limits
+                .iter()
+                .map(|&(pc, v, w)| (pc, w.apply(v, (margin + 1) / 2, margin)))
+                .collect()
+        };
+        m.set_immediates(&list);
     }
 }
