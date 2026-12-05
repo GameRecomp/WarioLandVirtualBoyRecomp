@@ -640,6 +640,7 @@ fn run() -> Result<(), String> {
     // RC_PROFILE: where a frame's time goes (the game and its drawing, the layers' colours, the
     // host).
     let mut profile = [std::time::Duration::ZERO; 3];
+    let mut profile_since = [std::time::Duration::ZERO; 4];
     let mut frame = 0u64;
     let mut held = 0u16;
     let mut written_at = None;
@@ -785,6 +786,22 @@ fn run() -> Result<(), String> {
         let t3 = std::time::Instant::now();
         let input = host.frame(&scene);
         profile[2] += t3.elapsed();
+        // `show_fps`: where the frames' time went, every 250 frames into the output (the log on
+        // the Switch), the music's synthesis among the game's part.
+        if args.options.show_fps && !args.headless && frame % 250 == 249 {
+            let since = &mut profile_since;
+            let per = |now: std::time::Duration, was: std::time::Duration| {
+                (now - was).as_secs_f64() * 1e3 / 250.0
+            };
+            eprintln!(
+                "frames: game {:.2} ms (drawing {:.2} ms), colours {:.2} ms, the window {:.2} ms a frame",
+                per(profile[0], since[0]),
+                per(machine.vip.draw_time, since[3]),
+                per(profile[1], since[1]),
+                per(profile[2], since[2]),
+            );
+            *since = [profile[0], profile[1], profile[2], machine.vip.draw_time];
+        }
         held = input.keys;
         rewind_held = input.rewind;
         if !args.headless {

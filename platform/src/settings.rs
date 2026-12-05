@@ -198,10 +198,12 @@ impl Default for Settings {
             menu: true,
             show_fps: false,
             // The Nintendo Switch draws the layers with SDL's renderer: the pixels as they are
-            // (smoothing is bilinear there), the game's own digits (no outline font there).
+            // (smoothing is bilinear there), the game's own digits (no outline font there), no
+            // motion between frames (it costs a margin around every picture, drawn, coloured and
+            // uploaded: the Switch's cores have no time to spare).
             smooth: !cfg!(target_os = "horizon"),
             font: !cfg!(target_os = "horizon"),
-            interpolate: true,
+            interpolate: !cfg!(target_os = "horizon"),
             developer: false,
             instruments: true,
             blend_flicker: true,

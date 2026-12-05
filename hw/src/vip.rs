@@ -2284,6 +2284,10 @@ impl Vip {
                 return 0;
             }
             let v = usize::from(tag::shade(t));
+            // At full brightness (most frames) the pack's colour is the code's bytes as they are.
+            if code & PAINTED != 0 && gains[v] == 1.0 {
+                return 0xff00_0000 | (code & 0x00ff_ffff);
+            }
             match (painted(code), auto) {
                 (Some(rgb), _) => shaded(&gains, v as u8, rgb),
                 (None, Some(ramp)) if t & tag::CHAR != 0 => shaded(&gains, v as u8, ramp[v]),
