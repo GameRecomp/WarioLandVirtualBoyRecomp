@@ -504,8 +504,12 @@ fn template_cmd(args: &[String]) -> Result<(), String> {
             .collect(),
         _ => Vec::new(),
     };
-    // The licences of what the shell is made of go with it (run in the repository).
-    let licenses = licenses::text(&["vbwarioland"])?;
+    // The licences of what the shell is made of go with it (run in the repository); the Switch's
+    // program also holds its system libraries.
+    let mut licenses = licenses::text(&["vbwarioland"])?;
+    if system == "switch" {
+        licenses.push_str(&licenses::switch());
+    }
     let zip =
         rc_convert::make_template(&system, &name, &shell, parts, &icons, licenses.as_bytes())?;
     std::fs::write(&out, zip).map_err(|e| format!("{}: {e}", out.display()))?;

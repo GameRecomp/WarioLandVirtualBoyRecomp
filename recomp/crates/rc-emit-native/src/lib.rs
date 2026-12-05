@@ -140,6 +140,9 @@ impl Target {
             "macos" => &[Target::Arm64Apple, Target::X64SysV],
             "ios" => &[Target::Arm64Apple],
             "android" => &[Target::Arm64Linux, Target::X64SysV],
+            // The Switch's AArch64 has Linux's calling convention, and the code calls nothing of
+            // the system's: the Linux code runs as it is.
+            "switch" => &[Target::Arm64Linux],
             _ => &[],
         }
     }

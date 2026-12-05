@@ -15,11 +15,22 @@ const PROJECT: &str = include_str!("../../../../LICENSE");
 const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
 const SOUNDFONT: &str = include_str!("../../../../LICENSES/GeneralUser-GS.txt");
 const FONT: &str = include_str!("../../../../LICENSES/MPLUSRounded1c.txt");
+/// What the Switch program links besides the crates: the Switch's system libraries (devkitPro).
+const SWITCH: &str = include_str!("../../../../LICENSES/Switch.txt");
 /// The licence texts of crates that carry none in their package (copied from their repositories).
 const CRATE_TEXTS: &[(&str, &str)] = &[(
     "rustysynth",
     include_str!("../../../../LICENSES/rustysynth.txt"),
 )];
+
+/// Part 6 for the Switch's template: the system libraries its program links (libnx, newlib,
+/// Mesa, the GCC runtime, SDL3's Switch backend).
+pub fn switch() -> String {
+    format!(
+        "\n6. The Switch's system libraries\n--------------------------------\n\n{}\n",
+        SWITCH.trim_end()
+    )
+}
 
 /// The licences text for the workspace packages `roots` (and what they depend on).
 pub fn text(roots: &[&str]) -> Result<String, String> {

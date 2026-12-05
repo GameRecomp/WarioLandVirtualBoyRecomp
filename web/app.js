@@ -9,7 +9,8 @@ import init, { identify, colorpack, is_colorpack } from './pkg/vbwarioland_web.j
 const $ = (id) => document.getElementById(id);
 const NAMES = {
   windows: 'Windows', 'windows-arm64': 'Windows (ARM64)', linux: 'Linux', 'linux-arm64': 'Linux (ARM64)',
-  macos: 'macOS', android: 'Android', ios: 'iOS (for sideloading)', web: 'Play in this browser',
+  macos: 'macOS', android: 'Android', ios: 'iOS (for sideloading)',
+  switch: 'Nintendo Switch (homebrew)', web: 'Play in this browser',
 };
 const status = (m) => { $('status').textContent = m; };
 

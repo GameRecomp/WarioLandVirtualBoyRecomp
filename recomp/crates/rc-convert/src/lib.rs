@@ -8,7 +8,8 @@
 //! - [`package`]: the template's files with the player's dump as `data/VBWarioLand.vb` and the
 //!   colour pack, if they have it, under its own name: one `.exe` with the files appended
 //!   (Windows, [`bundle`]), a zip (Linux without AppImage, macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
-//!   signed with the converter's key) or an IPA (iOS, for sideloading tools that sign it).
+//!   signed with the converter's key), an IPA (iOS, for sideloading tools that sign it) or a
+//!   homebrew program (the Switch: the code inside the program, the files in its RomFS, [`nro`]).
 //!
 //! The shell finds its files in `data/` beside itself (Windows: inside itself; Android: in the
 //! APK's assets). Nothing here touches the file system: the caller reads
@@ -18,6 +19,8 @@
 pub mod apk;
 pub mod bundle;
 pub mod macho;
+pub mod nro;
+pub mod section;
 pub mod squashfs;
 pub mod zip;
 
@@ -31,7 +34,7 @@ pub const STEM: &str = "VBWarioLand";
 pub const ROM_NAME: &str = "VBWarioLand.vb";
 
 /// The systems a package can be made for (`platforms.json`).
-pub const SYSTEMS: [&str; 7] = [
+pub const SYSTEMS: [&str; 8] = [
     "linux",
     "linux-arm64",
     "windows",
@@ -39,6 +42,7 @@ pub const SYSTEMS: [&str; 7] = [
     "macos",
     "android",
     "ios",
+    "switch",
 ];
 
 /// The repository's `platforms.json`: which systems are offered (a system switched off there is
@@ -139,6 +143,18 @@ pub fn make_template(
         z.file(&format!("{root}{id}.desktop"), 0o644, desktop.as_bytes())
             .map_err(io)?;
         z.file(&format!("{root}{id}.svg"), 0o644, a.icon_svg)
+            .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
+    } else if system == "switch" {
+        // A homebrew program with an empty code section; kept deflated (the section is 16 MiB
+        // of zeros).
+        nro::code_space(shell)?;
+        if !shell_name.ends_with(".nro") {
+            return Err(format!("{shell_name}: a Switch shell is a .nro"));
+        }
+        z.dir(&root).map_err(io)?;
+        z.file_deflated(&format!("{root}{shell_name}"), 0o644, shell)
             .map_err(io)?;
         z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
             .map_err(io)?;
@@ -346,6 +362,8 @@ pub fn package_name(tpl: &Template<'_>) -> String {
         "AppImage"
     } else if tpl.system == "ios" {
         "ipa"
+    } else if tpl.system == "switch" {
+        "nro"
     } else if tpl.exe {
         "exe"
     } else {
@@ -368,7 +386,8 @@ pub fn package(
     let io = |e: std::io::Error| e.to_string();
     let marker = format!("{}{SYSTEM_FILE}", tpl.data);
     let mut files: Vec<(String, &[u8])> = vec![(format!("{}{ROM_NAME}", tpl.data), rom)];
-    if tpl.system != "ios" {
+    let in_program = tpl.system == "ios" || tpl.system == "switch";
+    if !in_program {
         for (target, blob) in code {
             files.push((format!("{}code-{target}.bin", tpl.data), blob));
         }
@@ -397,6 +416,9 @@ pub fn package(
             return Err(format!("{name}: a file name, not a path"));
         }
         files.push((format!("{}{name}", tpl.data), bytes));
+    }
+    if tpl.system == "switch" {
+        return switch(tpl, &files, code);
     }
     if tpl.appimage {
         return appimage(tpl, &files);
@@ -435,6 +457,38 @@ pub fn package(
         z.file(name, 0o644, data).map_err(io)?;
     }
     z.finish().map_err(io)
+}
+
+/// One Switch program (homebrew, `.nro`): the template's program with the native code in its own
+/// section (homebrew may make no memory executable) and the files in its RomFS by their names
+/// (the dump, the colour pack, `LICENSES.txt`), as WarioLand3Recomp's ([`nro`]).
+fn switch(
+    tpl: &Template<'_>,
+    files: &[(String, &[u8])],
+    code: &[(&str, &[u8])],
+) -> Result<Vec<u8>, Error> {
+    let root = tpl.data.strip_suffix("data/").unwrap_or_default();
+    let program = tpl
+        .entries
+        .iter()
+        .find(|e| {
+            !e.is_dir
+                && e.name.strip_prefix(root).is_some_and(|n| !n.contains('/'))
+                && e.name.to_ascii_lowercase().ends_with(".nro")
+        })
+        .ok_or("Switch template: no program")?;
+    let marker = format!("{}{SYSTEM_FILE}", tpl.data);
+    let mut inside: Vec<(&str, &[u8])> = Vec::new();
+    for (name, data) in files {
+        inside.push((name.strip_prefix(&tpl.data).unwrap_or(name), data));
+    }
+    for e in &tpl.entries {
+        if !e.is_dir && e.name != program.name && e.name != marker {
+            inside.push((e.name.strip_prefix(root).unwrap_or(&e.name), &e.data[..]));
+        }
+    }
+    let named: Vec<(String, &[u8])> = code.iter().map(|(t, b)| (t.to_string(), *b)).collect();
+    nro::fill(&program.data, &named, &inside)
 }
 
 /// One Windows program: the template's `.exe` with the other files appended ([`bundle`]), named
@@ -625,11 +679,50 @@ mod tests {
 
     #[test]
     fn every_system_is_offered() {
-        // platforms.json: macOS and iOS switched on again (2026-12-05).
+        // platforms.json: macOS and iOS switched on again, the Switch added (2026-12-05).
         for sys in SYSTEMS {
             assert!(enabled(sys), "{sys}");
         }
-        assert!(!enabled("switch"));
+        assert!(!enabled("dreamcast"));
+    }
+
+    #[test]
+    fn a_switch_package_is_one_program_with_everything_inside() {
+        let shell = nro::tests::program(0x4000, 0x2000);
+        assert!(make_template("switch", "vbwarioland", &shell, None, &[], b"x").is_err());
+        let tpl_bytes = make_template(
+            "switch",
+            "vbwarioland.nro",
+            &shell,
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
+        let tpl = template(&tpl_bytes).unwrap();
+        assert_eq!(tpl.system, "switch");
+        assert_eq!(package_name(&tpl), "VBWarioLand-switch.nro");
+        let pkg = package(
+            &tpl,
+            b"ROM",
+            Some(("pack.vbcp", b"PACK")),
+            &[("arm64-linux", &[1, 2, 3])],
+        )
+        .unwrap();
+        let (at, size) = nro::code_space(&shell).unwrap();
+        let section = &pkg[at..at + size];
+        assert_eq!(&section[..8], section::MAGIC);
+        assert_eq!(&section[12..23], b"arm64-linux");
+        let fs = nro::romfs_of(&pkg).unwrap();
+        assert_eq!(nro::romfs_file(fs, ROM_NAME), Some(&b"ROM"[..]));
+        assert_eq!(nro::romfs_file(fs, "pack.vbcp"), Some(&b"PACK"[..]));
+        assert_eq!(
+            nro::romfs_file(fs, LICENSES_NAME),
+            Some(&b"the licences"[..])
+        );
+        assert_eq!(nro::romfs_file(fs, "system"), None, "the marker stays out");
+        // Not a Switch shell.
+        assert!(make_template("switch", "vbwarioland.nro", b"MZ", None, &[], b"").is_err());
     }
 
     #[test]
