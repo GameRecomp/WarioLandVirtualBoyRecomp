@@ -151,6 +151,8 @@ pub struct Player {
     extra: vbwlsave::json::Extra,
     frames: u64,
     play_before: u64,
+    /// `music = instruments`: the synthesizer playing the wave channels' notes.
+    instruments: Option<rc_platform::music::Instruments>,
 }
 
 /// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
@@ -250,6 +252,7 @@ pub async fn create(
         play_before: extra.play_seconds,
         extra,
         frames: 0,
+        instruments: None,
     })
 }
 
@@ -265,7 +268,12 @@ impl Player {
         self.machine.set_keys(keys | rc_hw::keypad::SIGNATURE);
         self.machine.run_frame();
         self.machine.scene(&mut self.scene);
+        let from = self.audio.len();
         self.machine.take_audio(&mut self.audio);
+        if let Some(i) = &mut self.instruments {
+            i.notes(&self.machine.vsu.take_music());
+            i.mix(&mut self.audio[from..]);
+        }
         self.fresh = true;
         self.frames += 1;
     }
@@ -342,6 +350,25 @@ impl Player {
         };
         vbwlsave::live_edit(&mut self.machine.wram, &mut self.machine.sram, e).map_err(err)?;
         self.machine.sram_dirty = true;
+        Ok(())
+    }
+
+    /// The music by a SoundFont's instruments (the one built in) or by the chip, from the next
+    /// notes on.
+    pub fn set_instruments(&mut self, on: bool) -> Result<(), JsValue> {
+        if on == self.instruments.is_some() {
+            return Ok(());
+        }
+        if on {
+            self.instruments = Some(
+                rc_platform::music::Instruments::new(rc_platform::music::builtin_soundfont())
+                    .map_err(err)?,
+            );
+            self.machine.vsu.music = Some(Default::default());
+        } else {
+            self.instruments = None;
+            self.machine.vsu.music = None;
+        }
         Ok(())
     }
 

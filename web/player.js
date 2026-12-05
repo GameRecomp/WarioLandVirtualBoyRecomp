@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: false, developer: false };
+const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: false, developer: false, music: 'chip' };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch { /* the defaults */ }
 const saveSettings = () => localStorage.setItem(SETTINGS, JSON.stringify(settings));
@@ -41,6 +41,7 @@ function applySettings() {
     if (!player.set_view(settings.view)) settings.view = player.view();
     player.set_depth(Number(settings.depth));
     player.set_smooth(!!settings.smooth);
+    try { player.set_instruments(settings.music === 'instruments'); } catch (e) { console.warn('music:', e); }
   }
   $('touch').hidden = settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen);
   $('fps').hidden = !settings.show_fps;

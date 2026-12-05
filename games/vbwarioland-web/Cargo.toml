@@ -22,6 +22,8 @@ rc-discover.workspace = true
 rc-emit-wasm.workspace = true
 # The JSON save (VBWarioLand.json), as the window keeps it.
 vbwarioland-save = { path = "../vbwarioland-save" }
+# Music by instruments (the SoundFont built in).
+rc-platform = { workspace = true, features = ["music"] }
 wgpu = { workspace = true, features = ["webgl"] }
 wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4"

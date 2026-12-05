@@ -199,6 +199,7 @@ OPTIONS:
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
+    --instruments     the music played by a SoundFont's instruments (setting `music`)
     --view V          left (default: one eye, as the hardware draws it), right, anaglyph,
                       side-by-side, cross-eyed, layers (V switches)
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
@@ -277,6 +278,7 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => a.options.fullscreen = true,
             "--integer-scale" => a.options.integer_scale = true,
             "--smooth" => a.options.smooth = true,
+            "--instruments" => a.options.instruments = true,
             "--depth" => a.options.depth = num(it.next(), "--depth")? as f32,
             "--no-vsync" => a.options.vsync = false,
             "--tilt" => {
@@ -453,6 +455,22 @@ fn run() -> Result<(), String> {
     } else {
         None
     };
+    // Music by instruments: the VSU reads the notes, the synthesizer plays them.
+    let mut instruments = if args.options.instruments {
+        match rc_platform::music::Instruments::load(&rc_platform::user_dir()) {
+            Ok(i) => {
+                machine.vsu.music = Some(Default::default());
+                Some(i)
+            }
+            Err(e) => {
+                eprintln!("music: {e} (the chip plays)");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let music_log = std::env::var_os("RC_MUSIC_LOG").is_some();
     let script = Script::from_env()?;
     let mut offscreen = None;
     let trace = |t: &str| std::env::var("RC_TRACE").is_ok_and(|v| v.split(',').any(|x| x == t));
@@ -541,6 +559,16 @@ fn run() -> Result<(), String> {
         }
         audio.clear();
         machine.take_audio(&mut audio);
+        if let Some(i) = &mut instruments {
+            let notes = machine.vsu.take_music();
+            if music_log {
+                for (at, e) in &notes {
+                    eprintln!("music frame {frame} sample {at}: {e:?}");
+                }
+            }
+            i.notes(&notes);
+            i.mix(&mut audio);
+        }
         host.audio(&audio);
         if let Some(w) = &mut wav {
             w.extend_from_slice(&audio);

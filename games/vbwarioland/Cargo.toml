@@ -39,7 +39,7 @@ vbwarioland-shard-05 = { path = "lifted/shard05" }
 vbwarioland-shard-06 = { path = "lifted/shard06" }
 vbwarioland-shard-07 = { path = "lifted/shard07" }
 rc-render.workspace = true
-rc-platform.workspace = true
+rc-platform = { workspace = true, features = ["music"] }
 # The JSON save (VBWarioLand.json).
 vbwarioland-save = { path = "../vbwarioland-save" }
 
