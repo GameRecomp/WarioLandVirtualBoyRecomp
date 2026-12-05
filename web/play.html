@@ -36,18 +36,21 @@
 <dialog id="settings">
   <form method="dialog">
     <h2>Settings</h2>
-    <p class="note">Everything but the original is off unless chosen. The game waits while this is open.</p>
-    <label>View
+    <p class="note">Every change is a setting. The game waits while this is open.</p>
+    <label>Render mode
       <select name="view">
-        <option value="left">Left eye (the original)</option>
-        <option value="right">Right eye</option>
-        <option value="layers">Layers (tilt)</option>
-        <option value="anaglyph">Anaglyph (red/cyan)</option>
-        <option value="side-by-side">Side by side</option>
-        <option value="cross-eyed">Cross-eyed</option>
+        <option value="2d">2D (one eye, as the Virtual Boy draws it)</option>
+        <option value="anaglyph">Anaglyph (red/cyan glasses)</option>
+        <option value="cardboard">Cardboard (both eyes side by side, for a phone in a viewer)</option>
+        <option value="3d">3D (the layers move apart as the phone tilts)</option>
+      </select></label>
+    <label>Colours
+      <select name="palette">
+        <option value="color">Colour (the colour pack)</option>
+        <option value="red">Red (the original)</option>
+        <option value="gray">Black and white</option>
       </select></label>
     <label>Depth of the layers <input type="range" name="depth" min="0" max="4" step="0.5"></label>
-    <label><input type="checkbox" name="color"> The colour pack (from the next start)</label>
     <label><input type="checkbox" name="smooth"> Smooth pixels (edges drawn through them, not squares)</label>
     <label>Volume <input type="range" name="volume" min="0" max="100" step="10"></label>
     <label>Music

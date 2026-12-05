@@ -33,6 +33,7 @@ try {
   await until('the system buttons', () => buttons().length);
   await check(buttons().length === on, `${buttons().length} buttons for ${on} systems: ${buttons().map((b) => b.textContent).join(', ')}`);
   await check(buttons().every((b) => b.disabled), 'without a dump every button waits');
+  await check(!doc().getElementById('color'), 'no choice of the colour pack: always with it');
 
   const rom = new Uint8Array(await (await fetch(q.get('rom'))).arrayBuffer());
   const w = await (await d.getFileHandle('rom.vb', { create: true })).createWritable();
@@ -68,15 +69,18 @@ try {
   doc().getElementById('settings-open').click();
   await check(doc().getElementById('settings').open, 'the settings open');
   const view = doc().querySelector('#settings select[name=view]');
-  await check(view.value === 'left', `the view at first: ${view.value}`);
-  view.value = 'anaglyph';
+  await check(view.value === '2d', `the render mode at first: ${view.value}`);
+  const palette = doc().querySelector('#settings select[name=palette]');
+  await check(palette.value === 'color', `the colours at first: ${palette.value}`);
+  await check([...view.options].map((o) => o.value).join() === '2d,anaglyph,cardboard,3d', 'four render modes');
+  view.value = 'cardboard';
   doc().querySelector('#settings input[name=show_fps]').checked = true;
   doc().querySelector('#settings input[name=smooth]').checked = true;
   doc().querySelector('#settings select[name=music]').value = 'instruments';
   view.form.dispatchEvent(new Event('input'));
   doc().querySelector('#settings button[value=close]').click();
   const kept = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
-  await check(kept.view === 'anaglyph' && kept.smooth === true && kept.music === 'instruments',
+  await check(kept.view === 'cardboard' && kept.smooth === true && kept.music === 'instruments',
     `the view, smoothing and music kept: ${kept.view}, ${kept.smooth}, ${kept.music}`);
   // The developer tools: shown with their switch; without a begun file they say so.
   doc().getElementById('settings-open').click();
@@ -140,6 +144,18 @@ try {
   doc().getElementById('save-input').dispatchEvent(new Event('change'));
   await until('the refusal', () => alerts2.length, 5);
   await check(/no Virtual Boy Wario Land save/.test(alerts2[0]), `a wrong file refused: ${alerts2[0]}`);
+  // The colours: from colour to black and white the page starts again without the pack.
+  await until('the start button again', () => !doc().getElementById('go').disabled, 30);
+  doc().getElementById('go').click();
+  await until('the game started again', () => doc().getElementById('start').hidden, 60);
+  const reloaded2 = new Promise((resolve) => { f.onload = resolve; });
+  doc().getElementById('settings-open').click();
+  const pal = doc().querySelector('#settings select[name=palette]');
+  pal.value = 'gray';
+  pal.form.dispatchEvent(new Event('input'));
+  await reloaded2;
+  const kept2 = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
+  await check(kept2.palette === 'gray', `black and white kept, the page started again: ${kept2.palette}`);
 } catch (e) { failed = true; await log(`error: ${e}`); }
 await post('result', failed ? 'failed' : 'ok');
 await post('done', 'ok');

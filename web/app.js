@@ -36,11 +36,6 @@ await init();
 const pack = JSON.parse(colorpack());
 $('pack-source').href = pack.source;
 $('pack-license').textContent = pack.license;
-$('color').checked = !!settings.color;
-$('color').onchange = () => {
-  settings.color = $('color').checked;
-  localStorage.setItem(SETTINGS, JSON.stringify(settings));
-};
 
 let rom = await load('rom.vb');
 let ownPack = await load('colorpack.vbcp');
@@ -62,12 +57,11 @@ $('pack').onchange = async (e) => {
   const b = new Uint8Array(await e.target.files[0].arrayBuffer());
   if (!is_colorpack(b)) { $('pack-state').textContent = '✗ not a colour pack'; return; }
   ownPack = b; await store('colorpack.vbcp', b);
-  $('color').checked = true; $('color').onchange(); ready();
+  ready();
 };
 
-/// The colour pack, if colour is chosen: the player's own, else the pinned one fetched and checked.
+/// The colour pack, always: the player's own, else the pinned one fetched and checked.
 async function getPack() {
-  if (!$('color').checked) return new Uint8Array(0);
   if (ownPack) return ownPack;
   status('Fetching the colour pack…');
   const r = await fetch(pack.url);

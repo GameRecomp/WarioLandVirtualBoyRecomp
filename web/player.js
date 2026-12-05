@@ -28,19 +28,34 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments' };
+const DEFAULTS = { view: '2d', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments' };
 const settings = { ...DEFAULTS };
-try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch { /* the defaults */ }
+let stored = {};
+try { stored = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch { /* the defaults */ }
+// Settings of before: colour on or off, the views' old names.
+if (stored.color !== undefined && stored.palette === undefined) stored.palette = stored.color ? 'color' : 'red';
+delete stored.color;
+if (stored.view) {
+  stored.view = { left: '2d', right: '2d', 'side-by-side': 'cardboard', 'cross-eyed': 'cardboard', layers: '3d' }[stored.view]
+    || stored.view;
+}
+Object.assign(settings, stored);
 const saveSettings = () => localStorage.setItem(SETTINGS, JSON.stringify(settings));
 const dialog = $('settings');
 const form = dialog.querySelector('form');
 let player = null;
+let loadedPalette = null;
 let touchSeen = false;
 function applySettings() {
   if (player) {
     if (!player.set_view(settings.view)) settings.view = player.view();
     player.set_depth(Number(settings.depth));
     player.set_smooth(!!settings.smooth);
+    player.set_gray(settings.palette === 'gray');
+    // Colour and the others differ in what the game draws with: the page starts again.
+    if (loadedPalette && (loadedPalette === 'color') !== (settings.palette === 'color')) {
+      saveSettings(); location.reload();
+    }
     try { player.set_instruments(settings.music === 'instruments'); } catch (e) { console.warn('music:', e); }
   }
   $('touch').hidden = settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen);
@@ -208,7 +223,7 @@ if (!rom || !identify(rom)) {
   location.replace('index.html');
   throw new Error('no dump stored');
 }
-$('start-state').textContent = `${identify(rom)}${settings.color ? ', in colour' : ''}`;
+$('start-state').textContent = identify(rom);
 
 // ---- play: started by a click (sound and the orientation need one) ----
 $('go').onclick = async () => {
@@ -218,7 +233,9 @@ $('go').onclick = async () => {
       await DeviceOrientationEvent.requestPermission().catch(() => {});
     }
     addEventListener('deviceorientation', onOrientation);
-    const colors = settings.color ? await load('colorpack.vbcp') : null;
+    // The colour pack is loaded at the start: colour, or red and gray without it.
+    const colors = settings.palette === 'color' ? await load('colorpack.vbcp') : null;
+    loadedPalette = settings.palette;
     const canvas = $('screen');
     // The canvas in the screen's own pixels, as the browser lays it out: from the CSS size times
     // the pixel ratio (a fraction at 125 % or 150 %) it may be a pixel off, and the browser then

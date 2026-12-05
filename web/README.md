@@ -8,7 +8,7 @@ same commit (`templates.yml`) and publishes it.
 
 | File | Job |
 |------|-----|
-| `index.html`, `app.js` | The start page: the dump, colour on or off (or an own `.vbcp`), a button for every system `platforms.json` switches on. |
+| `index.html`, `app.js` | The start page: the dump (and, if wanted, an own `.vbcp`), a button for every system `platforms.json` switches on. |
 | `worker.js` | The converter (`rc_web.wasm`: rc-convert and Cranelift) in a worker. |
 | `play.html`, `player.js` | The player: the canvas, the bar (full screen, settings, back), the settings dialog, the touch buttons. |
 | `code.js` | The game's code module (`rc-emit-wasm`) put into the player module's function table. |
@@ -19,8 +19,8 @@ What the start page does:
 - **Files**: the player picks the dump; it is checked against the manifest (`identify`) and kept in the
   browser's private storage (OPFS). Nothing is uploaded; the page needs a secure context (https or
   localhost).
-- **Colour pack**: off unless chosen (the original is red). Then, unless the player picked one, the page
-  fetches it from the URL the manifest pins (`colorpack()`; the host allows CORS), checks its SHA-256
+- **Colour pack**: always (no choice: every package and the browser carry it; the original red and black
+  and white are settings in the game). Unless the player picked one, the page fetches it from the URL the manifest pins (`colorpack()`; the host allows CORS), checks its SHA-256
   (`crypto.subtle`) and that it is the pinned file, and keeps it in OPFS.
 - **Systems**: Windows, Linux (both also ARM64) and Android: the site's template for it
   (`templates/template-<system>.zip`, built from the same commit), the dump and the pack go to the worker, which
@@ -35,8 +35,9 @@ What the player does:
   forward (Tab, a gamepad's right trigger): 8 frames a picture, without their sound.
 - **Input**: the keyboard (as natively: arrows, I J K L, X, Z, Q, W, Enter, Backspace; V the next view),
   gamepads (the Gamepad API's standard mapping, both sticks for both pads), touch buttons.
-- **Settings** (the bar, F1, Back and Start on a gamepad, or Start and Select on the touch buttons; the game waits while they are open): view,
-  depth, colour (from the next start), volume, the on-screen buttons (with the first touch, always, never),
+- **Settings** (the bar, F1, Back and Start on a gamepad, or Start and Select on the touch buttons; the game waits while they are open): the
+  render mode (2D, anaglyph, Cardboard, 3D), depth, the colours (colour, red, black and white; between colour
+  and the others the page starts again), volume, the on-screen buttons (with the first touch, always, never),
   fast forward, the frames a second (`show_fps`: the game's and the display's, top left), smoothing, the
   music (instruments or the chip), the developer tools (coins, lives, teleport). Kept in `localStorage`;
   the defaults as the window's settings file (smoothing and instruments on).
