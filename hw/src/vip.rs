@@ -99,6 +99,14 @@ fn paint(colors: &Colors, t: u32) -> Option<[u8; 3]> {
     .or_else(|| colors.color(ch, texel))
 }
 
+/// A texel's colour as the pack had it when the VIP drew it ([`Layers::snapshot`]): painted and the
+/// colour, or 0.
+const PAINTED: u32 = 0x0100_0000;
+
+fn painted(code: u32) -> Option<[u8; 3]> {
+    (code & PAINTED != 0).then_some([code as u8, (code >> 8) as u8, (code >> 16) as u8])
+}
+
 /// The layers of one frame buffer pair: tag images packed in shelves, and the quads.
 #[derive(Debug, Clone, Default)]
 pub struct Layers {
@@ -112,12 +120,19 @@ pub struct Layers {
     overflow: bool,
     /// Drawn by the VIP (else the frame buffers are shown).
     drawn: bool,
+    /// Per quad: an object (a sprite's character), not a world.
+    object: Vec<bool>,
+    /// Per atlas texel of the quads, its colour from the pack when drawn ([`PAINTED`]):
+    /// the game streams characters (a sprite's poses), so by the time the frame is shown a
+    /// character may hold other bytes than the ones drawn.
+    paints: Vec<u32>,
 }
 
 impl Layers {
     fn clear(&mut self) {
         self.rows = 0;
         self.quads.clear();
+        self.object.clear();
         self.shelf_x = 0;
         self.shelf_y = 0;
         self.shelf_h = 0;
@@ -168,8 +183,60 @@ impl Layers {
         q.w = w as u16;
         q.h = h as u16;
         self.quads.push(q);
+        self.object.push(false);
+    }
+
+    /// The pack's colours of every texel of the quads, as the characters are now.
+    fn snapshot(&mut self, colors: &Colors) {
+        self.paints.resize(self.tags.len(), 0);
+        for q in &self.quads {
+            for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
+                let o = y * ATLAS + usize::from(q.u);
+                for (dst, &t) in self.paints[o..o + usize::from(q.w)]
+                    .iter_mut()
+                    .zip(&self.tags[o..o + usize::from(q.w)])
+                {
+                    *dst = match paint(colors, t) {
+                        Some([r, g, b]) => {
+                            PAINTED | u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)
+                        }
+                        _ => 0,
+                    };
+                }
+            }
+        }
+    }
+
+    fn paint_at(&self, o: usize) -> u32 {
+        self.paints.get(o).copied().unwrap_or(0)
+    }
+
+    /// Adds an object's 8 × 8 picture.
+    fn add_object(&mut self, img: &[u32], q: Quad) {
+        let n = self.quads.len();
+        self.add(img, 8, 8, q);
+        if self.quads.len() > n {
+            self.object[n] = true;
+        }
     }
 }
+
+/// A sprite's marker drawn this frame (colour step 4): one of the pack's characters, at an
+/// object's place.
+#[derive(Debug, Clone, Copy)]
+struct Mark {
+    character: u16,
+    x: i32,
+    y: i32,
+}
+
+/// How far from a shared tile one of its character's markers counts as nearby (pixels, either
+/// direction): about a sprite's size.
+const NEARBY: i32 = 32;
+
+/// How far step 5 looks for the same shade painted in the sprite around a texel the pack does not
+/// know (pixels).
+const AROUND: i32 = 12;
 
 /// One eye.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -324,7 +391,7 @@ fn right_from_left(
 ) {
     let pad = BESIDE[BESIDE.len() - 1];
     // The left eye's pictures over the quad, composed (tags; 0 where none).
-    let mut left: Vec<u32> = Vec::new();
+    let mut left: Vec<(u32, u32)> = Vec::new();
     for group in open.chunk_by(|a, b| a.0 == b.0) {
         let q = &layers.quads[group[0].0];
         let (qx0, qy0) = (i32::from(q.x), i32::from(q.y));
@@ -332,7 +399,7 @@ fn right_from_left(
         let (x0, x1) = (qx0 - pad, qx1 + pad);
         let w = (x1 - x0) as usize;
         left.clear();
-        left.resize(w * usize::from(q.h), 0);
+        left.resize(w * usize::from(q.h), (0, 0));
         let mut any_partner = false;
         for p in layers.quads.iter().filter(|p| p.eyes == eyes::LEFT) {
             let (px0, py0) = (i32::from(p.x), i32::from(p.y));
@@ -348,7 +415,8 @@ fn right_from_left(
                 for x in cx0..cx1 {
                     let t = layers.tags[src + (x - px0) as usize];
                     if t & tag::OPAQUE != 0 {
-                        left[dst + (x - x0) as usize] = t;
+                        left[dst + (x - x0) as usize] =
+                            (t, layers.paint_at(src + (x - px0) as usize));
                     }
                 }
             }
@@ -379,12 +447,92 @@ fn right_from_left(
             let (row, col) = (o / ATLAS - usize::from(q.v), o % ATLAS - usize::from(q.u));
             let base = row * w + col + pad as usize;
             let found = BESIDE.iter().find_map(|&d| {
-                let pt = left[(base as i32 + d) as usize];
-                (tag::shade(pt) == shade)
-                    .then(|| paint(colors, pt))
-                    .flatten()
+                let (pt, code) = left[(base as i32 + d) as usize];
+                (tag::shade(pt) == shade).then(|| painted(code)).flatten()
             });
             colors.borrow(ch, texel, found);
+            if let Some(rgb) = found {
+                atlas[o] = shaded(gains, shade, rgb);
+            }
+        }
+    }
+}
+
+/// Colour step 5 (docs/RENDERING.md): the game streams sprites' poses into characters, and the
+/// pack has not every pose, nor every pixel of the ones it has. An unpainted texel of an object
+/// takes the colour the same shade is painted with nearest around it in the objects drawn there
+/// (its own character, the rest of the sprite), up to [`AROUND`] pixels away; else it keeps the
+/// red. `unknown`: (quad, atlas offset), by quad.
+fn from_the_sprite(
+    layers: &Layers,
+    atlas: &mut [u32],
+    gains: &[f32; 4],
+    unknown: &[(usize, usize)],
+) {
+    // Offsets around a texel, nearest first.
+    static AROUND_OFFSETS: std::sync::OnceLock<Vec<(i32, i32)>> = std::sync::OnceLock::new();
+    let around = AROUND_OFFSETS.get_or_init(|| {
+        let mut v: Vec<(i32, i32)> = (-AROUND..=AROUND)
+            .flat_map(|y| (-AROUND..=AROUND).map(move |x| (x, y)))
+            .filter(|&(x, y)| x * x + y * y <= AROUND * AROUND && (x, y) != (0, 0))
+            .collect();
+        v.sort_by_key(|&(x, y)| (x * x + y * y, y, x));
+        v
+    });
+    let objects: Vec<&Quad> = layers
+        .quads
+        .iter()
+        .zip(&layers.object)
+        .filter_map(|(q, &o)| o.then_some(q))
+        .collect();
+    let side = (8 + 2 * AROUND) as usize;
+    let mut near = vec![(0u32, 0u32); side * side];
+    for group in unknown.chunk_by(|a, b| a.0 == b.0) {
+        let q = &layers.quads[group[0].0];
+        let (x0, y0) = (i32::from(q.x) - AROUND, i32::from(q.y) - AROUND);
+        // The painted pixels of the objects around the quad, the frontmost on top; and which
+        // shades they have.
+        near.fill((0, 0));
+        let mut shades = 0u8;
+        for p in objects.iter().filter(|p| p.eyes & q.eyes != 0) {
+            let (px, py) = (i32::from(p.x), i32::from(p.y));
+            if px + 8 <= x0 || py + 8 <= y0 || px >= x0 + side as i32 || py >= y0 + side as i32 {
+                continue;
+            }
+            for y in 0..8 {
+                for x in 0..8 {
+                    let (gx, gy) = (px + x - x0, py + y - y0);
+                    if !(0..side as i32).contains(&gx) || !(0..side as i32).contains(&gy) {
+                        continue;
+                    }
+                    let o = (usize::from(p.v) + y as usize) * ATLAS + usize::from(p.u) + x as usize;
+                    let (t, code) = (layers.tags[o], layers.paint_at(o));
+                    if t & tag::OPAQUE != 0 && code & PAINTED != 0 {
+                        near[gy as usize * side + gx as usize] = (t, code);
+                        shades |= 1 << tag::shade(t);
+                    }
+                }
+            }
+        }
+        for &(_, o) in group {
+            let shade = tag::shade(layers.tags[o]);
+            if shades & 1 << shade == 0 {
+                continue;
+            }
+            let (row, col) = (
+                (o / ATLAS - usize::from(q.v)) as i32,
+                (o % ATLAS - usize::from(q.u)) as i32,
+            );
+            let found = around.iter().find_map(|&(dx, dy)| {
+                let (gx, gy) = (col + AROUND + dx, row + AROUND + dy);
+                if !(0..side as i32).contains(&gx) || !(0..side as i32).contains(&gy) {
+                    return None;
+                }
+                let (t, code) = near[gy as usize * side + gx as usize];
+                (t != 0 && tag::shade(t) == shade)
+                    .then(|| painted(code))
+                    .flatten()
+            });
             if let Some(rgb) = found {
                 atlas[o] = shaded(gains, shade, rgb);
             }
@@ -438,6 +586,8 @@ pub struct Vip {
     /// The brightest level each shade was shown at (colour packs are painted at full brightness).
     peak: [u32; 4],
     world_img: Vec<u32>,
+    /// The markers drawn in the frame being drawn (colour step 4).
+    marks: Vec<Mark>,
     /// Time spent drawing (`RC_PROFILE`).
     pub draw_time: std::time::Duration,
 }
@@ -477,6 +627,7 @@ impl Default for Vip {
             chr_written: vec![true; 2048],
             peak: [1; 4],
             world_img: Vec::new(),
+            marks: Vec::new(),
             draw_time: std::time::Duration::ZERO,
         }
     }
@@ -976,10 +1127,8 @@ impl Vip {
     }
 
     fn draw(&mut self, buf: usize) {
-        // The context colour sets are picked while drawing, by the characters' current keys.
-        if self.colors.has_contexts() {
-            self.refresh_chars();
-        }
+        // The colours are taken while drawing, by the characters' bytes drawn.
+        self.refresh_chars();
         let mut fb = [
             vec![self.bkcol; EYE_W * EYE_H],
             vec![self.bkcol; EYE_W * EYE_H],
@@ -987,6 +1136,7 @@ impl Vip {
         let mut layers = std::mem::take(&mut self.layers[buf]);
         layers.clear();
         let mut img = std::mem::take(&mut self.world_img);
+        self.collect_marks();
         let mut group = 3usize;
         for w in (0..32usize).rev() {
             let a = 0x3_d800 + w * 32;
@@ -1019,6 +1169,7 @@ impl Vip {
                 }
             }
         }
+        layers.snapshot(&self.colors);
         layers.drawn = true;
         self.layers[buf] = layers;
         self.cpu_wrote[buf] = false;
@@ -1161,7 +1312,8 @@ impl Vip {
         }
     }
 
-    fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
+    /// The objects of group `group` (0–3), in drawing order (back to front).
+    fn objects(&self, group: usize) -> impl Iterator<Item = usize> {
         let end = usize::from(self.spt[group]);
         let start = if group == 0 {
             0
@@ -1169,9 +1321,58 @@ impl Vip {
             (usize::from(self.spt[group - 1]) + 1) & 1023
         };
         let count = (end.wrapping_sub(start) & 1023) + 1;
+        (0..count).map(move |k| (end + 1024 - k) & 1023)
+    }
+
+    /// Colour step 4: the markers among the objects this frame draws (none when the pack has no
+    /// shared tiles).
+    fn collect_marks(&mut self) {
+        let mut marks = std::mem::take(&mut self.marks);
+        marks.clear();
+        if self.colors.has_markers() {
+            let mut group = 3usize;
+            for w in (0..32usize).rev() {
+                let head = self.hw(0x3_d800 + w * 32);
+                if head & 0x40 != 0 {
+                    break;
+                }
+                if head & 0xc000 == 0 || (head >> 12) & 3 != 3 {
+                    continue;
+                }
+                for i in self.objects(group) {
+                    let a = 0x3_e000 + i * 8;
+                    if self.hw(a + 2) & 0xc000 == 0 {
+                        continue;
+                    }
+                    let jy = i32::from(self.hw(a + 4) as u8);
+                    let (x, y) = (sext(self.hw(a), 10), if jy >= 0xe0 { jy - 256 } else { jy });
+                    for &character in self.colors.marks(self.hw(a + 6) & 0x7ff) {
+                        marks.push(Mark { character, x, y });
+                    }
+                }
+                group = (group + 3) & 3;
+            }
+        }
+        self.marks = marks;
+    }
+
+    /// The colour set of shared tile `ch` drawn at (x, y): as the character whose marker is
+    /// drawn nearest, within [`NEARBY`].
+    fn marked(&self, ch: u16, x: i32, y: i32) -> Option<u16> {
+        self.marks
+            .iter()
+            .filter(|m| (m.x - x).abs() <= NEARBY && (m.y - y).abs() <= NEARBY)
+            .filter_map(|m| {
+                let d = (m.x - x).pow(2) + (m.y - y).pow(2);
+                self.colors.shared(ch, m.character).map(|s| (d, s))
+            })
+            .min_by_key(|&(d, _)| d)
+            .map(|(_, s)| s)
+    }
+
+    fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
         let mut tile = [0u32; 64];
-        for k in 0..count {
-            let i = (end + 1024 - k) & 1023;
+        for i in self.objects(group) {
             let a = 0x3_e000 + i * 8;
             let jx = sext(self.hw(a), 10);
             let h1 = self.hw(a + 2);
@@ -1185,7 +1386,12 @@ impl Vip {
             }
             let ch = attr & 0x7ff;
             let pal = self.jplt[usize::from(attr >> 14)];
-            let set = self.colors.context(ch, None, (attr >> 14) as u8, world);
+            let set = self
+                .colors
+                .is_shared(ch)
+                .then(|| self.marked(ch, jx, jy))
+                .flatten()
+                .unwrap_or_else(|| self.colors.context(ch, None, (attr >> 14) as u8, world));
             let mut any = false;
             for y in 0..8 {
                 for x in 0..8 {
@@ -1240,7 +1446,7 @@ impl Vip {
                     world,
                     ..Quad::default()
                 };
-                layers.add(&tile, 8, 8, q);
+                layers.add_object(&tile, q);
             }
         }
     }
@@ -1320,12 +1526,12 @@ impl Vip {
         let rows = layers.rows;
         let atlas = Arc::make_mut(&mut out.atlas);
         let colors = &self.colors;
-        let convert = |t: u32| -> u32 {
+        let convert = |t: u32, code: u32| -> u32 {
             if t & tag::OPAQUE == 0 {
                 return 0;
             }
             let v = usize::from(tag::shade(t));
-            match paint(colors, t) {
+            match painted(code) {
                 Some([r, g, b]) => {
                     let k = gains[v];
                     let c = |x: u8| (f32::from(x) * k) as u32;
@@ -1339,9 +1545,11 @@ impl Vip {
         // waits for step 3 (`open`: quad, atlas offset).
         let loaded = colors.is_loaded();
         let mut open: Vec<(usize, usize)> = Vec::new();
+        let mut unknown: Vec<(usize, usize)> = Vec::new();
         for (qi, q) in layers.quads.iter().enumerate() {
             let (u, w) = (usize::from(q.u), usize::from(q.w));
             let right = loaded && q.eyes == eyes::RIGHT;
+            let sprite = loaded && !right && layers.object[qi];
             for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
                 let o = y * ATLAS + u;
                 for (k, (dst, &t)) in atlas[o..o + w]
@@ -1349,10 +1557,11 @@ impl Vip {
                     .zip(&layers.tags[o..o + w])
                     .enumerate()
                 {
-                    *dst = convert(t);
+                    let code = layers.paint_at(o + k);
+                    *dst = convert(t, code);
                     if right && t & tag::OPAQUE != 0 {
                         if let Some((ch, texel)) = tag::ch(t) {
-                            if paint(colors, t).is_none() {
+                            if code & PAINTED == 0 {
                                 match colors.borrowed(ch, texel) {
                                     Borrowed::Color(rgb) => {
                                         *dst = shaded(&gains, tag::shade(t), rgb)
@@ -1363,11 +1572,18 @@ impl Vip {
                             }
                         }
                     }
+                    if sprite && t & tag::OPAQUE != 0 && tag::ch(t).is_some() && code & PAINTED == 0
+                    {
+                        unknown.push((qi, o + k));
+                    }
                 }
             }
         }
         if !open.is_empty() {
             right_from_left(layers, atlas, &mut self.colors, &gains, &open);
+        }
+        if !unknown.is_empty() {
+            from_the_sprite(layers, atlas, &gains, &unknown);
         }
         out.atlas_rows = rows;
         out.atlas_changed = true;

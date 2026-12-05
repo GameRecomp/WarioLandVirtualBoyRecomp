@@ -2,7 +2,9 @@
 //! Colour from a colour pack (docs/RENDERING.md, "Colour"): each character's colours by its key,
 //! looked up when the character changes, not per pixel (step 1); and colours for narrower
 //! contexts, a place in a BG map, a palette, a world (step 2), which the VIP picks while it draws
-//! and records in its pixel tags as a set number ([`Colors::context`]).
+//! and records in its pixel tags as a set number ([`Colors::context`]); and a sprite tile several
+//! characters share, coloured as the character whose markers are drawn nearby (step 4,
+//! [`Colors::shared`]).
 
 use std::collections::HashMap;
 
@@ -35,6 +37,13 @@ pub struct Colors {
     /// Keys that have context sets, and per character whether its key is one of them.
     with_sets: std::collections::HashSet<u32>,
     has_sets: Vec<bool>,
+    /// Step 4: per marker key the characters it marks; per (shared key, character) its set; per
+    /// VRAM character whether its key is shared, and the characters it marks.
+    markers: HashMap<u32, Vec<u16>>,
+    by_character: HashMap<(u32, u16), u16>,
+    with_shared: std::collections::HashSet<u32>,
+    is_shared: Vec<bool>,
+    marks: Vec<Vec<u16>>,
 }
 
 /// Context colour sets at most (a set number fits 11 bits of a pixel tag).
@@ -110,7 +119,46 @@ impl Colors {
                 };
             }
         }
+        // Step 4: the characters' markers and their shared tiles.
+        for (character, keys) in ctx.markers.iter().enumerate() {
+            for &k in keys {
+                c.markers.entry(k).or_default().push(character as u16);
+            }
+        }
+        for e in &ctx.shared {
+            if c.sets.len() >= MAX_SETS {
+                break;
+            }
+            c.sets.push(painted(&e.colors));
+            let id = c.sets.len() as u16;
+            c.with_shared.insert(e.colors.key);
+            c.by_character.insert((e.colors.key, e.context as u16), id);
+        }
         c
+    }
+
+    /// The characters (sprites) character `ch` is a marker of: a tile only they have.
+    pub fn marks(&self, ch: u16) -> &[u16] {
+        self.marks.get(usize::from(ch & 0x7ff)).map_or(&[], |m| m)
+    }
+
+    /// Whether character `ch` is a tile several characters share, coloured as each of them.
+    pub fn is_shared(&self, ch: u16) -> bool {
+        self.is_shared
+            .get(usize::from(ch & 0x7ff))
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// The colour set of shared tile `ch` as `character`'s, if the pack has one.
+    pub fn shared(&self, ch: u16, character: u16) -> Option<u16> {
+        let key = self.keys.get(usize::from(ch & 0x7ff))?;
+        self.by_character.get(&(*key, character)).copied()
+    }
+
+    /// Whether the pack has sprite tiles shared between characters (step 4).
+    pub fn has_markers(&self) -> bool {
+        !self.by_character.is_empty()
     }
 
     /// The colour set for character `ch` drawn at `place` (a BG map cell: map << 12 | cell; none
@@ -155,6 +203,12 @@ impl Colors {
                 self.has_sets.resize(2048, false);
             }
             self.has_sets[ch] = self.with_sets.contains(&key);
+            if self.is_shared.len() < 2048 {
+                self.is_shared.resize(2048, false);
+                self.marks.resize(2048, Vec::new());
+            }
+            self.is_shared[ch] = self.with_shared.contains(&key);
+            self.marks[ch] = self.markers.get(&key).cloned().unwrap_or_default();
             *slot = self.pack.get(&key).cloned();
             self.borrowed[ch * 64..ch * 64 + 64].fill(0);
         }

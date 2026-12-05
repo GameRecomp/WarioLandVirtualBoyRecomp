@@ -181,6 +181,7 @@ fn right_only_pictures_take_the_left_partners_colours() {
     layers.add(&left, 8, 8, quad(20, eyes::LEFT));
     layers.add(&right, 8, 8, quad(22, eyes::RIGHT));
     let mut colors = crate::colors::Colors::painting(1, [200, 100, 50]);
+    layers.snapshot(&colors);
     let mut atlas = vec![0u32; ATLAS * 8];
     let gains = [0.0, 1.0, 0.5, 1.0];
     let r = layers.quads[1];
@@ -240,4 +241,44 @@ fn a_per_eye_picture_gets_its_depth_for_the_layers_view() {
         quads[1].layers_shift, 0,
         "right-only pictures are not shown there"
     );
+}
+
+#[test]
+fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
+    // An object of character 1 (painted) and, beside it, one of character 2 (a pose the pack does
+    // not have), the same shade; and one of shade 1 that nothing near paints.
+    let mut layers = Layers::default();
+    let pic = |shade, ch| -> Vec<u32> { (0..64).map(|i| tag::new(shade, ch, i)).collect() };
+    let quad = |x| Quad {
+        x,
+        y: 10,
+        eyes: eyes::BOTH,
+        ..Quad::default()
+    };
+    layers.add_object(&pic(2, 1), quad(20));
+    layers.add_object(&pic(2, 2), quad(28));
+    layers.add_object(&pic(1, 3), quad(36));
+    let colors = crate::colors::Colors::painting(1, [200, 100, 50]);
+    layers.snapshot(&colors);
+    let texels = |qi: usize| -> Vec<(usize, usize)> {
+        let q = layers.quads[qi];
+        (0..64)
+            .map(|i| {
+                (
+                    qi,
+                    (usize::from(q.v) + i / 8) * ATLAS + usize::from(q.u) + i % 8,
+                )
+            })
+            .collect()
+    };
+    let unknown = [texels(1), texels(2)].concat();
+    let mut atlas = vec![0u32; ATLAS * 8];
+    let gains = [0.0, 1.0, 0.5, 1.0];
+    from_the_sprite(&layers, &mut atlas, &gains, &unknown);
+    let want = shaded(&gains, 2, [200, 100, 50]);
+    assert!(texels(1).iter().all(|&(_, o)| atlas[o] == want));
+    // No shade 1 painted around: left as it was (red).
+    assert!(texels(2).iter().all(|&(_, o)| atlas[o] == 0));
+    // Not an object (a world's picture): never coloured so.
+    assert!(!layers.object.is_empty() && layers.object.iter().all(|&o| o));
 }

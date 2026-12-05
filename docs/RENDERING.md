@@ -123,8 +123,9 @@ How it applies, in steps:
    palette, or in one world; the most specific the pack has wins (map cell, then palette, then world,
    then the tile's own), as the public description orders them. The VIP picks the colour set while it
    draws, where it knows the cell's map and place, the palette and the world, and keeps its number in the
-   pixel's tag (`Colors::context`); characters without such colours cost one flag test. Not yet: shared
-   sprite tiles taking a character's colours from its markers nearby (`VBGOCTX1`) **(open)**.
+   pixel's tag (`Colors::context`); characters without such colours cost one flag test.
+   The pack's colours are taken when the VIP draws (`Layers::snapshot`), not when the frame is shown: the
+   game streams a sprite's poses into the same characters, which may hold the next pose by then.
 3. **The right eye** (step 3): a picture the game draws for the right eye alone (the title's figure, for
    one) uses characters of its own that the pack does not paint. An unpainted texel of a right-only quad
    takes the colour of what the left eye's own pictures show at the same place: the frontmost left-only
@@ -132,5 +133,13 @@ How it applies, in steps:
    differ sideways). The colour found is kept for that character and texel until the character changes,
    so later frames only look it up and the colours stay put while the pictures move; a texel that found
    nothing is searched again after 16 frames. About 0.15 ms a frame on the recorded session.
+4. **Shared sprite tiles** (step 4, `VBGOCTX1`): a tile several sprites share takes the colours the pack
+   has for it as the sprite whose markers (tiles only that sprite has) the frame draws nearest, within 32
+   pixels either way; else as step 2.
+5. **Unpainted sprite pixels** (step 5): the pack has not every pose of a sprite the game streams, nor every
+   pixel of the ones it has. An unpainted texel of an object takes the colour its shade is painted with
+   nearest around it in the objects drawn there (its own character, then the rest of the sprite), up to 12
+   pixels away; else it stays red. On the recorded session's level: from 18–84 red sprite pixels a frame,
+   changing with Wario's steps, to 0–6.
 
 Anaglyph shows colour as brightness (the glasses need it); the other views show the colours as they are.
