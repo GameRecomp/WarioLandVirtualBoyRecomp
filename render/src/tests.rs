@@ -68,7 +68,7 @@ fn render_at(
         width: w,
         height: h,
     };
-    r.draw(queue, &mut enc, &target, view, Camera::default());
+    r.draw(device, queue, &mut enc, &target, view, Camera::default());
     r.draw_overlay(queue, &mut enc, &target, circles);
     let out = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,

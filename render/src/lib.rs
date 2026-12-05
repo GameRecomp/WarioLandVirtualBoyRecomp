@@ -174,6 +174,184 @@ pub struct Renderer {
     pub gray: bool,
     overlay: Overlay,
     image: Picture,
+    lens: Lens,
+}
+
+/// The Cardboard view's lens correction (`lens.wgsl`): its pipeline, and the texture the two
+/// halves are drawn into first (made for the size last drawn).
+struct Lens {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    uniform: wgpu::Buffer,
+    format: wgpu::TextureFormat,
+    texture: Option<(u32, u32, wgpu::TextureView, wgpu::BindGroup)>,
+}
+
+/// Cardboard (first generation) lenses' distortion coefficients.
+const LENS_K: [f32; 2] = [0.441, 0.156];
+/// The lens's r at a half's left and right edges (its field of view's tangent there).
+const LENS_REACH: f32 = 0.8;
+
+impl Lens {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Lens {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("lens"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("lens.wgsl").into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("lens"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(16),
+                    },
+                ),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("lens"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("lens"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("lens"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lens"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Lens {
+            pipeline,
+            layout,
+            sampler,
+            uniform,
+            format,
+            texture: None,
+        }
+    }
+
+    /// The texture to draw the halves into, `width × height`.
+    fn view(&mut self, device: &wgpu::Device, width: u32, height: u32) -> &wgpu::TextureView {
+        if !matches!(&self.texture, Some((w, h, ..)) if (*w, *h) == (width, height)) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("lens"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("lens"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.uniform.as_entire_binding(),
+                    },
+                ],
+            });
+            self.texture = Some((width, height, view, bind_group));
+        }
+        &self.texture.as_ref().unwrap().2
+    }
+
+    /// The halves drawn into the texture, bent into `target`.
+    fn apply(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, target: &Target<'_>) {
+        let Some((_, _, _, bind_group)) = &self.texture else {
+            return;
+        };
+        let aspect = target.width as f32 / 2.0 / target.height.max(1) as f32;
+        let u = [aspect, LENS_K[0], LENS_K[1], LENS_REACH];
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("lens"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_pipeline(&self.pipeline);
+        rp.set_bind_group(0, bind_group, &[]);
+        rp.draw(0..3, 0..1);
+    }
 }
 
 /// The pipeline for a picture over the game's place ([`Renderer::draw_image`]), and its texture
@@ -481,6 +659,7 @@ impl Renderer {
             smooth: false,
             gray: false,
             overlay: Overlay::new(device, format),
+            lens: Lens::new(device, format),
             image: Picture::new(device, format),
         }
     }
@@ -552,7 +731,8 @@ impl Renderer {
 
     /// Draws the prepared frame into the target (cleared to black around the pictures).
     pub fn draw(
-        &self,
+        &mut self,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &Target<'_>,
@@ -606,10 +786,17 @@ impl Renderer {
                 bytemuck::bytes_of(&pass),
             );
         }
+        // Cardboard: the halves into the lens's texture first, then bent into the target.
+        let cardboard = view == View::SideBySide;
+        let into = if cardboard {
+            self.lens.view(device, target.width, target.height).clone()
+        } else {
+            target.view.clone()
+        };
         let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("layers"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target.view,
+                view: &into,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -628,6 +815,10 @@ impl Renderer {
             rp.set_bind_group(0, &self.bind_group, &[(i as u64 * PASS_STRIDE) as u32]);
             rp.set_viewport(p.x + column * p.w, p.y, p.w, p.h, 0.0, 1.0);
             rp.draw(0..6, 0..self.count);
+        }
+        drop(rp);
+        if cardboard {
+            self.lens.apply(queue, encoder, target);
         }
     }
 

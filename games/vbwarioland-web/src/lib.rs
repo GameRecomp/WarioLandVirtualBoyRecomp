@@ -310,8 +310,14 @@ impl Player {
             tilt: [tilt_x, tilt_y],
             depth: self.depth,
         };
-        self.renderer
-            .draw(&self.queue, &mut enc, &target, self.view, camera);
+        self.renderer.draw(
+            &self.device,
+            &self.queue,
+            &mut enc,
+            &target,
+            self.view,
+            camera,
+        );
         self.queue.submit([enc.finish()]);
         self.queue.present(texture);
     }

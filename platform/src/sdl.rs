@@ -723,8 +723,14 @@ impl Window {
             tilt: self.tilt.get(),
             depth: self.depth,
         };
-        self.renderer
-            .draw(&self.queue, &mut encoder, &target, self.view, camera);
+        self.renderer.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &target,
+            self.view,
+            camera,
+        );
         if let Some(px) = self.overlay() {
             self.renderer.draw_image(
                 &self.device,

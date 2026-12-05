@@ -53,6 +53,12 @@ fragment shader reads the atlas texel for texel (`textureLoad`, no filtering) an
 a uniform holds the shift a parallax unit causes and the eye mask. The pictures keep their proportions in the
 target (black around them), or whole multiples (`integer_scale`).
 
+**Cardboard** (`view = cardboard`): both eyes side by side, each in its half. A Cardboard viewer's lenses
+bend lines outwards (pincushion), so the renderer draws the halves into a texture first and then bends
+each half inwards around its middle (`lens.wgsl`, barrel): a point at distance r takes the picture from
+r·(1 + 0.441·r² + 0.156·r⁴), the first Cardboard's coefficients, with r = 0.8 at a half's side edges;
+beyond the picture it is black.
+
 **Smoothing** (`smooth`, on by default; off: squares, the original): the fragment shader enlarges the texels by OmniScale
 (SameBoy's shader, through WarioLand3Recomp's Rust port; its notice in `LICENSES/OmniScale.txt`) instead of
 drawing squares. Each output pixel looks at its texel and the eight around it from the nearest corner, in the

@@ -328,7 +328,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       parallax; the old names read too, right eye and cross-eyed no longer offered) and `palette = color |
       red | gray` (black and white in the renderer, at once; colour needs the pack at the start), in the
       window, its menu, the command line and the browser; the browser's start page always takes the
-      colour pack (no choice there). Cardboard draws no lens correction **(open)**
+      colour pack (no choice there). Cardboard corrects for the viewer's lenses: the halves drawn into
+      a texture, then bent inwards around each half's middle (`lens.wgsl`, the first Cardboard's
+      coefficients 0.441 and 0.156, r = 0.8 at a half's side edges); not tried in a viewer
 - [x] Developer lines in the menu (`developer`, off), as WarioLand3Recomp's developer page: SET COINS and
       SET LIVES in the game being played (WRAM and the file in the save, `vbwlsave::live_edit`; an
       in-game test sees the game keep them and save them), in the window and the browser

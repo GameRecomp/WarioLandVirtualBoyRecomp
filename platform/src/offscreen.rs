@@ -110,7 +110,7 @@ pub fn draw_to_pixels(
         width: w,
         height: h,
     };
-    renderer.draw(queue, &mut enc, &target, view, camera);
+    renderer.draw(device, queue, &mut enc, &target, view, camera);
     renderer.draw_overlay(queue, &mut enc, &target, circles);
     if let Some((px, iw, ih)) = image {
         renderer.draw_image(device, queue, &mut enc, &target, view, px, (iw, ih));
