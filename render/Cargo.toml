@@ -10,8 +10,12 @@ publish.workspace = true
 
 [dependencies]
 rc-hw.workspace = true
-wgpu.workspace = true
 bytemuck.workspace = true
+
+# The renderer itself: everywhere but the Nintendo Switch, for which wgpu has no backend (its
+# window draws with SDL's renderer, rc_platform::screen).
+[target.'cfg(not(target_os = "horizon"))'.dependencies]
+wgpu.workspace = true
 ab_glyph.workspace = true
 
 [dev-dependencies]

@@ -119,7 +119,10 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
         .ok_or_else(|| "the code blob is cut short".to_string())
 }
 
-#[cfg(all(target_arch = "aarch64", not(target_family = "wasm")))]
+#[cfg(all(
+    target_arch = "aarch64",
+    not(any(target_family = "wasm", target_os = "horizon"))
+))]
 fn flush_instruction_cache(start: *const u8, len: usize) {
     // ARM64 keeps instruction and data caches apart: clean, then invalidate, every line.
     let line = 4usize;
@@ -141,7 +144,7 @@ fn flush_instruction_cache(start: *const u8, len: usize) {
     }
 }
 
-#[cfg(not(any(target_arch = "aarch64", target_family = "wasm")))]
+#[cfg(not(any(target_arch = "aarch64", target_family = "wasm", target_os = "horizon")))]
 fn flush_instruction_cache(_: *const u8, _: usize) {}
 
 /// A blob's header checked for this machine and ROM: (functions, blocks, code offset, code size).
@@ -205,7 +208,7 @@ fn entries(
 
 /// The dispatch table of a blob for this machine and `rom_len` bytes of ROM, the code copied into
 /// executable memory.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "horizon")))]
 pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
     let (nf, nb, code_at, code_size) = header(b, rom_len)?;
     let code = &b[code_at..code_at + code_size];
@@ -217,16 +220,25 @@ pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
     Ok(Lifted::with_code(rom_len, &e, Some(Box::new(map))))
 }
 
-/// A blob that is executable where it is, for good (iOS: in the program's own code section,
-/// signed with it): run in place, nothing copied or mapped. The code is position independent.
+/// The Switch gives homebrew no memory it may make executable: code comes only from the
+/// program's own section ([`load_in_place`]).
+#[cfg(target_os = "horizon")]
+pub fn load(b: &[u8], rom_len: usize) -> Result<Lifted, String> {
+    header(b, rom_len)?;
+    Err("no executable memory on this system: the code must be inside the program".into())
+}
+
+/// A blob that is executable where it is, for good (iOS and the Switch: in the program's own
+/// code section, signed with it or mapped executable with it): run in place, nothing copied or
+/// mapped. The code is position independent.
 pub fn load_in_place(b: &'static [u8], rom_len: usize) -> Result<Lifted, String> {
     let (nf, nb, code_at, code_size) = header(b, rom_len)?;
     let e = entries(b, nf, nb, b[code_at..].as_ptr(), code_size)?;
     Ok(Lifted::with_code(rom_len, &e, None))
 }
 
-/// The program's code section (iOS, `rc_convert::macho`): its directory names each blob by its
-/// target; the blob for `target`, if the converter put one there.
+/// The program's code section (iOS and the Switch, `rc_convert::section`): its directory names
+/// each blob by its target; the blob for `target`, if the converter put one there.
 pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8]> {
     const SECTION_MAGIC: &[u8; 8] = b"RCCODES\0";
     const ENTRY: usize = 72;
@@ -256,8 +268,8 @@ impl Machine {
         self.set_native_table(load(b, self.rom.len())?)
     }
 
-    /// Runs the native code in the program's own section (iOS) for this machine, if the converter
-    /// put one there.
+    /// Runs the native code in the program's own section (iOS, the Switch) for this machine, if the
+    /// converter put one there.
     pub fn set_native_in_place(&mut self, section: &'static [u8]) -> Result<usize, String> {
         let target = target_name().ok_or("this machine is no target")?;
         let b = section_blob(section, target).ok_or("no code in the program")?;

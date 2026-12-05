@@ -3,7 +3,7 @@
 //! the hardware's, pixel for pixel. Needs a GPU (or a software adapter); skipped without one.
 
 use super::*;
-use rc_hw::scene::{compose, compose_view, Eye};
+use rc_hw::scene::{compose, compose_view, Eye, Scene, ViewRect, EYE_W};
 
 fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance =
