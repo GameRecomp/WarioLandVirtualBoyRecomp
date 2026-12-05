@@ -3,28 +3,43 @@
 # The site's own pages in headless Firefox (pages.html): the start page's buttons (one per system
 # of platforms.json), a package for SYSTEM (default linux; a template from this machine's shell
 # build) from its button, then the player page started from "Play in this browser" and its
-# settings changed.
+# settings changed; then the player once more without WebGPU (wgpu on WebGL2, as in browsers that
+# have no WebGPU), until its picture is drawn.
 #   tools/web-test/pages [SYSTEM]
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 system=${1:-linux}
 work=target/web-test-pages
 rm -rf "$work"
-mkdir -p "$work/templates" "$work/out" "$work/profile"
+mkdir -p "$work/templates"
 work=$(cd "$work" && pwd)
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 cargo build -q --release -p rc-cli -p vbwarioland
 target/release/recomp template --system "$system" --shell target/release/vbwarioland \
     -o "$work/templates/template-$system.zip" > /dev/null
 PROFILE=${PROFILE:-release} tools/build-web "$work/site" "$work/templates" > /dev/null
-cp tools/web-test/firefox-user.js "$work/profile/user.js"
 rom=$(ls orig/*.vb | head -1)
-port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-python3 tools/web-test/serve.py "$work/site" "$work/out" $port &
-sleep 1
 enc() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
-url="http://127.0.0.1:$port/t/pages.html?system=$system&rom=/orig/$(enc "$(basename "$rom")")"
-firefox --headless --no-remote --profile "$work/profile" "$url" > "$work/firefox.log" 2>&1 &
-for _ in $(seq 600); do [ -f "$work/out/done" ] && break; sleep 1; done
-cat "$work/out/log" 2>/dev/null || echo "pages: no log"
-[ "$(cat "$work/out/result" 2>/dev/null)" = ok ] && echo "pages: ok" || { echo "pages: failed"; exit 1; }
+# One run of pages.html: NAME (its directory), the query's rest, the profile's extra preferences.
+run() {
+    local dir="$work/$1" query=$2 prefs=$3
+    mkdir -p "$dir/out" "$dir/profile"
+    { cat tools/web-test/firefox-user.js; printf '%s\n' "$prefs"; } > "$dir/profile/user.js"
+    local port
+    port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+    python3 tools/web-test/serve.py "$work/site" "$dir/out" "$port" &
+    local server=$!
+    sleep 1
+    local url="http://127.0.0.1:$port/t/pages.html?rom=/orig/$(enc "$(basename "$rom")")&$query"
+    firefox --headless --no-remote --profile "$dir/profile" "$url" > "$dir/firefox.log" 2>&1 &
+    local browser=$!
+    for _ in $(seq 600); do [ -f "$dir/out/done" ] && break; sleep 1; done
+    kill "$browser" "$server" 2>/dev/null || true
+    wait "$browser" "$server" 2>/dev/null || true
+    cat "$dir/out/log" 2>/dev/null || echo "pages ($1): no log"
+    [ "$(cat "$dir/out/result" 2>/dev/null)" = ok ]
+}
+ok=1
+run webgpu "system=$system" '' || ok=0
+run webgl2 "only=play" 'user_pref("dom.webgpu.enabled", false);' || ok=0
+[ $ok = 1 ] && echo "pages: ok" || { echo "pages: failed"; exit 1; }

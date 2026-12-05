@@ -21,6 +21,8 @@ const open = (url) => new Promise((resolve) => { f.onload = resolve; f.src = url
 const doc = () => f.contentDocument;
 const buttons = () => [...doc().querySelectorAll('#systems button')];
 let failed = false;
+// Thrown to end the run early (?only=play): not a failure.
+const STOP = Symbol('stop');
 const check = (ok, what) => { if (!ok) failed = true; return log(`${ok ? 'ok' : 'FAILED'}: ${what}`); };
 try {
   const d = await navigator.storage.getDirectory();
@@ -66,6 +68,36 @@ try {
   await until('the game started', () => doc().getElementById('start').hidden);
   await sleep(3000);
   await check(alerts.length === 0, `no error${alerts.length ? `: ${alerts.join('; ')}` : ''}`);
+  // The picture drawn: the canvas read right after the page's frame drew it (later the browser
+  // may have cleared it), its bright pixels counted (the first screen's text, which the slow
+  // software renderer of a headless browser may take some seconds to reach).
+  const bright = () => new Promise((resolve) => {
+    const win = f.contentWindow;
+    const canvas = doc().getElementById('screen');
+    const raf = win.requestAnimationFrame;
+    // No frame drawn (the page's loop stopped): none.
+    setTimeout(() => { win.requestAnimationFrame = raf; resolve(-1); }, 5000);
+    win.requestAnimationFrame = (cb) => raf.call(win, (t) => {
+      win.requestAnimationFrame = raf;
+      cb(t);
+      const c = document.createElement('canvas');
+      c.width = canvas.width; c.height = canvas.height;
+      const g = c.getContext('2d');
+      g.drawImage(canvas, 0, 0);
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 96) n++;
+      resolve(n);
+    });
+  });
+  let lit = 0;
+  for (let i = 0; i < 30 && lit <= 1000; i++) {
+    lit = await bright();
+    if (lit <= 1000) await sleep(1000);
+  }
+  await check(lit > 1000, `the picture drawn (${navigator.gpu ? 'WebGPU' : 'WebGL2'}): ${lit} bright pixels${alerts.length ? `; ${alerts.join('; ')}` : ''}`);
+  // WebGL2 (tools/web-test/pages runs the player again without WebGPU): this far.
+  if (q.get('only') === 'play') throw STOP;
   doc().getElementById('settings-open').click();
   await check(doc().getElementById('settings').open, 'the settings open');
   const view = doc().querySelector('#settings select[name=view]');
@@ -174,7 +206,7 @@ try {
   await reloaded2;
   const kept2 = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
   await check(kept2.palette === 'gray', `black and white kept, the page started again: ${kept2.palette}`);
-} catch (e) { failed = true; await log(`error: ${e}`); }
+} catch (e) { if (e !== STOP) { failed = true; await log(`error: ${e}`); } }
 await post('result', failed ? 'failed' : 'ok');
 await post('done', 'ok');
 </script></body></html>
