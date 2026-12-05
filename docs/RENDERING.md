@@ -192,7 +192,9 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
   takes backgrounds across the screen that have no plane, do not scroll (their source is where they
   are shown) and lie beside the level's rows for such pictures, and moves them to the view's middle.
   Objects stay where they are: in a level the status bar has none, and what reaches into its rows is
-  the level's (Wario sinking into the ground).
+  the level's below its ground (Wario stuck in it as a level starts). On the screen the bar's glyphs
+  hide such parts where they happen to lie (its ground is transparent); moved to the view's middle
+  they would not, so in a wider view of a level the bar's rows show no objects.
 - The view a frame shows is the one its pictures were drawn for (the VIP draws a frame ahead of the
   one shown), so the pictures and the view never disagree by a frame.
 

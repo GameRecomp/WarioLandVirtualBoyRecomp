@@ -657,10 +657,12 @@ pub struct Vip {
     pub draw_time: std::time::Duration,
     /// A view wider than the screen, set by the host before each frame (not the original).
     pub wide: Wide,
-    /// In a wider view, the BG maps of the pictures that stay in its middle in the frame being
-    /// drawn ([`Vip::fixed_pictures`]). Objects never move with them: in a level the status bar
-    /// has none, and what reaches into its rows is the level's (Wario sinking into the ground).
-    fixed: Vec<u8>,
+    /// In a wider view, the pictures that stay in its middle in the frame being drawn: BG map and
+    /// rows ([`Vip::fixed_pictures`]). Objects do not move with them (in a level the status bar
+    /// has none); what reaches into their rows is the level's below its ground (Wario stuck in
+    /// it), which the bar hides where it happens to have a glyph on the screen: in the view those
+    /// rows show no objects.
+    fixed: Vec<(u8, i32, i32)>,
 }
 
 crate::state_of! {
@@ -1470,7 +1472,7 @@ impl Vip {
             };
             quads.push((q, start, iw, ih));
         }
-        if mode < 2 && self.fixed.iter().any(|&f| u16::from(f) == head & 15) {
+        if mode < 2 && self.fixed.iter().any(|f| u16::from(f.0) == head & 15) {
             let dx = self.wide.fixed_shift() as i16;
             for q in &mut quads {
                 q.0.x += dx;
@@ -1557,7 +1559,7 @@ impl Vip {
     /// moves off it at the level's sides (a status bar): backgrounds across the screen without a
     /// plane that do not scroll (their source is where they are shown) and lie beside the rows of
     /// the worlds that have one.
-    fn fixed_pictures(&self) -> Vec<u8> {
+    fn fixed_pictures(&self) -> Vec<(u8, i32, i32)> {
         if !self.wide.level || !self.wide.view.is_wide() {
             return Vec::new();
         }
@@ -1592,7 +1594,7 @@ impl Vip {
         }
         candidates
             .retain(|&(_, top, bottom)| level_rows.iter().all(|&(t, b)| b <= top || bottom <= t));
-        candidates.into_iter().map(|c| c.0).collect()
+        candidates
     }
 
     fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
@@ -1633,6 +1635,14 @@ impl Vip {
             }
             if !any {
                 continue;
+            }
+            // The layer's copy without the rows of pictures that stay in the view's middle.
+            let mut shown = tile;
+            for (y, row) in shown.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                let sy = jy + y as i32;
+                if self.fixed.iter().any(|f| (f.1..f.2).contains(&sy)) {
+                    row.fill(0);
+                }
             }
             for (side, on) in [(Side::Left, lon), (Side::Right, ron)] {
                 if !on {
@@ -1680,7 +1690,9 @@ impl Vip {
                     world,
                     ..Quad::default()
                 };
-                layers.add_object(&tile, q);
+                if shown.iter().any(|&t| t != 0) {
+                    layers.add_object(&shown, q);
+                }
             }
         }
     }

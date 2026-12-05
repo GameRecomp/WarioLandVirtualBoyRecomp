@@ -269,7 +269,9 @@ screen as WarioLand3Recomp's M6c:
       (`0xFFF96798`).
   In the lifted and native code all these limits are constants.
 - **No objects in the status bar's rows in a level**: the status bar is a background only; objects in
-  its rows are the level's (Wario sinking into the ground).
+  its rows are the level's (Wario sinking into the ground; as the first level starts after the intro
+  he drops in and sticks in the ground, his legs in the bar's rows). The bar's ground is transparent
+  (pixel 0); its glyphs' cells are opaque and hide what lies under them.
 - The background is black (`BKCOL` 0), so where a wider view has nothing, black is the original's look.
 
 ## Open questions (docs/PLAN.md)

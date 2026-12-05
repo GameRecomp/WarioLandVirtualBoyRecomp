@@ -627,6 +627,15 @@ impl Objects {
         if margin == self.margin && m.immediates().len() == want {
             return;
         }
+        if margin != self.margin {
+            match width.filter(|_| margin > 0) {
+                Some(w) => eprintln!(
+                    "wide view: {w} pixels; objects made and kept {} pixels further out",
+                    (margin + 1) / 2
+                ),
+                None => eprintln!("wide view: off (the screen's shape)"),
+            }
+        }
         self.margin = margin;
         let list: Vec<(u32, i32)> = if margin == 0 {
             Vec::new()
