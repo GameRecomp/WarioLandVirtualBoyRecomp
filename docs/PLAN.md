@@ -331,6 +331,10 @@ original's picture unchanged in the middle, the game's state only read.
       replaces their immediates (`Machine::set_immediates`, the functions holding them interpreted),
       `wide::Objects`; held by a test (made 96 pixels further out, drawn beyond the screen); objects
       no longer move with the status bar
+- [x] The other pairs of limits looked at (RESEARCH.md): kinds that end themselves, wake up or turn
+      round by their place on the screen, the room's sprites and a breaking block's animation moved
+      out too; the ring's writes (wrongly moved before) and the wrap left as they are
+- [ ] The limits of screens that do not scroll (boss stages, bonus games?) **(open)**
 - [ ] A whole playthrough looked at in a wide view
 
 ### M7 – Converter and native platforms

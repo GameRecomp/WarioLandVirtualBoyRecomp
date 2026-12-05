@@ -179,8 +179,11 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
 - **Objects as far as the view reaches** (`wide::Objects`, a change to the game, as
   WarioLand3Recomp's): the game makes its enemies 80 pixels beyond the screen, ends them 97 behind it
   and draws them only while their place is on the screen (RESEARCH.md, "Wider views"). With a wider
-  view these limits are moved out: making and keeping by half the view's extra width (rounded up to
-  the game's blocks), so they keep their distance to the view's sides; drawing by all of it. The
+  view these limits are moved out (52 of them, `wide::LIMITS`): making, keeping, turning round and
+  waking up by half the view's extra width (rounded up to the game's blocks), so they keep their
+  distance to the view's sides; drawing by all of it. Not moved: the writes into the BG map's ring
+  (it holds only 512 pixels), Wario's wrap round a screen, and the limits of screens that do not
+  scroll (RESEARCH.md). The
   runtime replaces the immediates of those instructions (`Machine::set_immediates`), and the
   functions that hold them run on the interpreter (lifted and native code have the original's built
   in): about 240 more instructions interpreted a frame. With the original's view nothing is replaced.

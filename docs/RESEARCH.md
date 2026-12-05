@@ -242,10 +242,31 @@ screen as WarioLand3Recomp's M6c:
     128 at most, made into the OAM buffer at `0x0500C19C` by `0xFFFC1C20` and copied to the VIP) only
     while its place on the screen lies from -7 to 383 (and -7 to 223 down): sprites cut at the
     screen's edge. Parts of a sprite are cut by y only.
-  - Some kinds end themselves off the screen by their own measure (`0xFFF5A160`, `0xFFF5A30E`,
-    `0xFFF5A406`, `0xFFF5A86A`, `0xFFF5A8E8`, `0xFFFB2E44`, `0xFFFB2FC8`: -16/400 or -32/416;
-    `0xFFF82C3E`: -32/511 with the copy). Other pairs of such limits in the code compare places not
-    taken from the camera there **(open)**.
+  - The other pairs of limits around the screen, each looked at in its code and counted as it ran
+    (the first level and a stage up and down from every save point):
+    - *An object's place on the screen*: each object's halfword at +14 is x minus the camera, set
+      in the objects' main loop (`0xFFF82D94`). Kinds end themselves beyond -16/400 or -32/416
+      (`0xFFFB2E44`, `0xFFFB2FC8`, `0xFFFBAFAE`, `0xFFF725D2`), one wakes up within -32/511
+      (`0xFFF82C3E`, with the copy), one kind turns round 64 pixels beyond the screen
+      (`0xFFFB7732`/`0xFFFB7802`, the same at `0xFFFB810A` and `0xFFFB90FA`).
+    - *Sprites drawn by the room's code*: up to 10 from a list, only while on the screen from -32 to
+      416 (`0xFFF527F2`, `0xFFF52950`, run in every level); a sprite at a fixed place of the level
+      (`0xFFF5A160`, -16/400).
+    - *A breaking block*: on the screen its animation is an object (`0xFFF5A35A`, `0xFFF5A406`,
+      -32/416), else the block changes at once; and the BG map's ring is written only for cells
+      on the screen from -32 to 416 (`0xFFF5A86A`, `0xFFF5A8E8`; with the second camera at
+      `0x05002E4E`, `0xFFF5A966`). Those must stay: the ring holds 512 pixels, so a cell further
+      out would land on a column the screen shows.
+    - *A wrap*: outside the modes 8, 10 and 12, Wario (his place on the screen at `0x0500101A`)
+      leaving it left beyond -10 comes in at 394 and back (`0xFFF328BC`); in a scrolling level the
+      camera keeps him far from both. Seen running, never wrapping.
+    - *Places on a screen that does not scroll*: objects moved 4 pixels a frame and ended beyond
+      -10/394 (`0xFFFB275A`), ended beyond -10/390 and -10/234 (`0xFFFB16A4`), held within -24/407
+      (`0xFFFD1E64`), -32/415 (`0xFFFD76DE`, `0xFFFD8B9E`, `0xFFFDA96A`, `0xFFFDFB42`) or checked
+      against -16/399 (`0xFFFDE6F4`): none ran in the stages played **(open: the boss stages, the
+      bonus games?)**.
+    - *Not a limit*: a table indexed by x from -64 to 447 (`0xFFF9AAA6`), a choice by place
+      (`0xFFF96798`).
   In the lifted and native code all these limits are constants.
 - **No objects in the status bar's rows in a level**: the status bar is a background only; objects in
   its rows are the level's (Wario sinking into the ground).
