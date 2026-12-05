@@ -71,6 +71,61 @@ pub struct Machine {
     /// `RC_WATCH`: loads and stores in this WRAM range (offsets), logged as [`SramAccess`] (for
     /// research; native code reaches WRAM without it, so with the interpreter or lifted code).
     pub wram_watch: Option<(std::ops::Range<usize>, Vec<SramAccess>)>,
+    /// WRAM a game module reads as an interrupt is taken ([`IrqPeek`]).
+    pub irq_peek: Option<IrqPeek>,
+}
+
+/// Bytes of WRAM a game module wants to see as an interrupt of `level` is taken, before its
+/// handler runs: requests the game leaves for the handler, which clears them again (Virtual Boy
+/// Wario Land's sound effects, for its rumble). Interrupts are taken by the runtime in every back
+/// end, so the interpreter, lifted Rust, native code and WebAssembly see the same; nothing is
+/// changed.
+#[derive(Debug, Clone, Default)]
+pub struct IrqPeek {
+    pub level: u8,
+    /// WRAM offsets.
+    pub wram: std::ops::Range<usize>,
+    /// The bytes of `wram` that were not 0 at each such interrupt since the game module last took
+    /// them: (offset, value).
+    pub seen: Vec<(usize, u8)>,
+}
+
+impl IrqPeek {
+    /// More between two looks are dropped.
+    pub const MOST: usize = 256;
+}
+
+/// VRAM a rewind keeps (crate::rewind): all but the four frame buffers, which the VIP draws
+/// again in the frame run before the one shown.
+const KEPT_VRAM: [std::ops::Range<usize>; 4] = [
+    0x6000..0x8000,
+    0xe000..0x1_0000,
+    0x1_6000..0x1_8000,
+    0x1_e000..0x4_0000,
+];
+
+/// The machine's state but its memory ([`Machine::memory`]), for a rewind (crate::rewind).
+#[derive(Clone)]
+pub struct MachineState {
+    cpu: Cpu,
+    vip: rc_hw::vip::VipState,
+    vsu: Vsu,
+    timer: Timer,
+    pad: Pad,
+    regs: [u8; 4],
+    halted: bool,
+    irq_check: bool,
+    fatal: bool,
+    synced: u64,
+    tick_at: u64,
+    next_event: u64,
+}
+
+impl MachineState {
+    /// The buttons held in the frame run from this state.
+    pub fn keys(&self) -> u16 {
+        self.pad.held
+    }
 }
 
 impl Machine {
@@ -113,6 +168,7 @@ impl Machine {
             exceptions: 0,
             sram_log: None,
             wram_watch: None,
+            irq_peek: None,
         };
         m.schedule();
         m
@@ -127,7 +183,76 @@ impl Machine {
         fresh.skip_idle = self.skip_idle;
         std::mem::swap(&mut fresh.vip.colors, &mut self.vip.colors);
         fresh.vsu.music = self.vsu.music.as_ref().map(|_| Default::default());
+        fresh.vip.blend_flicker = self.vip.blend_flicker;
+        fresh.irq_peek = self.irq_peek.take().map(|mut p| {
+            p.seen.clear();
+            p
+        });
         *self = fresh;
+    }
+
+    // ---- state (rewind) ----
+
+    /// Everything a frame run from here depends on but the memory ([`Machine::memory`]).
+    pub fn state(&self) -> MachineState {
+        MachineState {
+            cpu: self.cpu.clone(),
+            vip: self.vip.state(),
+            vsu: self.vsu.state(),
+            timer: self.timer.clone(),
+            pad: self.pad.clone(),
+            regs: [self.wcr, self.ccr, self.ccsr, self.cdtr],
+            halted: self.halted,
+            irq_check: self.irq_check,
+            fatal: self.fatal,
+            synced: self.synced,
+            tick_at: self.tick_at,
+            next_event: self.next_event,
+        }
+    }
+
+    /// The memory a rewind keeps, into `out`: VRAM but the frame buffers, WRAM and the cartridge
+    /// RAM, one after the other.
+    pub fn memory(&self, out: &mut Vec<u8>) {
+        out.clear();
+        for r in KEPT_VRAM {
+            out.extend_from_slice(&self.vip.vram[r]);
+        }
+        out.extend_from_slice(&self.wram);
+        out.extend_from_slice(&self.sram);
+    }
+
+    /// Back to a [`Machine::state`] and a [`Machine::memory`] taken together. The statistics,
+    /// the settings and whether the cartridge RAM waits to be saved stay.
+    pub fn set_state(&mut self, s: &MachineState, memory: &[u8]) {
+        self.cpu = s.cpu.clone();
+        self.vsu.set_state(&s.vsu);
+        self.timer = s.timer.clone();
+        self.pad = s.pad.clone();
+        [self.wcr, self.ccr, self.ccsr, self.cdtr] = s.regs;
+        self.halted = s.halted;
+        self.irq_check = s.irq_check;
+        self.fatal = s.fatal;
+        self.synced = s.synced;
+        self.tick_at = s.tick_at;
+        self.next_event = s.next_event;
+        let mut at = 0;
+        let mut take = |n: usize| {
+            let part = &memory[at..at + n];
+            at += n;
+            part
+        };
+        for r in KEPT_VRAM {
+            let n = r.len();
+            self.vip.vram[r].copy_from_slice(take(n));
+        }
+        self.wram.copy_from_slice(take(WRAM_SIZE));
+        self.sram.copy_from_slice(take(SRAM_SIZE));
+        self.vip.set_state(&s.vip);
+        self.spin.forget();
+        if let Some(p) = &mut self.irq_peek {
+            p.seen.clear();
+        }
     }
 
     // ---- memory ----
@@ -348,6 +473,14 @@ impl Machine {
             || (p & psw::I_MASK) >> psw::I_SHIFT > u32::from(level)
         {
             return;
+        }
+        if let Some(peek) = self.irq_peek.as_mut().filter(|p| p.level == level) {
+            for o in peek.wram.clone() {
+                let v = self.wram[o & (WRAM_SIZE - 1)];
+                if v != 0 && peek.seen.len() < IrqPeek::MOST {
+                    peek.seen.push((o, v));
+                }
+            }
         }
         let code = 0xfe00 + u16::from(level) * 0x10;
         let restore = self.cpu.pc;

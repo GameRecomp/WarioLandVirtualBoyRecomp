@@ -8,6 +8,7 @@ pub mod interp;
 pub mod lifted;
 pub mod machine;
 pub mod native;
+pub mod rewind;
 pub use rc_discover::trace;
 
 pub use lifted::LiftedFn;

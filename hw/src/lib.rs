@@ -13,6 +13,30 @@ pub mod timer;
 pub mod vip;
 pub mod vsu;
 
+/// A struct of some of another's fields, with the ways between them: the part of a unit's state a
+/// rewind keeps (docs/ARCHITECTURE.md, "Rewind"), without its memory and what it produces for the
+/// host. `save` copies the fields out, `load` puts them back. (As WarioLand3Recomp's.)
+#[macro_export]
+macro_rules! state_of {
+    ($(#[$m:meta])* $vis:vis struct $name:ident of $outer:ty { $($f:ident: $t:ty,)* }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone)]
+        $vis struct $name {
+            $($f: $t,)*
+        }
+
+        impl $name {
+            fn save(o: &$outer) -> $name {
+                $name { $($f: o.$f.clone(),)* }
+            }
+
+            fn load(&self, o: &mut $outer) {
+                $(o.$f = self.$f.clone();)*
+            }
+        }
+    };
+}
+
 /// The keypad as the hardware reports it (`SDHR`:`SDLR`), one bit per button.
 pub mod keypad {
     /// Low battery (never set by us).

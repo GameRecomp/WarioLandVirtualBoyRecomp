@@ -44,6 +44,16 @@ pub struct Spin {
     pub skipped: u64,
 }
 
+impl Spin {
+    /// Forgets the last pass (a rewind put an earlier state back): the next loop is looked at
+    /// anew, as after any other branch. The bodies checked stay known.
+    pub fn forget(&mut self) {
+        self.at = 0;
+        self.counted.clear();
+        self.grew = None;
+    }
+}
+
 /// What a loop body that may be skipped is.
 #[derive(Debug, Clone, Default)]
 struct Body {

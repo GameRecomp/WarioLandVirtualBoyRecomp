@@ -601,6 +601,55 @@ pub struct Vip {
     pub draw_time: std::time::Duration,
 }
 
+crate::state_of! {
+    /// The VIP's state for a rewind: its registers and timing, not its memory (the caller keeps
+    /// VRAM) nor what it drew from it (the layers, their colours, the flicker's memory: the next
+    /// frames draw them again).
+    pub struct VipState of Vip {
+        intpnd: u16,
+        intenb: u16,
+        disp: bool,
+        re: bool,
+        synce: bool,
+        lock: bool,
+        brt: [u8; 3],
+        rest: u8,
+        frmcyc: u8,
+        xpen: bool,
+        sbcmp: u8,
+        spt: [u16; 4],
+        gplt: [u8; 4],
+        jplt: [u8; 4],
+        bkcol: u8,
+        pos: u32,
+        game_count: u8,
+        draw_buf: usize,
+        drawing: bool,
+        draw_cycles: u32,
+        sbcount: u8,
+        disp_buf: usize,
+        fclk: bool,
+        dpbsy: u8,
+        cpu_wrote: [bool; 2],
+        frame_done: bool,
+        peak: [u32; 4],
+    }
+}
+
+impl Vip {
+    /// Its state for a rewind ([`VipState`]).
+    pub fn state(&self) -> VipState {
+        VipState::save(self)
+    }
+
+    /// Back to a state [`Vip::state`] took, with VRAM as it was then put back by the caller:
+    /// every character is looked at again for its colours.
+    pub fn set_state(&mut self, s: &VipState) {
+        s.load(self);
+        self.chr_written.fill(true);
+    }
+}
+
 impl Default for Vip {
     fn default() -> Vip {
         Vip {

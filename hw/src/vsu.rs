@@ -52,6 +52,7 @@ struct Channel {
     noise_out: u8,
 }
 
+#[derive(Clone)]
 pub struct Vsu {
     channels: [Channel; 6],
     /// Five waves of 32 samples.
@@ -314,6 +315,37 @@ impl Vsu {
     }
 
     /// The samples made since the last call (interleaved stereo at [`RATE`]).
+    /// Its state for a rewind: everything (the notes' decoder too) but the samples not taken yet.
+    pub fn state(&self) -> Vsu {
+        Vsu {
+            channels: self.channels.clone(),
+            waves: self.waves,
+            modulation: self.modulation,
+            pending: self.pending,
+            out: Vec::new(),
+            filter: self.filter,
+            music: self.music.clone(),
+        }
+    }
+
+    /// Back to a state [`Vsu::state`] took; the samples not taken yet stay, and so does whether
+    /// the notes are read (`music = instruments` may have changed since).
+    pub fn set_state(&mut self, s: &Vsu) {
+        let out = std::mem::take(&mut self.out);
+        let music = self.music.is_some();
+        *self = s.state();
+        self.out = out;
+        // The notes read but not taken belong to the time left behind.
+        if let Some(m) = &mut self.music {
+            m.take();
+        }
+        match (music, &self.music) {
+            (false, Some(_)) => self.music = None,
+            (true, None) => self.music = Some(Default::default()),
+            _ => {}
+        }
+    }
+
     pub fn take(&mut self, into: &mut Vec<i16>) {
         into.append(&mut self.out);
     }
