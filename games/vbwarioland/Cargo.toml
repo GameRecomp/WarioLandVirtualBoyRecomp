@@ -40,6 +40,8 @@ vbwarioland-shard-06 = { path = "lifted/shard06" }
 vbwarioland-shard-07 = { path = "lifted/shard07" }
 rc-render.workspace = true
 rc-platform.workspace = true
+# The JSON save (VBWarioLand.json).
+vbwarioland-save = { path = "../vbwarioland-save" }
 
 # Not the workspace's lints: `SDL_main` (Android) needs `no_mangle`, which `forbid` would refuse.
 [lints.rust]

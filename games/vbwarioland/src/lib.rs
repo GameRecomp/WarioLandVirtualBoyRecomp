@@ -439,14 +439,18 @@ fn run() -> Result<(), String> {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
     }
-    let save = rc_platform::user_dir().join(format!("{}.sav", hit.game.game.stem));
     let saving = !args.headless || std::env::var_os("RC_USER_DIR").is_some();
     // Headless runs neither read nor write the player's save unless RC_USER_DIR says where.
-    if let Some(b) = saving.then(|| std::fs::read(&save).ok()).flatten() {
-        let n = b.len().min(machine.sram.len());
-        machine.sram[..n].copy_from_slice(&b[..n]);
-        eprintln!("save: {}", save.display());
-    }
+    let mut save = if saving {
+        let (file, loaded) = SaveFile::open(&rc_platform::user_dir(), &hit.game.game.stem)?;
+        if let Some(b) = loaded {
+            let n = b.len().min(machine.sram.len());
+            machine.sram[..n].copy_from_slice(&b[..n]);
+        }
+        Some(file)
+    } else {
+        None
+    };
     let script = Script::from_env()?;
     let mut offscreen = None;
     let trace = |t: &str| std::env::var("RC_TRACE").is_ok_and(|v| v.split(',').any(|x| x == t));
@@ -549,16 +553,18 @@ fn run() -> Result<(), String> {
             machine.sram_dirty = false;
             written_at = Some(frame);
         }
-        if saving && written_at.is_some_and(|f| frame >= f + 50) {
+        if written_at.is_some_and(|f| frame >= f + 50) {
             written_at = None;
-            write_save(&save, &machine.sram);
+            if let Some(s) = &mut save {
+                s.write(&machine.sram);
+            }
         }
         if input.quit || (args.frames != 0 && frame >= args.frames) {
             break;
         }
     }
-    if saving && written_at.is_some() {
-        write_save(&save, &machine.sram);
+    if let (Some(s), Some(_)) = (&mut save, written_at) {
+        s.write(&machine.sram);
     }
     if check_layers {
         eprintln!(
@@ -719,12 +725,81 @@ fn render_shot(
     Err(format!("{path}: RC_RENDER_SHOT needs the window feature"))
 }
 
-fn write_save(path: &Path, sram: &[u8]) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
+/// The cartridge RAM kept as `<user dir>/<stem>.json` (`vbwlsave::json`, docs/SAVES.md): every
+/// value the game keeps by name, and what the original cannot keep (when, how often, how long).
+/// Without it the raw 64 KiB of `<stem>.sav` are read, as older shells and other programs write
+/// them; that file is never written again.
+struct SaveFile {
+    json: PathBuf,
+    extra: vbwlsave::json::Extra,
+    /// The time played before this run, and when it started.
+    play_before: u64,
+    started: std::time::Instant,
+}
+
+impl SaveFile {
+    /// The save file in `dir` and the cartridge RAM it holds (none: the game starts empty). A JSON
+    /// save that cannot be read stops the game here, before a save could replace it.
+    fn open(dir: &Path, stem: &str) -> Result<(SaveFile, Option<Vec<u8>>), String> {
+        let json = dir.join(format!("{stem}.json"));
+        let mut extra = vbwlsave::json::Extra::default();
+        let loaded = match std::fs::read_to_string(&json) {
+            Ok(text) => {
+                let (save, e) = vbwlsave::json::from_json(&text).map_err(|e| {
+                    format!(
+                        "{}: {e} (mend it, or move it away to start again)",
+                        json.display()
+                    )
+                })?;
+                eprintln!("save: {}", json.display());
+                extra = e;
+                Some(save.bytes)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let sav = dir.join(format!("{stem}.sav"));
+                let bytes = std::fs::read(&sav).ok();
+                if bytes.is_some() {
+                    eprintln!(
+                        "save: {} read; the game saves into {}",
+                        sav.display(),
+                        json.display()
+                    );
+                }
+                bytes
+            }
+            Err(e) => return Err(format!("{}: {e}", json.display())),
+        };
+        Ok((
+            SaveFile {
+                json,
+                play_before: extra.play_seconds,
+                extra,
+                started: std::time::Instant::now(),
+            },
+            loaded,
+        ))
     }
-    if let Err(e) = std::fs::write(path, sram) {
-        eprintln!("save: {}: {e}", path.display());
+
+    fn write(&mut self, sram: &[u8]) {
+        let Ok(save) = vbwlsave::Save::parse(sram) else {
+            eprintln!("save: {} bytes of cartridge RAM: not saved", sram.len());
+            return;
+        };
+        let e = &mut self.extra;
+        e.play_seconds = self.play_before + self.started.elapsed().as_secs();
+        e.writes += 1;
+        e.written = Some(vbwlsave::json::now_utc());
+        e.program = Some(concat!("vbwarioland ", env!("CARGO_PKG_VERSION")).into());
+        let text = vbwlsave::json::to_json(&save, e);
+        if let Some(dir) = self.json.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Written beside and renamed, so a crash never leaves half a save.
+        let tmp = self.json.with_extension("json.tmp");
+        let ok = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.json));
+        if let Err(e) = ok {
+            eprintln!("save: {}: {e}", self.json.display());
+        }
     }
 }
 

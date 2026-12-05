@@ -146,10 +146,17 @@ pub struct Player {
     depth: f32,
     /// The scene changed since it was last given to the renderer.
     fresh: bool,
+    /// The JSON save's `extra` (kept as found, with when, how often and how long), the frames run
+    /// here, and the time played before this page.
+    extra: vbwlsave::json::Extra,
+    frames: u64,
+    play_before: u64,
 }
 
 /// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
-/// pack and the save when the page has them.
+/// pack and the save when the page has them (the JSON save, or the raw cartridge RAM an older page
+/// kept). A JSON save that cannot be read is an error: the page then stops rather than save over
+/// it.
 #[wasm_bindgen]
 pub async fn create(
     canvas: web_sys::HtmlCanvasElement,
@@ -213,9 +220,19 @@ pub async fn create(
         let pack = rc_colorpack::Pack::parse(bytes).map_err(err)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
     }
+    let mut extra = vbwlsave::json::Extra::default();
     if let Some(b) = save {
-        let n = b.len().min(machine.sram.len());
-        machine.sram[..n].copy_from_slice(&b[..n]);
+        let raw = if vbwlsave::json::is_json(&b) {
+            let text = String::from_utf8(b).map_err(err)?;
+            let (s, e) = vbwlsave::json::from_json(&text)
+                .map_err(|e| err(format!("the save (VBWarioLand.json): {e}")))?;
+            extra = e;
+            s.bytes
+        } else {
+            b
+        };
+        let n = raw.len().min(machine.sram.len());
+        machine.sram[..n].copy_from_slice(&raw[..n]);
     }
     Ok(Player {
         machine,
@@ -230,6 +247,9 @@ pub async fn create(
         view: View::Left,
         depth: 1.5,
         fresh: true,
+        play_before: extra.play_seconds,
+        extra,
+        frames: 0,
     })
 }
 
@@ -247,6 +267,7 @@ impl Player {
         self.machine.scene(&mut self.scene);
         self.machine.take_audio(&mut self.audio);
         self.fresh = true;
+        self.frames += 1;
     }
 
     /// Draws the latest frame into the canvas (`width × height` pixels) with the tilt (-1..1).
@@ -315,8 +336,38 @@ impl Player {
         self.depth = depth;
     }
 
-    /// The cartridge RAM when the game wrote it since the last call (the page stores it).
-    pub fn save(&mut self) -> Option<Vec<u8>> {
-        std::mem::take(&mut self.machine.sram_dirty).then(|| self.machine.sram.clone())
+    /// The save as `VBWarioLand.json` when the game wrote its cartridge RAM since the last call
+    /// (the page stores it), written at `now` (seconds since 1970).
+    pub fn save(&mut self, now: f64) -> Option<Vec<u8>> {
+        std::mem::take(&mut self.machine.sram_dirty).then(|| self.save_json(now))
     }
+
+    /// The save as it stands, as `VBWarioLand.json` (the page's "Export").
+    pub fn save_json(&mut self, now: f64) -> Vec<u8> {
+        let Ok(save) = vbwlsave::Save::parse(&self.machine.sram) else {
+            return Vec::new();
+        };
+        let e = &mut self.extra;
+        // 50 frames a second.
+        e.play_seconds = self.play_before + self.frames / 50;
+        e.writes += 1;
+        e.written = Some(vbwlsave::json::utc(now as u64));
+        e.program = Some(concat!("vbwarioland-web ", env!("CARGO_PKG_VERSION")).into());
+        vbwlsave::json::to_json(&save, e).into_bytes()
+    }
+}
+
+/// A save file the player gives (the JSON save, or 64 KiB of raw cartridge RAM from another
+/// program), checked and made into `VBWarioLand.json`; an error says what is wrong with it.
+#[wasm_bindgen]
+pub fn import_save(bytes: Vec<u8>, now: f64) -> Result<Vec<u8>, JsValue> {
+    let (save, mut extra) = if vbwlsave::json::is_json(&bytes) {
+        let text = String::from_utf8(bytes).map_err(err)?;
+        vbwlsave::json::from_json(&text).map_err(err)?
+    } else {
+        let s = vbwlsave::Save::parse(&bytes).map_err(err)?;
+        (s, vbwlsave::json::Extra::default())
+    };
+    extra.written = Some(vbwlsave::json::utc(now as u64));
+    Ok(vbwlsave::json::to_json(&save, &extra).into_bytes())
 }
