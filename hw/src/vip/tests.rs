@@ -255,9 +255,9 @@ fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
         eyes: eyes::BOTH,
         ..Quad::default()
     };
-    layers.add_object(&pic(2, 1), quad(20));
-    layers.add_object(&pic(2, 2), quad(28));
-    layers.add_object(&pic(1, 3), quad(36));
+    layers.add_object(&pic(2, 1), quad(20), 0);
+    layers.add_object(&pic(2, 2), quad(28), 0);
+    layers.add_object(&pic(1, 3), quad(36), 0);
     let colors = crate::colors::Colors::painting(1, [200, 100, 50]);
     layers.snapshot(&colors);
     let texels = |qi: usize| -> Vec<(usize, usize)> {

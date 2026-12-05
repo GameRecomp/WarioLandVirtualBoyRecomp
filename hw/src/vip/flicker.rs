@@ -191,7 +191,7 @@ mod tests {
             world,
             ..Quad::default()
         };
-        l.add_object(&pic, q(3, 100));
+        l.add_object(&pic, q(3, 100), 0);
         if with {
             l.add(&pic, 8, 8, q(5, 40));
         }

@@ -36,7 +36,8 @@ integer_scale = {integer_scale}
 # Sound volume, 0 to 100.
 volume = {volume}
 
-# The colours: color (the colour pack's, red where there is none), red (the original) or gray
+# The colours: color (the colour pack's; where it paints nothing, colours by depth and palette),
+# red (the original) or gray
 # (black and white). Between color and the others: at the next start.
 palette = {palette}
 

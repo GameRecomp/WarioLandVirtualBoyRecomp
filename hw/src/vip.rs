@@ -178,6 +178,8 @@ pub struct Layers {
     drawn: bool,
     /// Per quad: an object (a sprite's character), not a world.
     object: Vec<bool>,
+    /// Per quad: an object's palette (`JPLT` 0–3), for colours where a pack paints nothing.
+    palette: Vec<u8>,
     /// Per atlas texel of the quads, its colour from the pack when drawn ([`PAINTED`]):
     /// the game streams characters (a sprite's poses), so by the time the frame is shown a
     /// character may hold other bytes than the ones drawn.
@@ -191,6 +193,7 @@ impl Layers {
         self.rows = 0;
         self.quads.clear();
         self.object.clear();
+        self.palette.clear();
         self.shelf_x = 0;
         self.shelf_y = 0;
         self.shelf_h = 0;
@@ -242,6 +245,7 @@ impl Layers {
         q.h = h as u16;
         self.quads.push(q);
         self.object.push(false);
+        self.palette.push(0);
     }
 
     /// The pack's colours of every texel of the quads, as the characters are now.
@@ -269,12 +273,13 @@ impl Layers {
         self.paints.get(o).copied().unwrap_or(0)
     }
 
-    /// Adds an object's 8 × 8 picture.
-    fn add_object(&mut self, img: &[u32], q: Quad) {
+    /// Adds an object's 8 × 8 picture drawn with palette `palette`.
+    fn add_object(&mut self, img: &[u32], q: Quad, palette: u8) {
         let n = self.quads.len();
         self.add(img, 8, 8, q);
         if self.quads.len() > n {
             self.object[n] = true;
+            self.palette[n] = palette;
         }
     }
 }
@@ -1691,7 +1696,7 @@ impl Vip {
                     ..Quad::default()
                 };
                 if shown.iter().any(|&t| t != 0) {
-                    layers.add_object(&shown, q);
+                    layers.add_object(&shown, q, (attr >> 14) as u8);
                 }
             }
         }
@@ -1786,18 +1791,17 @@ impl Vip {
         let rows = layers.rows;
         let atlas = Arc::make_mut(&mut out.atlas);
         let colors = &self.colors;
-        let convert = |t: u32, code: u32| -> u32 {
+        // A texel's colour: the pack's, else (with a pack) its quad's colours for what the pack
+        // does not paint (`auto`), else the original's red.
+        let convert = |t: u32, code: u32, auto: Option<&[[u8; 3]; 4]>| -> u32 {
             if t & tag::OPAQUE == 0 {
                 return 0;
             }
             let v = usize::from(tag::shade(t));
-            match painted(code) {
-                Some([r, g, b]) => {
-                    let k = gains[v];
-                    let c = |x: u8| (f32::from(x) * k) as u32;
-                    0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
-                }
-                None => red[v],
+            match (painted(code), auto) {
+                (Some(rgb), _) => shaded(&gains, v as u8, rgb),
+                (None, Some(ramp)) if t & tag::CHAR != 0 => shaded(&gains, v as u8, ramp[v]),
+                _ => red[v],
             }
         };
         // Only the quads' pictures (nothing else of the atlas is ever sampled). In right-only
@@ -1810,6 +1814,13 @@ impl Vip {
             let (u, w) = (usize::from(q.u), usize::from(q.w));
             let right = loaded && q.eyes == eyes::RIGHT;
             let sprite = loaded && !right && layers.object[qi];
+            let auto = loaded.then(|| {
+                if layers.object[qi] {
+                    &crate::colors::AUTO_OBJECTS[usize::from(layers.palette[qi] & 3)]
+                } else {
+                    &crate::colors::AUTO_WORLDS[crate::colors::auto_world(q.parallax)]
+                }
+            });
             for y in usize::from(q.v)..usize::from(q.v) + usize::from(q.h) {
                 let o = y * ATLAS + u;
                 for (k, (dst, &t)) in atlas[o..o + w]
@@ -1818,7 +1829,7 @@ impl Vip {
                     .enumerate()
                 {
                     let code = layers.paint_at(o + k);
-                    *dst = convert(t, code);
+                    *dst = convert(t, code, auto);
                     if right && t & tag::OPAQUE != 0 {
                         if let Some((ch, texel)) = tag::ch(t) {
                             if code & PAINTED == 0 {

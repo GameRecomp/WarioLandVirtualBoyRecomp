@@ -60,6 +60,36 @@ pub struct Colors {
 /// (teal): each of the original's three reds there became one colour.
 pub const AUTO: [[u8; 3]; 4] = [[0, 0, 0], [17, 58, 80], [44, 133, 156], [160, 217, 219]];
 
+/// Colours for what a pack does not paint at all (a room it has no captures of, poses it lacks),
+/// by shade at full brightness, rather than the original's red: in the spirit of VBoyColor's Auto
+/// mode as its README describes it (backgrounds by their depth, far to near dusk violet, brick,
+/// amber and sand; characters by their palette), with colours of our own.
+pub const AUTO_WORLDS: [[[u8; 3]; 4]; 4] = [
+    [[0, 0, 0], [44, 30, 72], [92, 66, 140], [168, 146, 210]],
+    [[0, 0, 0], [84, 34, 26], [158, 68, 48], [220, 132, 98]],
+    [[0, 0, 0], [96, 58, 12], [190, 124, 34], [246, 206, 116]],
+    [[0, 0, 0], [96, 82, 54], [182, 160, 112], [244, 232, 194]],
+];
+
+/// The same for objects, by their palette (`JPLT0`–`JPLT3`): gold, teal, rose, green.
+pub const AUTO_OBJECTS: [[[u8; 3]; 4]; 4] = [
+    [[0, 0, 0], [96, 62, 18], [206, 154, 58], [252, 234, 172]],
+    [[0, 0, 0], [20, 62, 72], [42, 142, 154], [172, 222, 222]],
+    [[0, 0, 0], [92, 30, 52], [192, 82, 112], [250, 184, 202]],
+    [[0, 0, 0], [30, 72, 32], [74, 152, 62], [184, 232, 152]],
+];
+
+/// Which of [`AUTO_WORLDS`] a world `parallax` pixels deep takes: far behind the screen, behind
+/// it, at it, before it.
+pub fn auto_world(parallax: i16) -> usize {
+    match parallax {
+        p if p > 2 => 0,
+        1..=2 => 1,
+        0 => 2,
+        _ => 3,
+    }
+}
+
 /// Context colour sets at most (a set number fits 11 bits of a pixel tag).
 pub const MAX_SETS: usize = 2047;
 
@@ -330,6 +360,20 @@ impl Colors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unpainted_worlds_by_depth() {
+        assert_eq!(auto_world(6), 0);
+        assert_eq!(auto_world(2), 1);
+        assert_eq!(auto_world(0), 2);
+        assert_eq!(auto_world(-3), 3);
+        for ramp in AUTO_WORLDS.iter().chain(&AUTO_OBJECTS) {
+            assert_eq!(ramp[0], [0, 0, 0]);
+            // Brighter with each shade.
+            let sum = |c: [u8; 3]| c.iter().map(|&x| u32::from(x)).sum::<u32>();
+            assert!((1..4).all(|s| sum(ramp[s]) > sum(ramp[s - 1])));
+        }
+    }
 
     #[test]
     fn auto_pixels_take_the_colour_of_their_shade() {
