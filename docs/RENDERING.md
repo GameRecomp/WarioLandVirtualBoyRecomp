@@ -270,3 +270,30 @@ boxes and stay too **(open: a table of their pieces, as WarioLand3Recomp's map n
 - A test (`games/vbwarioland/tests/font.rs`) sets a file's totals to 12 345 coins and 9:47:58 and finds,
   at its save point, exactly those digits and the status bar's in both eyes; the frame hashes do not
   change with it.
+
+## Smooth motion
+
+As WarioLand3Recomp's SMOOTH SCROLL (`interpolate`, on by default; menu SMOOTH MOTION;
+off: each frame as it is, the original): the motion between the game's frames is drawn at every
+refresh of the display, a frame behind. The game draws 50 frames a second; a 60 Hz display showed
+every fifth frame twice (a jerk five times a second), and faster displays more often. The game's
+frames, their hashes and screenshots stay as they are.
+
+- **What moved** (`hw/src/vip.rs`, `track_motion`): the VIP finds each quad in the frame drawn before.
+  A world (by world and eye, the same BG map, mode and size) keeps its window on the screen and
+  scrolls its content inside it: `Quad::motion` is where the window was, `Quad::scroll` how far the
+  content moved within it. For that the VIP draws a margin of 8 pixels (`PAD`) of the world's
+  picture around its window (`Quad::pad`, texels outside the quad in the atlas; the frame buffers
+  stay the window's). An object is found by its index; objects that touch (within a pixel, the same
+  parallax) move as one, by the step most of their parts made (those of the same character first):
+  a sprite's parts change places as it animates. Steps farther than the margin (a world) or 16
+  pixels (an object) are jumps and drawn as they are, as anything new.
+- **Drawing between** (`layers.wgsl`, `Renderer::behind`): each quad is drawn back along its motion
+  and its texels back along its scrolling, by `behind` (1: the frame before's places, 0: this
+  frame's). The window sets it at each refresh from the time since the frame began (`1 −` the
+  part of 20 ms gone); the page from its frame clock. Fast forward and the menu show the frame as
+  it is. A letter from the outline font moves with its content.
+- Tests: the renderer at `behind = 1` equals a quad placed where it was (`render/src/tests.rs`); over
+  the walk into the first level each frame moved a frame back differs from the frame before in
+  about a fifth of the pixels the frames differ in (the rest is what really changes: Wario's
+  poses, an animated picture), the frame hashes the same (`games/vbwarioland/tests/motion.rs`).

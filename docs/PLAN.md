@@ -302,6 +302,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (`games/vbwarioland/assets/glyphs.txt`, 22 letters of 8 × 16) and drawn from M PLUS Rounded 1c at the
       window's resolution, in the frame's colours (ink, shadow, outline); a test at a save point with set
       totals (RENDERING.md, "Outline font")
+- [x] Smooth motion (`interpolate`, on by default, menu SMOOTH MOTION, the page's settings), as
+      WarioLand3Recomp's: worlds keep their window and scroll their content inside it (a margin of 8
+      pixels drawn around it), objects found by index and moved as groups; drawn at every refresh a frame
+      behind (the game's 50 frames a second on a 60 Hz display no longer jerk); tests on the GPU and over
+      the first level's walk (RENDERING.md, "Smooth motion"). **Untested on a display faster than 60 Hz**
 - [ ] The headings and the map's numbers from the font too (letters across cells, as WarioLand3Recomp's map
       names) **(open)**
 
@@ -577,3 +582,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-05 | **The round font, for the digits** (the maintainer: "the ttf font like in warioland3 for simple fonts, like the status bar and the stats between levels"): as WarioLand3Recomp's, but the VIP finds the letters in its worlds by a glyph table of character keys and the renderer draws them at the window's resolution over the cells (their background filled in its copy of the atlas only, so screenshots and the frame hashes stay the original's). The built-in font is WarioLand3Recomp's cut of M PLUS Rounded 1c, which has no times sign: that stays the game's. On by default, as there. |
 | 2026-12-05 | **macOS and iOS switched on again** (the maintainer's call): `platforms.json` offers them, the converter (command line and page) makes their packages, CI checks on macOS and the templates workflow builds the macOS shell and the IPA (with WarioLand3Recomp's one minimum iOS for Rust and SDL3, 14.0). Not yet built by CI here nor run on a Mac or a device. |
 | 2026-12-05 | **Fills among unpainted pixels; planes with every world's rows** (the maintainer's screenshot of the second stage: blue gray squares in the far background, a black rectangle beside it): a plain fill the pack paints only on the save points' panels took its fallback colour inside the unpainted far background; it now takes the colours by depth where almost nothing around it is painted (the panels stay pixel for pixel). The far background shows one BG map in two worlds (its upper rows plain, its lower ones with H-bias); the wider view's plane had only the lower rows. The blocks' sand corner is the pack's own (a chipped corner in the original). |
+| 2026-12-05 | **Smooth motion as the layers' motion** (the maintainer: "smooth animations like warioland3"): the game's 50 frames a second on 60 Hz displays showed every fifth twice. As WarioLand3Recomp, drawn a frame behind at every refresh; here the VIP knows each world's window and content and each object's index, so the renderer moves quads and scrolls their texels (into a margin drawn around each window) instead of composing pictures again. Objects that touch move as one, by their parts' most common step. On by default, as there; headless and screenshots keep the frames. |

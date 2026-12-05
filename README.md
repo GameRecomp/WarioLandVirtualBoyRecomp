@@ -60,6 +60,7 @@ Cardboard and 3D are yours to choose), and the game itself plays as on the conso
 | `touch` | on-screen buttons on touch screens | on (when touched) |
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |
 | `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them); off: squares, as the original | on |
+| `interpolate` | smooth motion: scrolling and figures drawn between the game's 50 frames a second at every refresh of the display (a frame behind); off: each frame as it is | on |
 | `font` | the digits of the status bar and of the save points drawn from an outline font (M PLUS Rounded 1c), as sharp as the window is large; off: the game's own | on |
 | `music` | `instruments`: a SoundFont's instruments play the music's notes (one is built in; your own `.sf2` in `music/` of the user directory takes its place); `chip`: the original | `instruments` |
 | `flicker` | `blend`: pictures the game shows every other frame (a beam of light, a hurt Wario) half transparent in every frame, as the Virtual Boy shows them; `original`: every other frame (flickers on today's displays) | `blend` |
