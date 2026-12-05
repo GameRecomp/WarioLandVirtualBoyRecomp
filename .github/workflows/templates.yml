@@ -78,6 +78,9 @@ jobs:
           - { os: windows-11-arm, system: windows-arm64, exe: '.exe' }
           - { os: macos-latest, system: macos, exe: '' }
     runs-on: ${{ matrix.os }}
+    env:
+      # macOS: Rust and SDL3 built for the app's LSMinimumSystemVersion (no effect elsewhere).
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
