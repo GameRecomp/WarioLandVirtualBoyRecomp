@@ -657,9 +657,10 @@ pub struct Vip {
     pub draw_time: std::time::Duration,
     /// A view wider than the screen, set by the host before each frame (not the original).
     pub wide: Wide,
-    /// In a wider view, the pictures that stay in its middle in the frame being drawn: BG map
-    /// and rows ([`Vip::fixed_pictures`]).
-    fixed: Vec<(u8, i32, i32)>,
+    /// In a wider view, the BG maps of the pictures that stay in its middle in the frame being
+    /// drawn ([`Vip::fixed_pictures`]). Objects never move with them: in a level the status bar
+    /// has none, and what reaches into its rows is the level's (Wario sinking into the ground).
+    fixed: Vec<u8>,
 }
 
 crate::state_of! {
@@ -1469,7 +1470,7 @@ impl Vip {
             };
             quads.push((q, start, iw, ih));
         }
-        if mode < 2 && self.fixed.iter().any(|f| u16::from(f.0) == head & 15) {
+        if mode < 2 && self.fixed.iter().any(|&f| u16::from(f) == head & 15) {
             let dx = self.wide.fixed_shift() as i16;
             for q in &mut quads {
                 q.0.x += dx;
@@ -1556,7 +1557,7 @@ impl Vip {
     /// moves off it at the level's sides (a status bar): backgrounds across the screen without a
     /// plane that do not scroll (their source is where they are shown) and lie beside the rows of
     /// the worlds that have one.
-    fn fixed_pictures(&self) -> Vec<(u8, i32, i32)> {
+    fn fixed_pictures(&self) -> Vec<u8> {
         if !self.wide.level || !self.wide.view.is_wide() {
             return Vec::new();
         }
@@ -1591,14 +1592,11 @@ impl Vip {
         }
         candidates
             .retain(|&(_, top, bottom)| level_rows.iter().all(|&(t, b)| b <= top || bottom <= t));
-        candidates
+        candidates.into_iter().map(|c| c.0).collect()
     }
 
     fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
         let mut tile = [0u32; 64];
-        // Objects wholly within the rows of pictures that stay in the view's middle move with them.
-        let fixed_rows: Vec<(i32, i32)> = self.fixed.iter().map(|f| (f.1, f.2)).collect();
-        let fixed_dx = self.wide.fixed_shift() as i16;
         for i in self.objects(group) {
             let a = 0x3_e000 + i * 8;
             let jx = sext(self.hw(a), 10);
@@ -1674,9 +1672,8 @@ impl Vip {
                 } else {
                     eyes::RIGHT
                 };
-                let fixed = fixed_rows.iter().any(|&(a, b)| a <= jy && jy + 8 <= b);
                 let q = Quad {
-                    x: jx as i16 + if fixed { fixed_dx } else { 0 },
+                    x: jx as i16,
                     y: jy as i16,
                     parallax: jp as i16,
                     eyes: mask,

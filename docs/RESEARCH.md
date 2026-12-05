@@ -223,8 +223,19 @@ screen as WarioLand3Recomp's M6c:
   1120), `MY` up to 758 (the VIP wraps it at 512 as `MX`). The planes' bounds are the layer's size; the
   camera stops at them.
 - **Objects beyond the screen**: over the first level the game's objects lie from 48 pixels left of the
-  screen to 95 right of it (`JX`), so a wide view shows enemies coming and going there. **(open)**: where
-  the game makes them and keeps them; making them earlier for the view, as WarioLand3Recomp does.
+  screen to 95 right of it (`JX`), so a wide view shows enemies coming and going there.
+- **Where the game makes and ends its objects** (2026-12-05, first look): the camera's place is the
+  halfword at `0x05002E4A` (16.16 from `0x05002E48`; its y at `0x05002E4C`). Enemies are block
+  attributes in the level's layout: `0xFFF86BE8` walks a grid of 32-pixel blocks from 64 pixels left
+  of and above the camera to 448 pixels right of it (17 columns, 12 rows), asks `0xFFF56A12` for each
+  block's attributes and makes the object (`0xFFF86574`) where they say so; neighbouring routines
+  (`0xFFF86DDA` and on) make the column or row that comes into reach as the camera moves. Each kind of
+  object then ends itself when it is too far off the screen, by its own measure: one at `0xFFFB2E36`
+  (an object struct: x at +4, y at +8) when x minus the camera is below -16 or above 400, others at
+  -32/416. In the lifted and native code these limits are constants. **(open)**: the other kinds'
+  limits; how the status bar's area and the objects' drawing relate.
+- **No objects in the status bar's rows in a level**: the status bar is a background only; objects in
+  its rows are the level's (Wario sinking into the ground).
 - The background is black (`BKCOL` 0), so where a wider view has nothing, black is the original's look.
 
 ## Open questions (docs/PLAN.md)

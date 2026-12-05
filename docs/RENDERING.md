@@ -179,8 +179,9 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
   Boy's own background.
 - **The status bar** stays in the view's middle while the screen moves off it: as it draws, the VIP
   takes backgrounds across the screen that have no plane, do not scroll (their source is where they
-  are shown) and lie beside the level's rows for such pictures, and moves them, and the objects wholly
-  within their rows, to the view's middle.
+  are shown) and lie beside the level's rows for such pictures, and moves them to the view's middle.
+  Objects stay where they are: in a level the status bar has none, and what reaches into its rows is
+  the level's (Wario sinking into the ground).
 - The view a frame shows is the one its pictures were drawn for (the VIP draws a frame ahead of the
   one shown), so the pictures and the view never disagree by a frame.
 
