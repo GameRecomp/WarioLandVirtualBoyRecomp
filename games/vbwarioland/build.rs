@@ -1,13 +1,31 @@
 // SPDX-License-Identifier: MIT
 //! Includes the lifted code's table (`generated/vbwarioland/table.rs`) when `recomp lift` made it
 //! and RC_NO_GENERATED is not set; without it the shell runs the interpreter. Taken over from
-//! WarioLand3Recomp.
+//! WarioLand3Recomp. On Windows with the feature `exe-info`, the program's icon and version
+//! information (`build/windows.rs`, drawing the icon with the program's own icon code).
 use std::path::PathBuf;
+
+// The program's own icon code, only part of it used here.
+#[cfg(feature = "exe-info")]
+#[allow(dead_code)]
+#[path = "../../platform/src/icon.rs"]
+mod icon;
+#[cfg(feature = "exe-info")]
+#[allow(dead_code)]
+#[path = "../../platform/src/png.rs"]
+mod png;
+#[cfg(feature = "exe-info")]
+#[path = "build/windows.rs"]
+mod windows;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(rc_lifted)");
     println!("cargo::rerun-if-env-changed=RC_NO_GENERATED");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    #[cfg(feature = "exe-info")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        windows::resources(&manifest, &PathBuf::from(std::env::var("OUT_DIR").unwrap()));
+    }
     let dir = manifest.join("../../generated/vbwarioland");
     let table = dir.join("table.rs");
     println!("cargo::rerun-if-changed={}", table.display());
