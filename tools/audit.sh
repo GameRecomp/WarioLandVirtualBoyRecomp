@@ -21,11 +21,24 @@ esac
 fail=0
 err() { echo "audit: $*" >&2; fail=1; }
 
-# Cartridge dumps, colour packs, saves, archives and binaries: never committed, whatever their path.
-forbidden_ext='vb|vboy|vbcp|tiles|isx|sav|srm|rtc|state|ss[0-9]|zip|7z|rar|gz|xz|bin|rom|exe|dll|so|dylib|apk|ipa|wasm|pdf'
+# Cartridge dumps, colour packs, saves, archives and binaries, SoundFonts and recordings of the
+# music: never committed, whatever their path.
+forbidden_ext='vb|vboy|vbcp|tiles|isx|sav|srm|rtc|state|ss[0-9]|zip|7z|rar|gz|xz|bin|rom|exe|dll|so|dylib|apk|ipa|wasm|pdf|sf2|sf3|mid|midi|wav'
 max_size=$((512 * 1024))
 
+# The one SoundFont committed: the built-in instruments cut out of GeneralUser GS by
+# WarioLand3Recomp (its licence allows changing and passing it on; LICENSES/GeneralUser-GS.txt),
+# held to its checksum so that no other one takes its place.
+soundfont=assets/music/GeneralUser-GS-subset.sf2
+soundfont_sha=7daaf462b4a83e3cdd32f8c9bf95c64821da523579dcdccb71b5af9658423d8a
+
 for f in "${files[@]}"; do
+  if [[ "$f" == "$soundfont" ]]; then
+    [[ -f "$f" ]] || continue
+    sum=$(sha256sum "$f" | cut -d' ' -f1)
+    [[ "$sum" == "$soundfont_sha" ]] || err "$f: SHA-256 $sum, not the pinned $soundfont_sha"
+    continue
+  fi
   if [[ "$f" =~ [[:cntrl:]] ]]; then
     err "$(printf '%q' "$f"): a control character in the file name (a stray file?)"
     continue

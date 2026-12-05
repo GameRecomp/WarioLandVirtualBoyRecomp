@@ -57,6 +57,10 @@ show_fps = {show_fps}
 # squares (not the original).
 smooth = {smooth}
 
+# The music: chip (the original, the VSU's waves) or instruments (a SoundFont's instruments play the
+# wave channels' notes: the first .sf2 in music/ here, else the one built in).
+music = {music}
+
 # The menu's developer lines (setting the coins and the lives of the game being played).
 developer = {developer}
 
@@ -103,6 +107,8 @@ pub struct Settings {
     pub show_fps: bool,
     pub smooth: bool,
     pub developer: bool,
+    /// `music = instruments`.
+    pub instruments: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -126,6 +132,7 @@ impl Default for Settings {
             show_fps: false,
             smooth: false,
             developer: false,
+            instruments: false,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -189,6 +196,13 @@ impl Settings {
                 "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
                 "smooth" => flag(v).map(|b| s.smooth = b).ok_or("true or false"),
                 "developer" => flag(v).map(|b| s.developer = b).ok_or("true or false"),
+                "music" => match v {
+                    "chip" | "instruments" => {
+                        s.instruments = v == "instruments";
+                        Ok(())
+                    }
+                    _ => Err("chip or instruments"),
+                },
                 _ => match k
                     .strip_prefix("key_")
                     .and_then(|name| KEYS.iter().find(|(n, ..)| *n == name))
@@ -262,6 +276,14 @@ impl Settings {
             .replace("{show_fps}", b(self.show_fps))
             .replace("{smooth}", b(self.smooth))
             .replace("{developer}", b(self.developer))
+            .replace(
+                "{music}",
+                if self.instruments {
+                    "instruments"
+                } else {
+                    "chip"
+                },
+            )
             .replace("{keys}", &keys)
     }
 
@@ -286,6 +308,7 @@ impl Settings {
         o.menu = self.menu;
         o.show_fps = self.show_fps;
         o.smooth = self.smooth;
+        o.instruments = self.instruments;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
     }

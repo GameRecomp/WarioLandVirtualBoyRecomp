@@ -43,6 +43,7 @@ pub enum Item {
     Tilt,
     Color,
     Volume,
+    Music,
     Touch,
     FastForward,
     ShowFps,
@@ -54,7 +55,7 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 18] = [
+pub const ITEMS: [Item; 19] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -65,6 +66,7 @@ pub const ITEMS: [Item; 18] = [
     Item::Tilt,
     Item::Color,
     Item::Volume,
+    Item::Music,
     Item::Touch,
     Item::FastForward,
     Item::ShowFps,
@@ -131,6 +133,7 @@ impl Item {
             Item::Tilt => "TILT BY",
             Item::Color => "COLOUR PACK *",
             Item::Volume => "VOLUME",
+            Item::Music => "MUSIC *",
             Item::Touch => "TOUCH BUTTONS",
             Item::FastForward => "FAST FORWARD",
             Item::ShowFps => "SHOW FPS",
@@ -156,6 +159,7 @@ impl Item {
             Item::Tilt => s.tilt.name().to_uppercase(),
             Item::Color => b(s.color),
             Item::Volume => format!("{}%", s.volume),
+            Item::Music => if s.instruments { "INSTRUMENTS" } else { "CHIP" }.to_string(),
             Item::Touch => b(s.touch),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
@@ -203,6 +207,10 @@ impl Item {
             }
             Item::Color => {
                 s.color = !s.color;
+                Effect::Restart
+            }
+            Item::Music => {
+                s.instruments = !s.instruments;
                 Effect::Restart
             }
             Item::Volume => {

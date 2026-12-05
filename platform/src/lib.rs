@@ -21,6 +21,8 @@ pub mod offscreen;
 pub mod bundle;
 pub mod icon;
 pub mod menu;
+#[cfg(feature = "music")]
+pub mod music;
 pub mod null;
 pub mod png;
 pub mod settings;
@@ -83,6 +85,8 @@ pub struct Options {
     pub show_fps: bool,
     /// The pixels enlarged by OmniScale rather than as squares.
     pub smooth: bool,
+    /// The music played by a SoundFont's instruments (`music = instruments`).
+    pub instruments: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
     /// disk).
     pub settings: Option<settings::Settings>,
@@ -164,6 +168,7 @@ impl Default for Options {
             menu: true,
             show_fps: false,
             smooth: false,
+            instruments: false,
             settings: None,
         }
     }
