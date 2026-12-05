@@ -103,3 +103,37 @@ fn a_frame_back_is_close_to_the_frame_before() {
     // changes every frame, as many pixels either way).
     assert!(smooth * 3 < raw, "{smooth} of {raw}");
 }
+
+/// The title and the file select (the recorded session's frames 850 to 1430; then Wario walks
+/// off): nothing there goes
+/// anywhere. Their objects only bob a pixel in place (the bats); the Nintendo logo's objects change
+/// indices every frame with others' and Wario's club changes its pose, and once took those for
+/// steps of up to 16 pixels: they shook.
+#[test]
+fn the_title_and_the_file_select_stay_still() {
+    let Some(rom) = rom() else {
+        eprintln!("no dump in orig/: skipped");
+        return;
+    };
+    let mut m = rc_runtime::Machine::new(rom);
+    m.vip.motion = true;
+    let mut scene = Scene::default();
+    let (mut bobbing, mut farther) = (0, 0);
+    for frame in 0..1430 {
+        m.set_keys(keys(frame));
+        m.run_frame();
+        if frame < 850 {
+            continue;
+        }
+        m.scene(&mut scene);
+        for q in scene.quads.iter().filter(|q| q.w == 8 && q.h == 8) {
+            match q.motion.iter().map(|d| d.unsigned_abs()).max().unwrap_or(0) {
+                0 => {}
+                1 => bobbing += 1,
+                _ => farther += 1,
+            }
+        }
+    }
+    eprintln!("objects bobbing a pixel: {bobbing}, moving farther: {farther}");
+    assert_eq!(farther, 0);
+}

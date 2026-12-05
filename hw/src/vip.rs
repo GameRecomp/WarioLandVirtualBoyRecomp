@@ -309,13 +309,14 @@ struct Place {
     size: [i32; 2],
 }
 
-/// An object's place, its parallax and character.
+/// An object's place, its parallax and character, and the step it made to get there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ObjectPlace {
     x: i32,
     y: i32,
     parallax: i32,
     ch: u16,
+    step: [i32; 2],
 }
 
 /// Texels of picture drawn around a world's window for smooth motion: as far as content may move
@@ -1775,14 +1776,14 @@ impl Vip {
     /// Smooth motion: each quad of the frame just drawn told where it was in the frame before
     /// ([`Quad::motion`], [`Quad::scroll`]), and the places kept for the next. A world's window
     /// and content are found by world and eye (the same BG map, mode and size); an object by its
-    /// index, and the objects that touch move as one (a sprite of several, whose parts change
-    /// places as it animates): by the step most of its parts made, those of the same character
-    /// first. A step farther than [`PAD`] (a world) or 16 pixels (an object) is a jump: none.
+    /// character (at its index, else the nearest of the frame before: games move a sprite's
+    /// objects between indices, or alternate two sprites in them), and the objects that touch
+    /// move as one, by the step more than half of its parts made (else, a pose changing, none).
+    /// A step farther than [`PAD`] (a world) or 16 pixels (an object) is a jump: none.
     fn track_motion(&mut self, layers: &mut Layers) {
         let mut worlds = vec![None; 64];
-        // Quad, place, step from the frame before and whether of the same character.
-        type Step = Option<([i32; 2], bool)>;
-        let mut objects: Vec<(usize, ObjectPlace, Step)> = Vec::new();
+        // Quad, place, step from the frame before.
+        let mut objects: Vec<(usize, ObjectPlace, Option<[i32; 2]>)> = Vec::new();
         let mut seen = vec![None; 1024];
         for &(qi, t) in &layers.track {
             match t {
@@ -1807,11 +1808,40 @@ impl Vip {
                         q.scroll = scrolled.map(|d| d as i8);
                     }
                 }
-                Track::Object(i, now) => {
+                Track::Object(i, mut now) => {
+                    // The same character at the same index, else the nearest one of the frame
+                    // before (games move a sprite's objects between indices, or alternate two
+                    // sprites in them frame by frame).
+                    let near = |was: &ObjectPlace| {
+                        let d = [was.x - now.x, was.y - now.y];
+                        (was.ch == now.ch
+                            && was.parallax == now.parallax
+                            && d[0].abs() <= 16
+                            && d[1].abs() <= 16)
+                            .then_some((d, was.step))
+                    };
                     let step = self.before_objects[i]
-                        .filter(|was| was.parallax == now.parallax)
-                        .map(|was| ([was.x - now.x, was.y - now.y], was.ch == now.ch))
-                        .filter(|(d, _)| d[0].abs() <= 16 && d[1].abs() <= 16);
+                        .as_ref()
+                        .and_then(near)
+                        .or_else(|| {
+                            self.before_objects
+                                .iter()
+                                .flatten()
+                                .filter_map(near)
+                                .min_by_key(|(d, _)| d[0].abs() + d[1].abs())
+                        })
+                        .map(|(d, before)| {
+                            now.step = [-d[0], -d[1]];
+                            // Back where it was two frames ago: a sprite bobbing or shaking in
+                            // place, not going anywhere. Drawn between, at a display's other rate
+                            // it would beat (a slow wobble): as it is.
+                            let back = d != [0; 2] && before == d;
+                            if back {
+                                [0; 2]
+                            } else {
+                                d
+                            }
+                        });
                     objects.push((qi, now, step));
                     seen[i] = Some(now);
                 }
@@ -1841,30 +1871,33 @@ impl Vip {
                 }
             }
         }
-        // Each group's step: the most common of its parts', the same character's first.
-        let mut steps: std::collections::HashMap<usize, Vec<([i32; 2], bool)>> = Default::default();
+        // Each group's step: the one most of its parts made, if more than half of them made it
+        // (a sprite that moves; one that changes its pose, its parts' characters found here and
+        // there, does not move).
+        let mut members: std::collections::HashMap<usize, usize> = Default::default();
+        let mut counts: std::collections::HashMap<(usize, [i32; 2]), usize> = Default::default();
         for (k, &(_, _, step)) in objects.iter().enumerate() {
-            if let Some(s) = step {
-                steps.entry(root(&mut group, k)).or_default().push(s);
+            let r = root(&mut group, k);
+            *members.entry(r).or_default() += 1;
+            if let Some(d) = step {
+                *counts.entry((r, d)).or_default() += 1;
+            }
+        }
+        let mut best: std::collections::HashMap<usize, ([i32; 2], usize)> = Default::default();
+        for (&(r, d), &c) in &counts {
+            let b = best.entry(r).or_insert((d, 0));
+            let nearer = (c, std::cmp::Reverse(d[0].abs() + d[1].abs()))
+                > (b.1, std::cmp::Reverse(b.0[0].abs() + b.0[1].abs()));
+            if nearer {
+                *b = (d, c);
             }
         }
         for k in 0..n {
             let r = root(&mut group, k);
-            let Some(list) = steps.get(&r) else {
-                continue;
-            };
-            let best = [true, false].iter().find_map(|&same| {
-                let mut counts: std::collections::HashMap<[i32; 2], usize> = Default::default();
-                for &(d, _) in list.iter().filter(|(_, s)| *s || !same) {
-                    *counts.entry(d).or_default() += 1;
+            if let Some(&(d, c)) = best.get(&r) {
+                if c * 2 > members[&r] {
+                    layers.quads[objects[k].0].motion = d.map(|v| v as i8);
                 }
-                counts
-                    .into_iter()
-                    .max_by_key(|&(d, c)| (c, std::cmp::Reverse(d[0].abs() + d[1].abs())))
-                    .map(|(d, _)| d)
-            });
-            if let Some(d) = best {
-                layers.quads[objects[k].0].motion = d.map(|v| v as i8);
             }
         }
     }
@@ -2129,6 +2162,7 @@ impl Vip {
                             y: jy,
                             parallax: jp,
                             ch,
+                            step: [0; 2],
                         };
                         layers.track.push((n, Track::Object(i, place)));
                     }
