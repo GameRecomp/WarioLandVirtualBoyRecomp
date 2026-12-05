@@ -890,6 +890,11 @@ pub struct Vip {
     /// Smooth motion (`interpolate`, not the original): worlds drawn with a margin around their
     /// window, and each quad told where it was a frame before ([`Quad::motion`]).
     pub motion: bool,
+    /// VRAM bytes a game stores into that are no picture (a value written through a null pointer
+    /// lands in the left frame buffer's first byte: four pixels in its top left corner). With a
+    /// colour pack they are not laid over the layers as the CPU's drawing (not the original: in
+    /// red they show as on the hardware).
+    pub stray_stores: Vec<u32>,
     /// The places of the frame drawn before: worlds (by world and eye), objects (by index).
     before_worlds: Vec<Option<Place>>,
     before_objects: Vec<Option<ObjectPlace>>,
@@ -989,6 +994,7 @@ impl Default for Vip {
             text: None,
             chr_keys: Vec::new(),
             motion: false,
+            stray_stores: Vec::new(),
             before_worlds: vec![None; 64],
             before_objects: vec![None; 1024],
         }
@@ -2415,8 +2421,26 @@ impl Vip {
         let mut changed = 0;
         for (e, side) in [Side::Left, Side::Right].into_iter().enumerate() {
             let base = e * 0x1_0000 + buf * 0x8000;
-            let now = &self.vram[base..base + 0x6000];
             let was = &kept[e * 0x6000..(e + 1) * 0x6000];
+            // Bytes a game stores that are no picture ([`Vip::stray_stores`]): as the VIP drew them.
+            let mended: Vec<u8>;
+            let now = if self.colors.is_loaded()
+                && self
+                    .stray_stores
+                    .iter()
+                    .any(|&a| (base..base + 0x6000).contains(&(a as usize)))
+            {
+                let mut v = self.vram[base..base + 0x6000].to_vec();
+                for &a in &self.stray_stores {
+                    if let Some(o) = (a as usize).checked_sub(base).filter(|&o| o < 0x6000) {
+                        v[o] = was[o];
+                    }
+                }
+                mended = v;
+                &mended[..]
+            } else {
+                &self.vram[base..base + 0x6000]
+            };
             if now == was {
                 continue;
             }

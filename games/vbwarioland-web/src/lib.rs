@@ -27,6 +27,9 @@ mod rumble;
 #[path = "../../vbwarioland/src/wide.rs"]
 mod wide;
 
+#[path = "../../vbwarioland/src/quirks.rs"]
+mod quirks;
+
 fn err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
@@ -257,6 +260,7 @@ pub async fn create(
 
     let mut machine = Machine::new(rom);
     machine.irq_peek = Some(rumble::peek());
+    machine.vip.stray_stores = quirks::STRAY_STORES.to_vec();
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes).map_err(err)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);

@@ -8,6 +8,7 @@
 //! frame its layers go to the window (V switches the view; the right mouse button or a gyro
 //! tilts). `--demo` shows the renderer's test scene instead.
 
+pub mod quirks;
 pub mod rumble;
 pub mod wide;
 
@@ -550,6 +551,7 @@ fn run() -> Result<(), String> {
     use_lifted(&mut machine);
     machine.skip_idle = std::env::var_os("RC_NO_IDLE_SKIP").is_none();
     machine.vip.blend_flicker = args.options.blend_flicker;
+    machine.vip.stray_stores = quirks::STRAY_STORES.to_vec();
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);

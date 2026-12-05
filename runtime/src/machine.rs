@@ -200,6 +200,7 @@ impl Machine {
         fresh.vip.blend_flicker = self.vip.blend_flicker;
         fresh.vip.text = self.vip.text.take();
         fresh.vip.motion = self.vip.motion;
+        fresh.vip.stray_stores = std::mem::take(&mut self.vip.stray_stores);
         fresh.irq_peek = self.irq_peek.take().map(|mut p| {
             p.seen.clear();
             p
