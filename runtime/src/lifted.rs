@@ -44,6 +44,10 @@ pub struct Lifted {
     /// `RC_TRACE=misses`: ROM addresses the interpreter ran in lifted mode.
     pub misses: Option<BTreeSet<u32>>,
     pub miss_count: u64,
+    /// Table entries taken out ([`Lifted::bypass`]): index and what it held, and for how many
+    /// replaced immediates.
+    bypassed: Vec<(usize, u32)>,
+    bypass_count: usize,
 }
 
 impl Lifted {
@@ -81,7 +85,44 @@ impl Lifted {
             misses: None,
             miss_count: 0,
             keep,
+            bypassed: Vec::new(),
+            bypass_count: 0,
         }
+    }
+
+    /// Takes the functions holding the instructions at `pcs` out of the table (their blocks then
+    /// run on the interpreter), after putting back what an earlier call took out. A function is
+    /// the one owning the nearest block start at or before the instruction; all its blocks go,
+    /// since a function runs its own blocks without the dispatcher.
+    pub fn bypass(&mut self, pcs: &[u32]) {
+        for (i, k) in self.bypassed.drain(..) {
+            self.table[i] = k;
+        }
+        self.bypass_count = pcs.len();
+        let mut owners = BTreeSet::new();
+        for &pc in pcs {
+            let mut i = ((pc & self.mask) >> 1) as usize;
+            // Blocks are short: a few hundred halfwords back at most.
+            for _ in 0..4096 {
+                if self.table[i] != 0 {
+                    owners.insert(self.table[i]);
+                    break;
+                }
+                let Some(j) = i.checked_sub(1) else { break };
+                i = j;
+            }
+        }
+        for (i, k) in self.table.iter_mut().enumerate() {
+            if *k != 0 && owners.contains(k) {
+                self.bypassed.push((i, *k));
+                *k = 0;
+            }
+        }
+    }
+
+    /// Whether the table was last made without the functions of `count` replaced immediates.
+    pub fn bypasses(&self, count: usize) -> bool {
+        self.bypass_count == count
     }
 
     /// The function owning the block that starts at `pc`, if any.

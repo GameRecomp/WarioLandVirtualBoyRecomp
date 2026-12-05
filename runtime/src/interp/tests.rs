@@ -166,3 +166,39 @@ fn interrupts_wake_halt() {
     assert_eq!((m.cpu.psw & psw::I_MASK) >> psw::I_SHIFT, 2);
     assert!(!m.halted);
 }
+
+#[test]
+fn replaced_immediates_and_the_lifted_code_bypassed() {
+    let prog = [
+        f1(0x10, 2, 5),      // mov 5, r2 (0x0700_0000)
+        f5(0x28, 3, 0, 100), // movea 100, r0, r3 (0x0700_0002)
+        halt(),
+    ];
+    let mut m = machine(&prog);
+    assert_eq!(m.immediate(0x0700_0000), 5);
+    assert_eq!(m.immediate(0x0700_0002), 100);
+    m.set_immediates(&[(0x0700_0000, 9), (0x0700_0002, 300)]);
+    run(&mut m, 20);
+    assert_eq!((m.cpu.r[2], m.cpu.r[3]), (9, 300));
+    // As the ROM has them again.
+    let mut m = machine(&prog);
+    m.set_immediates(&[]);
+    run(&mut m, 20);
+    assert_eq!((m.cpu.r[2], m.cpu.r[3]), (5, 100));
+
+    // A function owning blocks at 0x0700_0000 and 0x0700_0010, another at 0x0700_0100: replacing
+    // an immediate inside the first takes all its blocks out of the table, and only them.
+    fn a(m: &mut Machine) {
+        m.cpu.r[1] = 1;
+    }
+    fn b(m: &mut Machine) {
+        m.cpu.r[1] = 2;
+    }
+    let mut l = crate::lifted::Lifted::new(0x1_0000, &[(0, a), (0x10, a), (0x100, b)]);
+    l.bypass(&[0x0700_0014]);
+    assert!(l.lookup(0x0700_0000).is_none() && l.lookup(0x0700_0010).is_none());
+    assert!(l.lookup(0x0700_0100).is_some());
+    assert!(l.bypasses(1));
+    l.bypass(&[]);
+    assert!(l.lookup(0x0700_0000).is_some() && l.lookup(0x0700_0010).is_some());
+}

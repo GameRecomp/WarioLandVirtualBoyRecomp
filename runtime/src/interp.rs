@@ -74,7 +74,13 @@ impl Machine {
         } else {
             0
         };
-        let i = decode(h0, h1);
+        let mut i = decode(h0, h1);
+        // A game module's replacement for this instruction's immediate ([`Machine::set_immediates`]).
+        if !self.immediates.is_empty() {
+            if let Some(&v) = self.immediates.get(&pc) {
+                i.imm = v;
+            }
+        }
         if let Some(t) = &mut self.trace {
             t.executed.insert(pc);
             match i.op {

@@ -73,6 +73,8 @@ pub struct Machine {
     pub wram_watch: Option<(std::ops::Range<usize>, Vec<SramAccess>)>,
     /// WRAM a game module reads as an interrupt is taken ([`IrqPeek`]).
     pub irq_peek: Option<IrqPeek>,
+    /// Immediates a game module replaces, by instruction address ([`Machine::set_immediates`]).
+    pub(crate) immediates: std::collections::HashMap<u32, i32>,
 }
 
 /// Bytes of WRAM a game module wants to see as an interrupt of `level` is taken, before its
@@ -169,6 +171,7 @@ impl Machine {
             sram_log: None,
             wram_watch: None,
             irq_peek: None,
+            immediates: std::collections::HashMap::new(),
         };
         m.schedule();
         m
@@ -180,6 +183,7 @@ impl Machine {
         let mut fresh = Machine::new(std::mem::take(&mut self.rom));
         fresh.sram = std::mem::take(&mut self.sram);
         fresh.lifted = self.lifted.take();
+        fresh.immediates = std::mem::take(&mut self.immediates);
         fresh.skip_idle = self.skip_idle;
         std::mem::swap(&mut fresh.vip.colors, &mut self.vip.colors);
         fresh.vsu.music = self.vsu.music.as_ref().map(|_| Default::default());
@@ -523,8 +527,46 @@ impl Machine {
         }
     }
 
+    /// Replaces the immediates of these instructions (address, value) from now on, all others
+    /// as they are again: a game module changes limits of the game this way (a wider view's
+    /// objects). The functions that hold them run on the interpreter while any is replaced
+    /// (lifted and native code have the original's built in); with none, nothing changes.
+    pub fn set_immediates(&mut self, list: &[(u32, i32)]) {
+        self.immediates = list.iter().copied().collect();
+        self.bypass_lifted();
+    }
+
+    /// The immediate of the instruction at `pc` as the ROM has it (to check an address before
+    /// replacing it).
+    pub fn immediate(&mut self, pc: u32) -> i32 {
+        let h0 = self.read16(pc);
+        let h1 = self.read16(pc.wrapping_add(2));
+        rc_v810::decode(h0, h1).imm
+    }
+
+    /// The immediates replaced now ([`Machine::set_immediates`]).
+    pub fn immediates(&self) -> &std::collections::HashMap<u32, i32> {
+        &self.immediates
+    }
+
+    /// The lifted table without the functions that hold a replaced immediate.
+    fn bypass_lifted(&mut self) {
+        if let Some(l) = &mut self.lifted {
+            let pcs: Vec<u32> = self.immediates.keys().copied().collect();
+            l.bypass(&pcs);
+        }
+    }
+
     /// Runs until the VIP finishes a display frame (or the CPU stops for good).
     pub fn run_frame(&mut self) {
+        // Lifted code set after the immediates were (the browser attaches its module late).
+        if self
+            .lifted
+            .as_ref()
+            .is_some_and(|l| !l.bypasses(self.immediates.len()))
+        {
+            self.bypass_lifted();
+        }
         self.vip.frame_done = false;
         while !self.vip.frame_done && !self.fatal {
             if self.halted {
