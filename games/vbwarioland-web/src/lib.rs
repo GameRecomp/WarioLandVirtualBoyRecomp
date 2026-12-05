@@ -31,6 +31,19 @@ fn err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
+/// A panic's message (wgpu's validation errors among them) in the browser's console, rather than
+/// only "unreachable executed".
+#[wasm_bindgen(start)]
+fn start() {
+    std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
+}
+
 /// The pinned dump these bytes are (its name), or `undefined`.
 #[wasm_bindgen]
 pub fn identify(bytes: &[u8]) -> Option<String> {
@@ -233,8 +246,14 @@ pub async fn create(
         alpha_mode: caps.alpha_modes[0],
         view_formats: vec![],
     };
+    // What the browser's graphics refuse (a shader WebGL2 cannot compile, a binding it cannot
+    // take) is an error the page shows, not a panic that leaves the page waiting on a black canvas.
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     surface.configure(&device, &config);
     let renderer = Renderer::new(&device, format);
+    if let Some(e) = scope.pop().await {
+        return Err(err(format!("the renderer: {e}")));
+    }
 
     let mut machine = Machine::new(rom);
     machine.irq_peek = Some(rumble::peek());
