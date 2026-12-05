@@ -183,7 +183,7 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
-(`show_fps`) and the keyboard (`key_a = X`, several
+(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.

@@ -51,7 +51,16 @@ checks the renderer against it at 1× on a real adapter.
 One render pipeline, one instanced quad per layer rectangle (the background first, as a solid quad); the
 fragment shader reads the atlas texel for texel (`textureLoad`, no filtering) and discards alpha 0. Per pass
 a uniform holds the shift a parallax unit causes and the eye mask. The pictures keep their proportions in the
-target (black around them), or whole multiples (`integer_scale`). Views:
+target (black around them), or whole multiples (`integer_scale`).
+
+**Smoothing** (`smooth`, off: not the original): the fragment shader enlarges the texels by OmniScale
+(SameBoy's shader, through WarioLand3Recomp's Rust port; its notice in `LICENSES/OmniScale.txt`) instead of
+drawing squares. Each output pixel looks at its texel and the eight around it from the nearest corner, in the
+quad's own texels only (the edge repeats), and draws the corner as the texel, a blend or an edge through it,
+softened over one output pixel (`fwidth` of the texel coordinates); colours blend in linear light,
+premultiplied, so smoothed edges blend over the layers behind. WarioLand3Recomp smooths cached 8 × 8 tiles on
+the CPU; here the layers are whole worlds that change every frame, so the GPU does it as SameBoy does. A test
+draws a staircase at 4×: blended corners, each side keeping its colour away from the edge. Views:
 
 | View | Passes |
 |------|--------|
