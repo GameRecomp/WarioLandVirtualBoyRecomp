@@ -129,9 +129,10 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 
 | Module | Job |
 |--------|-----|
-| `vip` | The drawing process (worlds 31 to 0: normal, H-bias, affine, object groups), the frame buffers, the display timeline, brightness, palettes, the registers and interrupts. Each world is drawn into an image of its own that is composited into the frame buffer and kept as a layer (RENDERING.md). |
-| `scene` | The VIP's output: layer quads over an atlas, with parallax; `compose`, an eye's picture from them (the reference). |
-| `colors` | A colour pack's tile colours, looked up per character when its bytes change. |
+| `vip` | The drawing process (worlds 31 to 0: normal, H-bias, affine, object groups), the frame buffers, the display timeline, brightness, palettes, the registers and interrupts. Each world is drawn into an image of its own that is composited into the frame buffer and kept as a layer (RENDERING.md); with the options a game module sets, wider views (`Vip::wide`), letters for the outline font (`Vip::text`) and smooth motion (`Vip::motion`: a margin around each window, where each quad was a frame before). |
+| `scene` | The VIP's output: layer quads over an atlas, with parallax and motion, and the letters to draw from the font; `compose`, an eye's picture from them (the reference). |
+| `colors` | A colour pack's colours (tiles, contexts, markers, auto pixels), looked up per character when its bytes change; the colours by depth and palette where it paints nothing. |
+| `text` | Glyph tables (letters by the keys and flips of their characters) and the glyphs the scene gives. |
 | `vsu` | Five wave channels and noise with interval, envelope, sweep and modulation; the mixer and the high-pass filter; 41 667 samples a second. |
 | `timer` | The 16-bit timer at 20 or 100 µs, its zero status and interrupt request; when it next reaches zero. |
 | `pad` | The game pad's hardware read (512 µs) and its key interrupt; the software read only latches the buttons **(open: clocked bit by bit)**. |
@@ -145,9 +146,11 @@ frame is handed to the host). Wait control and the link port are registers only.
 ## Renderer (render/, crate `rc-render`)
 
 wgpu with no window of its own (RENDERING.md): `Renderer::prepare` takes a scene (the atlas rows in use, the
-quads), `Renderer::draw` draws it in a `View` with a `Camera` into a target. Natively the target is the SDL
-window's surface or an offscreen texture (`rc_platform::offscreen`); in the browser a canvas. A test renders
-both eyes on a real adapter and compares them with `scene::compose`.
+quads, the glyphs), `Renderer::draw` draws it in a `View` with a `Camera` into a target, smoothed by OmniScale
+(`smooth`), a frame behind by `behind` (smooth motion), the glyphs from the built-in outline font
+(`glyphs`, rasterized per size with ab_glyph). Natively the target is the SDL window's surface or an
+offscreen texture (`rc_platform::offscreen`); in the browser a canvas. Tests render on a real adapter: both
+eyes against `scene::compose`, a wider view, smoothing, the glyphs at any size, a frame behind.
 
 ## Platform (platform/, crate `rc-platform`)
 
@@ -185,6 +188,8 @@ page, so the player makes the game's code with `rc-emit-wasm` in the browser fro
 |------|---------|
 | `game.toml` | Manifest: the dump (size, hashes, header facts), the colour pack (URL, size, hash, license), discovery seeds and the seeds file. |
 | `seeds.txt` | Block starts the traces add, addresses only (`recomp seeds`). |
+| `assets/glyphs.txt` | The glyph table of the game's simple text (the status bar's and the save points' digits), by character keys. |
+| `src/wide.rs`, `src/rumble.rs` | The wider view's knowledge of the levels (their layers, the objects' limits) and the rumble read from the game's sound effects; shared with the browser's crate. |
 | `Cargo.toml`, `build.rs`, `src/main.rs` | The shell: arguments and settings, finding and checking the dump and the colour pack, the lifted code when built in, saves, the window, scripted runs and the debugging options (DEVELOPMENT.md). `build.rs` includes `generated/` when it exists and warns when the manifest changed since the lift. |
 | `lifted/shard00..07` | The shard crates; each includes its `generated/vbwarioland/shard_NN.rs` when it exists, else is empty. |
 

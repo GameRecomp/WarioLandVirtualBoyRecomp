@@ -2,6 +2,16 @@
 
 <p align="center"><img src="../tools/icons/vbwarioland.svg" width="64" height="64" alt=""></p>
 
+## Status: version 1.0.0 (2026-12-05)
+
+The game runs natively and in the browser from the player's dump, its code lifted (Rust, Cranelift's native
+code, WebAssembly) and held frame for frame to the interpreter; packages for Windows, Linux (x86-64, ARM64),
+macOS, Android, iOS and the browser; the 3D picture as layers in every view, colour from VBoyColor's pack,
+widescreen, smooth motion, smoothing, the round font, music by instruments, every one a setting, improved by
+default. Open for the milestones marked 🔶 below: a playthrough by hand with traces (M4, M9), the packages on
+devices (M7), the headings in the font and the screens that do not scroll in a wide view (M6b, M6c). Release
+notes: [CHANGELOG.md](../CHANGELOG.md).
+
 ## Goals
 
 1. **Virtual Boy Wario Land runs natively** from the player's own cartridge dump: *Virtual Boy Wario Land*
@@ -84,10 +94,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds. |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, gyros, sound with rate control, full screen, the settings file, saves in the user directory; Android's surface lifecycle; checked on Windows, Linux, macOS. |
 | M6b | Layers and colour | 🔶 | The VIP's worlds and objects as layers; each eye at 1× equals the VIP's own picture pixel for pixel over a recorded session; the views and tilt; colour packs: tiles, then palette, map cell, layer and per-character colours, the right eye's own pictures. |
-| M6c | Wider views | 🔶 | `aspect = 16:9 | 21:9 | window`: the level goes on beside the unchanged 384 × 224 picture in every level, the game's frames unchanged; window, browser and menu. |
+| M6c | Wider views | 🔶 | `aspect = 16:9 | 21:9 | window`: the level goes on beside the unchanged 384 × 224 picture in every level, the game's frames unchanged; window, browser and menu. Smooth motion between the game's frames (`interpolate`, on by default since 2026-12-05). |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for every system, SDL3 linked statically; the colour pack in the package when the player has it; each package starts and plays. |
 | M8 | Browser | 🔶 | The player as one module (runtime, hardware, renderer on WebGPU or WebGL2); the colour pack fetched by the page; tilt from the device's orientation; the browser's frame hashes equal the native ones; `rc-emit-wasm` and the converter page; plays in Chrome, Firefox and Safari. |
-| M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
+| M9 | Release v1.0 | 🔶 | Version 1.0.0 set, release notes (CHANGELOG.md), the docs for players (README); open: played through on every system, the tag (`v1.0.0` starts the release workflow). |
 
 ### M0 – Foundation
 
@@ -479,7 +489,13 @@ original's picture unchanged in the middle, the game's state only read.
 
 ### M9 – Release v1.0
 
-- [ ] Played through on every system; release notes with the known issues; tag `v1.0.0`
+- [x] Version 1.0.0 (`VERSION`, the workspace's crates), release notes with the known issues
+      ([CHANGELOG.md](../CHANGELOG.md)), the README rewritten for players (what the game gets, how to start,
+      the controls, the settings with their menu names and defaults, the user directory, saves, the known
+      limitations, credits)
+- [ ] Played through on every system (M4's playthrough by hand; the packages on devices)
+- [ ] Tag `v1.0.0` on a commit CI built green (the release workflow builds the converters with every
+      template)
 
 ## Performance
 

@@ -7,16 +7,21 @@ VBoyColor's colour packs. Seventh project on the toolchain of `../WarioLand3Reco
 and `../TechnoMageRecomp` (github.com/GameRecomp). Start here, then read `docs/PLAN.md` (milestones, decision
 log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/TARGETS.md`.
 
-## State (2026-12-03)
+## State (2026-12-05)
 
-The game runs from the dump natively and in the browser, improved by default as WarioLand3Recomp (pixels
-smoothed, music by instruments; one eye, red), every change a setting (also in the menu, F1). Interpreter, lifted Rust, native
-code (Cranelift, made by the converter) and the browser's WebAssembly module give the same frame hashes over
-the recorded session. The converter (command line and page) makes AppImage, zip, APK, macOS app and IPA
-packages (macOS and iOS switched on again 2026-12-05; not yet built by CI or run on a device). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond the original: colour, views, wider views (`aspect`), smoothing, the round font (`font`, digits), smooth motion (`interpolate`), music by instruments, flicker blending, rumble, rewind, developer lines. Waiting loops skipped
-exactly; the VIP's drawing time by content; colour packs steps 1–3 (contexts `VBGOCTX1` open). The recorded
-session lives in `traces/` (git-ignored: make it again with the `RC_INPUT` script in RESEARCH.md). Next: a
-whole playthrough traced and seeded (by hand), devices (Android, Windows), CI on GitHub (not pushed yet).
+Version 1.0.0 (`VERSION`, release notes in `CHANGELOG.md`; the tag `v1.0.0` set locally, not pushed). The game
+runs from the dump natively and in the browser, improved by default as WarioLand3Recomp (colour from the
+pack, pixels smoothed, smooth motion, the round font, music by instruments; one eye), every change a setting
+(also in the menu, F1). Interpreter, lifted Rust, native code (Cranelift, made by the converter) and the
+browser's WebAssembly module give the same frame hashes over the recorded session. The converter (command
+line and page) makes AppImage, `.exe`, APK, macOS app and IPA packages (macOS and iOS not yet built by CI or
+run on a device). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond
+the original: colour, views, wider views (`aspect`), smoothing, the round font (`font`, digits), smooth
+motion (`interpolate`), music by instruments, flicker blending, rumble, rewind, developer lines. Waiting loops
+skipped exactly; the VIP's drawing time by content; colour packs steps 1–5 and the colours by depth where the
+pack paints nothing. The recorded session lives in `traces/` (git-ignored: make it again with the `RC_INPUT`
+script in RESEARCH.md). Next: a whole playthrough traced and seeded (by hand), devices (Android, Windows,
+macOS, iOS), CI green on GitHub, the tag pushed.
 
 ```sh
 cargo run -p rc-cli -- info orig/*.vb

@@ -74,10 +74,12 @@ draws a staircase at 4×: blended corners, each side keeping its colour away fro
 
 | View | Passes |
 |------|--------|
-| `left`, `right` | one eye, shift ∓1 per parallax unit: exactly the hardware's picture |
+| `2d` (default), `right` | one eye, shift ∓1 per parallax unit: exactly the hardware's picture |
 | `anaglyph` | left eye into red, right eye into green and blue (pipelines with write masks), each as its brightest channel |
-| `side-by-side`, `cross-eyed` | both eyes, each in its own viewport (for VR viewers and free viewing) |
-| `layers` (default) | one picture from the middle: each quad moved by `parallax × depth × tilt` on both axes |
+| `cardboard`, `cross-eyed` | both eyes, each in its own viewport (for a Cardboard viewer, with the lenses' correction, and free viewing) |
+| `3d` | one picture from the middle (the layers view): each quad moved by `parallax × depth × tilt` on both axes |
+
+(The names of before, `left`, `side-by-side` and `layers`, are read too.)
 
 The **layers view** is the new way to see the game's depth on a flat screen: with tilt from a phone's gyro,
 a gamepad's gyro or the mouse (right button held), far layers and near objects move apart as if looking past

@@ -30,7 +30,7 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
 
 ```sh
 cargo run -p vbwarioland                              # the shell: finds the dump and the pack, opens the window
-cargo run --release -p vbwarioland -- --view anaglyph # or left, right, side-by-side, cross-eyed, layers
+cargo run --release -p vbwarioland -- --view anaglyph # or 2d, right, cardboard, cross-eyed, 3d
 cargo run -p vbwarioland -- --check                   # identify the dump and the pack and stop
 tools/audit.sh                                        # what the pre-commit hook runs
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
@@ -100,8 +100,11 @@ target/release/recomp template --system android --shell shell.apk -o template-an
 ```
 
 The program finds the dump and the pack in `data/` beside itself (Android: in the APK's assets). The APK
-is signed with the converter's built-in key (APK Signature Scheme v2). Checked here: the AppImage runs, the
-APK builds and `apksigner` verifies it (not run on a device).
+is signed with the converter's built-in key (APK Signature Scheme v2). macOS gets an app bundle in a zip (a
+universal program, the native code for both machines), iOS an IPA with the native code in the program's own
+section (no JIT there); both templates are built on GitHub's macOS runners, with clang's runtime library
+linked for SDL3 and one minimum system for Rust and SDL3. Checked here: the AppImage runs, the APK builds and
+`apksigner` verifies it (not run on a device); the macOS and iOS packages not yet on a device.
 
 ### The browser player (M8)
 
@@ -114,13 +117,14 @@ QEMU=…/qemu-aarch64 tools/test-arm64 [FRAMES]   # ARM64 native code under QEMU
 tools/web-test/pages [SYS]    # headless Firefox: the start page's buttons, a package, the player and its settings
 ```
 
-The site is one start page for every system, as WarioLand3Recomp's: the dump (kept in the browser), colour
-on or off (or an own `.vbcp`), and a button for each system `platforms.json` switches on: Windows, Linux (both
-also ARM64) and Android make a package with the converter module; "Play in this browser" opens the player
-page (`play.html`). Its bar has full screen, the settings (also F1, or Back and Start on a gamepad: view,
-depth, colour from the next start, volume, the on-screen buttons, fast forward with Tab or the right trigger;
-kept in `localStorage`, the original unless chosen otherwise; the game waits while they are open) and the way
-back to the start page.
+The site is one start page for every system, as WarioLand3Recomp's: the dump (kept in the browser; the colour
+pack fetched and checked by the page, always carried), and a button for each system `platforms.json` switches
+on: Windows, Linux (both also ARM64), macOS, Android and iOS make a package with the converter module; "Play
+in this browser" opens the player page (`play.html`). Its bar has full screen, the settings (also F1, or Back
+and Start on a gamepad: the view and its shape, depth, colours (colour from the next start), smoothing, smooth
+motion, the round font, volume, music, flicker, the on-screen buttons, fast forward, rumble, rewind, the frame
+rate, the developer lines; kept in `localStorage`, improved by default as the window's; the game waits while
+they are open), the save file's export and import, the sound, and the way back to the start page.
 
 The test needs `traces/level1.txt` and `traces/level1-interp.hash` (a recorded session and its interpreted
 hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox reads only the home directory).
@@ -172,7 +176,8 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 | `--frames N`, `RC_FRAMES` | stop after N frames |
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
 | `--aspect A` | the view's shape (setting `aspect`): `original`, `16:9`, `21:9`, `window`; headless, `RC_SCREENSHOT` captures the whole view (RENDERING.md, "Wider views") |
-| `--view V`, `--depth X` | the view (RENDERING.md; default `left`) and how far layers move at full tilt |
+| `--view V`, `--depth X` | the view (RENDERING.md; `2d`, `right`, `anaglyph`, `cardboard`, `cross-eyed`, `3d`; default the setting, `2d`) and how far layers move at full tilt |
+| `--smooth`, `--interpolate`, `--font`, `--instruments`, `--blend-flicker`, `--rumble`, `--rewind` | the improvements of the settings of the same names, for headless runs (which keep the original without `RC_USER_DIR`); the font is the renderer's (`RC_RENDER_SHOT` draws it, `RC_SCREENSHOT` keeps the game's frame); smooth motion shows only in the window and the page, between frames |
 | `--check` | identify the dump and the colour pack and stop |
 | `--demo` | the renderer's test scene instead of the game |
 | `RC_INPUT=N:keys:frames,...` | hold keys from frame N (`u d l r` left pad, `U D L R` right pad, `a b`, `q w` L and R, `s` start, `e` select) |
@@ -218,7 +223,7 @@ it unless `RC_USER_DIR` is set.
 **Improved by default, every change a setting** (as WarioLand3Recomp's since 2026-12-04): `smooth = true`, `font = true`, `interpolate = true`,
 `music = instruments`, `flicker = blend` and `palette = color` (the colour pack wherever it is: every package and the browser
 carry it); `view = 2d` (one eye, as the hardware draws it) stays, the render modes (`anaglyph`, `cardboard`,
-`3d`; the old names `left`, `side-by-side`, `layers` are read too) being the player's choice (README.md, "The original, or improved"). Fast forward
+`3d`; the old names `left`, `side-by-side`, `layers` are read too) being the player's choice (README.md, "Settings"). Fast forward
 and the menu are on: neither changes the game. Headless runs without `RC_USER_DIR` use
 `Settings::original()` (everything off), so render shots and recordings stay the original's.
 
@@ -270,12 +275,15 @@ first touch (the left pad, B, A, L, R, Select, Start, as on the browser page; wi
   for every world type), the scene, the colour pack reader, the manifest, the discovery, the emitter, the zip,
   the settings. The renderer's test draws both eyes on a real adapter (software ones count) and compares them
   with the reference; it skips without an adapter.
-- Tests that need the dump or the colour pack are `#[ignore]`d and read them from `orig/`:
-  `cargo test --workspace -- --ignored`.
+- Tests that need the dump or the colour pack read them from `orig/`: those of the game
+  (`games/vbwarioland/tests`: the wider view, the far background, the font, smooth motion, the teleport)
+  say so and pass without them; a few in other crates are `#[ignore]`d (`cargo test --workspace --
+  --ignored`).
 - Frame hashes of recorded sessions: lifted against interpreted natively, and the browser against native
   (`tools/web-test/run`). The sessions and hashes stay in `traces/` (local).
-- Open: public test programs for the V810 and the VIP; each eye from the layers against the frame buffers over
-  a whole recorded session.
+- Each eye from the layers against the frame buffers over a recorded session: `RC_CHECK_LAYERS=1` (with any
+  settings, smooth motion's margins too).
+- Open: public test programs for the V810 and the VIP.
 
 ## Continuous integration
 
