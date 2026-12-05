@@ -13,8 +13,11 @@ cargo run --release -p vbwarioland-save -- set VBWarioLand.sav coins=99999 lives
 cargo run --release -p vbwarioland-save -- help
 ```
 
-The shell keeps the cartridge RAM as `VBWarioLand.sav` in the user directory (DEVELOPMENT.md): 64 KiB, the
-RAM's address range with both byte lanes of the 16-bit bus.
+The shell and the browser keep the save as `VBWarioLand.json` (below). The cartridge RAM itself, as older
+shells and other programs keep it in `VBWarioLand.sav`, is 64 KiB: the RAM's address range with both byte
+lanes of the 16-bit bus. The shell reads such a file when there is no JSON, and saves into the JSON from
+then on (the `.sav` is never written again). The browser's "Save file" button exports the JSON and imports
+either (it replaces the browser's save and starts the game again). The editor reads both and writes either.
 
 ## Width
 
@@ -62,3 +65,39 @@ Each value is a copy of where the game keeps it in WRAM (in brackets).
 | 24–31 | | | unused (0xFF), in the sum |
 
 Not saved: the level's coins and hearts (0x050087A8, 0x050087A6) and the level timer (minutes at 0x050087AA).
+
+## The JSON save
+
+`VBWarioLand.json`, written by the shell and the browser (`vbwlsave::json`), made into the cartridge RAM
+when the game starts. Everything the game reads has a place in it, so the game cannot tell it from the
+cartridge RAM it came from: the same memory after starting a file, the same next save (the in-game test
+checks both). Each file is kept once, as the game takes it (its first valid copy), and written into all
+eight copies with their sums; a file the game would find empty is `null`. Hand edits are checked: a wrong
+value stops the game with its name rather than being saved over.
+
+```json
+{
+  "format": "Virtual Boy Wario Land save",
+  "version": 1,
+  "files": [
+    {
+      "events": 31, "time": 1835, "coins": 0, "lives": 2, "mode": 0, "stage": 0,
+      "b16": 0, "b17": 0, "b18": 0, "b19": 0, "b20": 0, "b21": 0
+    },
+    null,
+    null
+  ],
+  "header": { "last_file": 1, "valid": 1, "brightness": 3 },
+  "extra": { "program": "vbwarioland 0.1.0", "written": "2026-12-05T02:06:33Z", "writes": 1, "play_seconds": 0 }
+}
+```
+
+- `files`: the record's values by their keys above; `marker` only when it is not 0x0101, `unused` (bytes
+  24–31, hexadecimal) only when they are not all 0xFF.
+- `header`: the file played last (1–3), the byte that marks the header valid, the brightness.
+- `other`: any byte of the cartridge RAM outside the files and the header that is not zero, by offset, as
+  runs of hexadecimal bytes (none in the saves seen so far). The odd byte lanes, never read, are made as the
+  game's stores leave them.
+- `extra`: what the original cannot keep, never seen by the game: the program that wrote the file, when,
+  how often the game saved, how long it ran; fields of other programs are kept as they are.
+

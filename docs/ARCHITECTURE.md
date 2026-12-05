@@ -108,8 +108,9 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
   its blocks. Guest calls never nest on the host stack.
 - **Frames**: after `run_frame` the shell takes the scene (`Machine::scene`), the sound (`take_audio`) and
   gives them to the host, which shows them, returns the buttons and paces.
-- **Saves**: cartridge RAM goes to `<user dir>/VBWarioLand.sav` a second after the game last wrote it and at
-  the end (headless runs only with `RC_USER_DIR`); its layout is in SAVES.md, `vbwlsave` edits it.
+- **Saves**: cartridge RAM goes to `<user dir>/VBWarioLand.json` (`vbwlsave::json`) a second after the game
+  last wrote it and at the end, written beside and renamed (headless runs only with `RC_USER_DIR`); a raw
+  `VBWarioLand.sav` is read when there is no JSON. The layout is in SAVES.md, `vbwlsave` edits both.
 
 ## Hardware (hw/, crate `rc-hw`)
 

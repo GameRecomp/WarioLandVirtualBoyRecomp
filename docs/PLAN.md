@@ -300,6 +300,14 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       is read; `--licenses` prints them); tried here with the Linux program so filled: the files found
       inside, the frame hashes of the recorded session as the interpreter's (the Windows program itself
       untested). As WarioLand3Recomp's
+- [x] Saves as JSON (`VBWarioLand.json`, `vbwlsave::json`): every value by name, the header, other bytes
+      by offset, `extra` for what the original cannot keep; the shell and the browser write it, read a raw
+      `.sav` only without it; a JSON that cannot be read stops the game. The in-game test: the same memory
+      and the same next save through JSON. As WarioLand3Recomp's
+- [x] The browser player: a sound switch (remembered), a save file (the JSON exported, a JSON or raw
+      `.sav` imported, checked, the game started again), the bar hiding after three seconds without the
+      mouse, the canvas in the screen's own pixels (`device-pixel-content-box`); the page test clicks
+      them through
 - [x] Android's launcher icon: an adaptive icon in android/res (the SVG's shapes as vector drawables, the
       drawing inside the safe circle), compiled by aapt2 in tools/build-android; `aapt2 dump badging`
       names it. **Untested on a device**
@@ -417,5 +425,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` marks them off; the converter (command line and page) refuses them, the release workflow and CI skip their jobs. Their code stays (the app bundle, the IPA with native code in the program's section), so switching them on is that file and the workflows' marked lines. |
 | 2026-12-03 | **The original by default** (the maintainer's call): out of the box one eye's picture as the hardware draws it, in red; the stereo views, the layers view, colour, fast forward, the touch buttons and the menu are settings (fast forward, touch and the menu on, as they change nothing of the game). A settings menu over the game (F1, Back and Start), as WarioLand3Recomp's. |
 | 2026-12-03 | **One start page for every system** (as WarioLand3Recomp's): the browser site's first page picks the dump and offers every system `platforms.json` switches on, playing in the browser among them; the player is a page of its own with the same settings as the window's menu, as far as a browser has them. |
+| 2026-12-05 | **Saves as JSON** (as WarioLand3Recomp's): the shell and the page write `VBWarioLand.json`, made from the cartridge RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known value, the bytes whose meaning is open by their byte (`b16`–`b21`), `other` for the rest, so nothing the game reads is lost; one copy of each file (the one the game takes) rather than all eight, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. |
 | 2026-12-05 | **A Windows package is one `.exe`** (as WarioLand3Recomp's, instead of a zip with `data/`): the converter appends the files to the template's program (a directory and a trailer at the end, `rc_convert::bundle`), and the program reads them from its own file before looking beside it. Windows ignores bytes after the last section, so nothing in the PE is rewritten and the converter page does it as well; a signature on the shell would not survive (the shells are not signed). |
 | 2026-12-03 | **The page builds its own templates** (as WarioLand3Recomp's): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page offers what `platforms.json` offers without a release existing, from the same commit; the Pages run fails when a template is missing. |

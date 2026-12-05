@@ -126,16 +126,21 @@ hashes, made as above) and works in `target/web-test/` (a snap-packaged Firefox 
 
 ### Saves
 
-`VBWarioLand.sav` in the user directory is the cartridge RAM (SAVES.md). `vbwlsave` shows and edits it:
+`VBWarioLand.json` in the user directory is the save (SAVES.md, "The JSON save"), made from the cartridge
+RAM at every save and back into it at start; without it the raw `VBWarioLand.sav` is read (never written
+again), and a JSON that cannot be read stops the game before it is saved over. `vbwlsave` reads both and
+writes the format the output's name says:
 
 ```sh
-cargo run --release -p vbwarioland-save -- show VBWarioLand.sav
-cargo run --release -p vbwarioland-save -- set VBWarioLand.sav coins=99999 2.lives=9 --in-place
-cargo run --release -p vbwarioland-save -- diff before.sav after.sav   # what a save changed, by name
+cargo run --release -p vbwarioland-save -- show VBWarioLand.json
+cargo run --release -p vbwarioland-save -- set VBWarioLand.json coins=99999 2.lives=9 --in-place
+cargo run --release -p vbwarioland-save -- convert VBWarioLand.sav VBWarioLand.json
+cargo run --release -p vbwarioland-save -- diff before.json after.json   # what a save changed, by name
 ```
 
 `games/vbwarioland-save/tests/in_game.rs` loads an edited save in the game (interpreted; needs the dump in
-`orig/`) and checks that the game took every value: `cargo test --release -p vbwarioland-save`.
+`orig/`), checks that the game took every value, and that the same save through JSON gives the same memory
+and the same next save: `cargo test --release -p vbwarioland-save`.
 
 ## Run options
 

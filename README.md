@@ -71,9 +71,13 @@ for you from VBoyColor's repository and checks it, or you pick the `.vbcp` file 
 
 ## Saves
 
-`vbwlsave` (in this repository, `cargo run --release -p vbwarioland-save -- help`) shows and edits a save:
-the three files, their copies and checksums, coins, lives, play time and the rest by name
-([docs/SAVES.md](docs/SAVES.md)).
+The program saves into `VBWarioLand.json` in your user directory: every value the game keeps by name
+(coins, lives, play time, the stage reached, the brightness), readable and editable by hand, and what the
+original cannot keep (when it was saved, how often, how long you played). A raw `VBWarioLand.sav` (64 KiB,
+as other programs write it) is read when there is no JSON. The browser keeps the same JSON; its "Save file"
+button exports it and imports either kind. `vbwlsave` (in this repository, `cargo run --release -p
+vbwarioland-save -- help`) shows and edits both: the three files, their copies and checksums, every value by
+name ([docs/SAVES.md](docs/SAVES.md)).
 
 ## State
 
