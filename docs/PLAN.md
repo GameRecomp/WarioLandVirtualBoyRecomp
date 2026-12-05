@@ -315,7 +315,17 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       SET LIVES in the game being played (WRAM and the file in the save, `vbwlsave::live_edit`; an
       in-game test sees the game keep them and save them), in the window and the browser
 - [ ] Developer: into any level, as WarioLand3Recomp's TELEPORT TO (needs how the game enters a stage
-      from the map: **open**)
+      from the map: **open**) — a file's `stage` does not decide it (every value gives the same frames when the
+      file is started)
+- WarioLand3Recomp's features not taken over (2026-12-05), as they are the Color Game Boy's: the wider
+  view and everything around it (objects beyond the screen, bars, rooms' sides, RC_VIEWHASH), the
+  sprite limit (the VIP has none), the outline font and the translations drawn over the game's text (its
+  glyph table; the translations are out there too), the game's language (this cartridge has one),
+  smooth scrolling between frames (our layers come scrolled from the VIP: the scroll inside a world
+  is not known to the host) and with it Android's request for 120 Hz, the tile atlas, its CPU
+  smoothing and packs of tiles (our layers are whole worlds; smoothing is in the shader instead).
+  "Improved by default" there: here the original stays the default (the maintainer's call for this
+  game, 2026-12-03)
 - [x] Smoothing (`smooth`, off): OmniScale in the layers' fragment shader (SameBoy's, through
       WarioLand3Recomp's port), in the window, render shots and the browser; a renderer test at 4×.
       Too slow for headless Firefox's software renderer at full speed (the page test switches it on
