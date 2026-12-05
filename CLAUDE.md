@@ -13,7 +13,7 @@ The game runs from the dump natively and in the browser, improved by default as 
 smoothed, music by instruments; one eye, red), every change a setting (also in the menu, F1). Interpreter, lifted Rust, native
 code (Cranelift, made by the converter) and the browser's WebAssembly module give the same frame hashes over
 the recorded session. The converter (command line and page) makes AppImage, zip and APK packages; macOS and
-iOS are switched off (`platforms.json`). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond the original: colour, views, wider views (`aspect`), smoothing, music by instruments, flicker blending, rumble, rewind, developer lines. Waiting loops skipped
+iOS are switched off (`platforms.json`). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond the original: colour, views, wider views (`aspect`), smoothing, the round font (`font`, digits), music by instruments, flicker blending, rumble, rewind, developer lines. Waiting loops skipped
 exactly; the VIP's drawing time by content; colour packs steps 1–3 (contexts `VBGOCTX1` open). The recorded
 session lives in `traces/` (git-ignored: make it again with the `RC_INPUT` script in RESEARCH.md). Next: a
 whole playthrough traced and seeded (by hand), devices (Android, Windows), CI on GitHub (not pushed yet).

@@ -227,3 +227,38 @@ the same place while its world showed nothing for those eyes one frame ago, and 
 picture when its world had objects around it two frames ago and none one frame ago (objects move while
 they blink). In the frames without it, its copy from the frame before is shown, at its place among the
 quads. About 0.03 ms a frame.
+
+## Outline font
+
+As WarioLand3Recomp's round font (`font`, on by default; menu ROUND FONT; off: the game's own
+characters, the original): the game's simple text drawn again from an outline font at the window's
+resolution. Which characters make which letter is the game's glyph table
+(`games/vbwarioland/assets/glyphs.txt`): a letter's cells left to right and row by row, each by the key
+of its 16 bytes (`rc_colorpack::tile_key`, as colour packs key them) and its flip. Virtual Boy Wario
+Land's simple text is its digits: the status bar's (8 × 16, on a filled background, a shadow to their
+right; characters 1984–1993 above 2000–2009 while a level runs) and a save point's totals of coins and
+time (8 × 16 with an outline), and the clocks' colons. The times sign stays the game's (the font has
+none); the headings (TOTAL COINS, the map's numbers) are letters across cell borders or drawn into
+boxes and stay too **(open: a table of their pieces, as WarioLand3Recomp's map names)**.
+
+- **Finding them** (`hw/src/vip.rs`, `find_text`): for each normal world the VIP draws (not H-bias,
+  affine or a wider view's plane), the cells under its quad whose key the table has; a letter where all
+  its cells are there in order and whole in the quad. About 1 400 cells a world, keys looked up per
+  character once a frame.
+- **Its colours** (`glyph`): from the frame's own colours (the pack's, else the original's): the cell
+  box's most used shade (or transparency) is the background, the brightest other shade the ink, shade 2
+  below shade 3 its shadow, shade 1 around it its outline, each the colour most of its pixels have; the
+  ink's box (the shadow's column left out) is where the glyph goes. The scene gives each as a
+  `rc_hw::text::Glyph` beside the quads; its atlas stays the game's, so `compose` and screenshots are
+  the original.
+- **Drawing them** (`render/src/glyphs.rs`): the renderer fills the letter's cells in its copy of the
+  atlas with the background and draws the glyph right after the quad it lies in (its parallax, eyes and
+  tilt). Each glyph is rasterized once per character and box size (ab_glyph) into a coverage texture at
+  the factor the picture is shown at (screen pixels rounded up, at most 16), fitted as WarioLand3Recomp
+  does: the box's height, its width within a third of the font's proportions, centred. The shader takes
+  ink, shadow (one pixel to the right) and outline (the coverage one pixel around, eight samples) from
+  the same coverage. The font is M PLUS Rounded 1c Bold as WarioLand3Recomp cut it down
+  (`assets/fonts/`, SIL Open Font License, `LICENSES/MPLUSRounded1c.txt`).
+- A test (`games/vbwarioland/tests/font.rs`) sets a file's totals to 12 345 coins and 9:47:58 and finds,
+  at its save point, exactly those digits and the status bar's in both eyes; the frame hashes do not
+  change with it.

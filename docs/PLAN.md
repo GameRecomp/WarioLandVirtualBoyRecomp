@@ -297,6 +297,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Step 3: the right eye's own pictures take their left partner's colours (by place, kept per character
       texel; the title's figure: from about 15 000 red pixels to about 300)
 - [x] Higher resolutions: not needed (decision log): tilt moves layers by fractions of a screen pixel already
+- [x] The round font (`font`, on by default, menu ROUND FONT, the page's settings), as WarioLand3Recomp's:
+      the status bar's and the save points' digits and colons found by a glyph table of character keys
+      (`games/vbwarioland/assets/glyphs.txt`, 22 letters of 8 × 16) and drawn from M PLUS Rounded 1c at the
+      window's resolution, in the frame's colours (ink, shadow, outline); a test at a save point with set
+      totals (RENDERING.md, "Outline font")
+- [ ] The headings and the map's numbers from the font too (letters across cells, as WarioLand3Recomp's map
+      names) **(open)**
 
 ### M6c – Wider views
 
@@ -567,3 +574,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-05 | **The status bar stays in the view's middle** (the maintainer's report: it moved with Wario): at a level's side the screen moves off the view's middle, and the status bar with it; now pictures that do not scroll beside the level's rows are drawn in the view's middle, as the VIP draws (it knows the worlds as they are then). |
 | 2026-12-05 | **The wider view changes the game's objects** (the maintainer's choice, as WarioLand3Recomp's): with a view wider than the screen the game's limits for making, keeping and drawing objects move out (making and keeping by half the extra width, so enemies keep their distance to the view's sides; drawing by all of it). The limits are immediates in the code: the runtime replaces them by address (`Machine::set_patches`) and runs the functions holding them on the interpreter, which keeps the lifted, native and WebAssembly code as they are and costs some 240 interpreted instructions a frame. Part of the view, no setting of its own; with the original's view nothing changes. |
 | 2026-12-05 | **Colours where the pack paints nothing** (the maintainer's reports: the second stage, a side room, the bonus game, Wario on the far plane were red): the pinned pack leaves whole rooms and some poses unpainted, and red among the pack's colours looks broken. With `palette = color` such pixels take colours by shade, a world's by its depth and an object's by its palette, as VBoyColor's Auto mode is described (colours of our own); `red` stays the original. |
+| 2026-12-05 | **The round font, for the digits** (the maintainer: "the ttf font like in warioland3 for simple fonts, like the status bar and the stats between levels"): as WarioLand3Recomp's, but the VIP finds the letters in its worlds by a glyph table of character keys and the renderer draws them at the window's resolution over the cells (their background filled in its copy of the atlas only, so screenshots and the frame hashes stay the original's). The built-in font is WarioLand3Recomp's cut of M PLUS Rounded 1c, which has no times sign: that stays the game's. On by default, as there. |
