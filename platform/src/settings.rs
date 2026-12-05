@@ -11,13 +11,16 @@ pub const FILE: &str = "WarioLandVirtualBoyRecomp.cfg";
 /// The file's text, `{name}` standing for each value ([`Settings::to_text`]).
 const TEMPLATE: &str = "\
 # Virtual Boy Wario Land, recompiled: settings. Lines are `key = value`; # starts a comment.
-# Out of the box the game is shown as the original shows it: one eye's picture, in red. Everything
-# else is a choice made here or in the menu (F1, or Back and Start on a gamepad).
+# Out of the box the game is improved: in the colour pack's colours, its pixels smoothed, its motion
+# smooth, its digits round, its music played by instruments; one eye's picture, as the hardware
+# draws it. Everything that is not the original is a choice made here or in the menu (F1, or Back
+# and Start on a gamepad); switched off, it is the original.
 
-# How the two eyes' pictures are shown: left (one eye, as the hardware draws it), right, anaglyph
-# (red/cyan glasses), side-by-side, cross-eyed (both eyes, for stereo viewing), or layers (one
-# picture whose layers move apart when you tilt the device, a gamepad with a gyro, or move the mouse
-# with the right button held: not the original). V switches while playing.
+# How the two eyes' pictures are shown: 2d (one eye, as the hardware draws it), right (the other
+# eye), anaglyph (red/cyan glasses), cardboard (both side by side, for a phone in a Cardboard
+# viewer), cross-eyed (both, for free viewing), or 3d (one picture whose layers move apart when you
+# tilt the device, a gamepad with a gyro, or move the mouse with the right button held: not the
+# original). V switches while playing.
 view = {view}
 
 # The view's shape: original (384 x 224, as the hardware shows it), 16:9, 21:9 or window (the
@@ -174,10 +177,11 @@ impl Settings {
 }
 
 impl Default for Settings {
-    /// Improved, as WarioLand3Recomp's: the pixels smoothed and the music by instruments; the
-    /// picture otherwise as the hardware shows it (one eye, in red: the views and colour are the
-    /// player's choice) and the conveniences that do not change the game on. Every change is a
-    /// setting ([`Settings::original`]: none).
+    /// Improved, as WarioLand3Recomp's: the colour pack's colours, the pixels smoothed, smooth
+    /// motion, the round font, pictures every other frame blended, the music by instruments; one
+    /// eye's picture as the hardware draws it (the render modes are the player's choice), and the
+    /// conveniences that do not change the game on. Every change is a setting
+    /// ([`Settings::original`]: none).
     fn default() -> Settings {
         Settings {
             view: View::Left,
