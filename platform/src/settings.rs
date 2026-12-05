@@ -3,7 +3,7 @@
 //! written with the defaults and explanations on the first start. Unknown keys are kept as they
 //! are; the command line wins over the file.
 
-use crate::{keypad, Button, Options, TiltSource, View};
+use crate::{keypad, Button, Options, Palette, TiltSource, View};
 
 /// The file's name in the user directory.
 pub const FILE: &str = "WarioLandVirtualBoyRecomp.cfg";
@@ -31,9 +31,9 @@ integer_scale = {integer_scale}
 # Sound volume, 0 to 100.
 volume = {volume}
 
-# Colour from the colour pack (when it is there; not the original): true, or false for the
-# original red. Takes effect at the next start.
-color = {color}
+# The colours: color (the colour pack's, red where there is none), red (the original) or gray
+# (black and white). Between color and the others: at the next start.
+palette = {palette}
 
 # What tilts the layers: auto (gyros and the mouse), gyro, mouse, or off.
 tilt = {tilt}
@@ -98,7 +98,7 @@ pub struct Settings {
     pub fullscreen: bool,
     pub integer_scale: bool,
     pub volume: u32,
-    pub color: bool,
+    pub palette: Palette,
     pub tilt: TiltSource,
     pub vsync: bool,
     pub touch: bool,
@@ -114,12 +114,13 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The original throughout: the defaults with smoothing off and the chip's music (headless
-    /// runs without a settings file).
+    /// The original throughout: the defaults with smoothing off, the chip's music and the red
+    /// (headless runs without a settings file).
     pub fn original() -> Settings {
         Settings {
             smooth: false,
             instruments: false,
+            palette: Palette::Red,
             ..Settings::default()
         }
     }
@@ -138,7 +139,7 @@ impl Default for Settings {
             fullscreen: false,
             integer_scale: false,
             volume: 100,
-            color: false,
+            palette: Palette::Color,
             tilt: TiltSource::Auto,
             vsync: true,
             touch: true,
@@ -200,7 +201,13 @@ impl Settings {
                     .filter(|d: &u32| *d <= 100)
                     .map(|d| s.volume = d)
                     .ok_or("0 to 100"),
-                "color" => flag(v).map(|b| s.color = b).ok_or("true or false"),
+                "palette" => Palette::from_name(v)
+                    .map(|p| s.palette = p)
+                    .ok_or("color, red or gray"),
+                // Settings files of before: colour on or off.
+                "color" => flag(v)
+                    .map(|b| s.palette = if b { Palette::Color } else { Palette::Red })
+                    .ok_or("true or false"),
                 "tilt" => TiltSource::from_name(v)
                     .map(|t| s.tilt = t)
                     .ok_or("auto, gyro, mouse or off"),
@@ -282,7 +289,7 @@ impl Settings {
             .replace("{fullscreen}", b(self.fullscreen))
             .replace("{integer_scale}", b(self.integer_scale))
             .replace("{volume}", &self.volume.to_string())
-            .replace("{color}", b(self.color))
+            .replace("{palette}", self.palette.name())
             .replace("{tilt}", self.tilt.name())
             .replace("{vsync}", b(self.vsync))
             .replace("{touch}", b(self.touch))
@@ -323,6 +330,7 @@ impl Settings {
         o.menu = self.menu;
         o.show_fps = self.show_fps;
         o.smooth = self.smooth;
+        o.palette = self.palette;
         o.instruments = self.instruments;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
@@ -344,15 +352,25 @@ mod tests {
             assert!(text.contains(&format!("\nkey_{name} = {key}\n")), "{name}");
         }
         assert_eq!(s.view, View::Left);
-        assert!(!s.color);
+        assert_eq!(s.palette, Palette::Color);
         assert!(s.fast_forward && s.menu);
         assert!(s.smooth && s.instruments, "improved by default");
         let o = Settings::original();
-        assert!(!o.smooth && !o.instruments && !o.color && o.view == View::Left);
+        assert!(!o.smooth && !o.instruments && o.palette == Palette::Red && o.view == View::Left);
+        assert_eq!(
+            Settings::parse("color = false\n").0.palette,
+            Palette::Red,
+            "the old key"
+        );
+        assert_eq!(
+            Settings::parse("view = layers\n").0.view,
+            View::Layers,
+            "the old name"
+        );
         // Changed values round-trip too.
         let mut c = d.clone();
         c.view = View::Layers;
-        c.color = true;
+        c.palette = Palette::Gray;
         c.depth = 2.5;
         c.keys.push(("Space".into(), Button::Pad(keypad::A)));
         let mut back = Settings::parse(&c.to_text()).0;

@@ -394,6 +394,11 @@ impl Player {
         Ok(())
     }
 
+    /// Black and white (`palette = gray`).
+    pub fn set_gray(&mut self, on: bool) {
+        self.renderer.gray = on;
+    }
+
     /// The pixels enlarged by OmniScale rather than as squares.
     pub fn set_smooth(&mut self, on: bool) {
         self.renderer.smooth = on;

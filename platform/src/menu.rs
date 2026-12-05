@@ -8,7 +8,7 @@
 //! The letters are a 5 × 7 pixel font of our own, capitals, digits and a few signs.
 
 use crate::settings::Settings;
-use crate::{TiltSource, View};
+use crate::{Palette, TiltSource, View};
 
 /// The menu's picture: the Virtual Boy picture's proportions, small enough for the font to read.
 pub const W: usize = 224;
@@ -136,7 +136,7 @@ impl Item {
             Item::View => "VIEW",
             Item::Depth => "DEPTH (LAYERS)",
             Item::Tilt => "TILT BY",
-            Item::Color => "COLOUR PACK *",
+            Item::Color => "COLOURS *",
             Item::Volume => "VOLUME",
             Item::Music => "MUSIC *",
             Item::Touch => "TOUCH BUTTONS",
@@ -163,7 +163,7 @@ impl Item {
             Item::View => s.view.name().to_uppercase(),
             Item::Depth => format!("{:.1}", s.depth),
             Item::Tilt => s.tilt.name().to_uppercase(),
-            Item::Color => b(s.color),
+            Item::Color => s.palette.name().to_uppercase(),
             Item::Volume => format!("{}%", s.volume),
             Item::Music => if s.instruments { "INSTRUMENTS" } else { "CHIP" }.to_string(),
             Item::Touch => b(s.touch),
@@ -212,8 +212,14 @@ impl Item {
                 Effect::Live
             }
             Item::Color => {
-                s.color = !s.color;
-                Effect::Restart
+                let before = s.palette;
+                s.palette = cycle(&Palette::ALL, s.palette, step);
+                // The pack is loaded at the start; red and gray switch at once.
+                if before.wants_pack() != s.palette.wants_pack() {
+                    Effect::Restart
+                } else {
+                    Effect::Live
+                }
             }
             Item::Music => {
                 s.instruments = !s.instruments;
@@ -512,7 +518,9 @@ mod tests {
         assert!(!m.restart);
         m.at = m.items().iter().position(|&i| i == Item::Color).unwrap();
         assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Restart));
-        assert!(m.settings.color && m.restart);
+        assert!(m.settings.palette == Palette::Red && m.restart);
+        assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Live));
+        assert_eq!(m.settings.palette, Palette::Gray, "red to gray at once");
         m.at = m.items().iter().position(|&i| i == Item::Save).unwrap();
         assert_eq!(m.press(Press::Confirm), Outcome::Close { save: true });
         assert_eq!(m.press(Press::Back), Outcome::Close { save: false });

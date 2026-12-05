@@ -188,6 +188,7 @@ impl Window {
         let mut renderer = Renderer::new(&device, format);
         renderer.integer_scale = options.integer_scale;
         renderer.smooth = options.smooth;
+        renderer.gray = options.palette == crate::Palette::Gray;
         eprintln!(
             "graphics: {} ({:?})",
             adapter.get_info().name,
@@ -604,6 +605,7 @@ impl Window {
         self.show_fps = s.show_fps;
         self.renderer.integer_scale = s.integer_scale;
         self.renderer.smooth = s.smooth;
+        self.renderer.gray = s.palette == crate::Palette::Gray;
         match (&self.touch, s.touch) {
             (None, true) => self.touch = Some(Touch::default()),
             (Some(_), false) => self.touch = None,
@@ -801,6 +803,7 @@ impl Window {
             .get_or_insert_with(|| Renderer::new(&self.device, crate::offscreen::FORMAT));
         r.integer_scale = self.renderer.integer_scale;
         r.smooth = self.renderer.smooth;
+        r.gray = self.renderer.gray;
         let camera = Camera {
             tilt: self.tilt.get(),
             depth: self.depth,

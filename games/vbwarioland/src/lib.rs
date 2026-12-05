@@ -200,12 +200,16 @@ OPTIONS:
     --integer-scale   whole multiples only
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
     --instruments     the music played by a SoundFont's instruments (setting `music`)
-    --view V          left (default: one eye, as the hardware draws it), right, anaglyph,
-                      side-by-side, cross-eyed, layers (V switches)
+    --view V          the render mode: 2d (default: one eye, as the hardware draws it),
+                      anaglyph (red/cyan glasses), cardboard (both eyes side by side for a
+                      Cardboard viewer), 3d (the layers move apart as the phone tilts: gyro
+                      parallax) (V switches)
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
     --tilt T          what tilts the layers: auto (default), gyro, mouse, off
     --no-vsync        one picture per game frame, not in step with the display
-    --color           in colour from the colour pack (default: the original red; setting `color`)
+    --palette P       the colours: color (the colour pack's, the default; red without one),
+                      red (the original), gray (black and white); setting `palette`
+    --color           as --palette color
     --colorpack FILE  the colour pack (.vbcp), in colour
     --no-colorpack    the original red
     --check           identify the ROM and the colour pack and stop
@@ -247,7 +251,7 @@ fn parse_args() -> Result<Args, String> {
     let mut a = Args {
         rom: std::env::var_os("RC_ROM").map(PathBuf::from),
         colorpack: std::env::var_os("RC_COLORPACK").map(PathBuf::from),
-        no_colorpack: !settings.color,
+        no_colorpack: !settings.palette.wants_pack(),
         headless: std::env::var_os("RC_HEADLESS").is_some(),
         frames: std::env::var("RC_FRAMES")
             .ok()
@@ -297,9 +301,23 @@ fn parse_args() -> Result<Args, String> {
             "--colorpack" => {
                 a.colorpack = Some(it.next().ok_or("--colorpack needs a file")?.into());
                 a.no_colorpack = false;
+                a.options.palette = rc_platform::Palette::Color;
             }
-            "--color" => a.no_colorpack = false,
-            "--no-colorpack" => a.no_colorpack = true,
+            "--color" => {
+                a.no_colorpack = false;
+                a.options.palette = rc_platform::Palette::Color;
+            }
+            "--palette" => {
+                let v = it.next().ok_or("--palette needs color, red or gray")?;
+                let p = rc_platform::Palette::from_name(&v)
+                    .ok_or(format!("--palette {v:?}: color, red or gray"))?;
+                a.options.palette = p;
+                a.no_colorpack = !p.wants_pack();
+            }
+            "--no-colorpack" => {
+                a.no_colorpack = true;
+                a.options.palette = rc_platform::Palette::Red;
+            }
             "--check" => a.check = true,
             "--demo" => a.demo = true,
             s if s.starts_with('-') => return Err(format!("unknown option {s}\n\n{USAGE}")),
@@ -796,6 +814,7 @@ fn render_shot(
         None => Vec::new(),
     };
     o.set_smooth(options.smooth);
+    o.set_gray(options.palette == rc_platform::Palette::Gray);
     let px = o.render(scene, options.view, camera, &circles, w, h);
     let png = rc_platform::png::encode_rgba(w as usize, h as usize, &px);
     std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))

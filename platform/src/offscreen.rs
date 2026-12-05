@@ -43,6 +43,11 @@ impl Offscreen {
         self.renderer.smooth = on;
     }
 
+    /// Black and white (`palette = gray`).
+    pub fn set_gray(&mut self, on: bool) {
+        self.renderer.gray = on;
+    }
+
     pub fn render(
         &mut self,
         scene: &Scene,

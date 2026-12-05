@@ -90,6 +90,8 @@ pub struct Options {
     pub teleports: Vec<(u32, String)>,
     /// The pixels enlarged by OmniScale rather than as squares.
     pub smooth: bool,
+    /// The colours ([`Palette`]); gray is the renderer's, colour the pack's.
+    pub palette: Palette,
     /// The music played by a SoundFont's instruments (`music = instruments`).
     pub instruments: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
@@ -104,6 +106,41 @@ pub enum Button {
     Pad(u16),
     /// Held: run as fast as possible.
     FastForward,
+}
+
+/// The picture's colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Palette {
+    /// The colour pack's colours (red where there is no pack).
+    #[default]
+    Color,
+    /// The Virtual Boy's red: the original.
+    Red,
+    /// Black and white: the red's shades as grey.
+    Gray,
+}
+
+impl Palette {
+    pub const ALL: [Palette; 3] = [Palette::Color, Palette::Red, Palette::Gray];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Palette::Color => "color",
+            Palette::Red => "red",
+            Palette::Gray => "gray",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Palette> {
+        Palette::ALL
+            .into_iter()
+            .find(|p| p.name() == s || (s == "grey" && *p == Palette::Gray))
+    }
+
+    /// Whether the colour pack is loaded for it (the VIP's colours: the next start).
+    pub fn wants_pack(self) -> bool {
+        self == Palette::Color
+    }
 }
 
 /// What tilts the layers in [`View::Layers`].
@@ -174,6 +211,7 @@ impl Default for Options {
             show_fps: false,
             teleports: Vec::new(),
             smooth: false,
+            palette: Palette::Red,
             instruments: false,
             settings: None,
         }
