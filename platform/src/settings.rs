@@ -47,6 +47,15 @@ touch = {touch}
 # Fast forward while the fast-forward key (Tab) or the right trigger is held (not the original).
 fast_forward = {fast_forward}
 
+# Rewind: while the rewind key (R), a gamepad's left trigger or the on-screen button in the top left
+# corner is held, the game goes back a frame each frame (some two minutes at most, 32 MiB of memory;
+# not the original).
+rewind = {rewind}
+
+# Rumble when Wario is hurt or bumps into something hard, or a block breaks: a gamepad's motors,
+# else the phone's vibration (not the original).
+rumble = {rumble}
+
 # The settings menu over the game (F1, or Back and Start on a gamepad).
 menu = {menu}
 
@@ -72,11 +81,12 @@ developer = {developer}
 # The keyboard. Keys by name as SDL names them (Up, X, Return, Left Shift, Keypad 8, ...); several
 # keys for one button separated by commas; nothing after `=` leaves a button without a key.
 # Gamepads need no setting: the d-pad and the left stick are the left pad, the right stick the
-# right pad, A and B where they sit on the Virtual Boy's controller, the right trigger fast forward.
+# right pad, A and B where they sit on the Virtual Boy's controller, the right trigger fast forward,
+# the left trigger rewind.
 {keys}";
 
 /// The `key_` settings, what they do and their default key.
-const KEYS: [(&str, Button, &str); 15] = [
+const KEYS: [(&str, Button, &str); 16] = [
     ("left_up", Button::Pad(keypad::LEFT_UP), "Up"),
     ("left_down", Button::Pad(keypad::LEFT_DOWN), "Down"),
     ("left_left", Button::Pad(keypad::LEFT_LEFT), "Left"),
@@ -92,6 +102,7 @@ const KEYS: [(&str, Button, &str); 15] = [
     ("start", Button::Pad(keypad::START), "Return"),
     ("select", Button::Pad(keypad::SELECT), "Backspace"),
     ("fast_forward", Button::FastForward, "Tab"),
+    ("rewind", Button::Rewind, "R"),
 ];
 
 /// What the file says, over the defaults.
@@ -116,6 +127,11 @@ pub struct Settings {
     pub instruments: bool,
     /// `flicker = blend`.
     pub blend_flicker: bool,
+    /// Rumble on what hits hard (the game module says when).
+    pub rumble: bool,
+    /// Rewind while its key, the left trigger or the on-screen button is held. Off by default:
+    /// keeping the states costs memory and a little time.
+    pub rewind: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -128,6 +144,7 @@ impl Settings {
             smooth: false,
             instruments: false,
             blend_flicker: false,
+            rumble: false,
             palette: Palette::Red,
             ..Settings::default()
         }
@@ -158,6 +175,8 @@ impl Default for Settings {
             developer: false,
             instruments: true,
             blend_flicker: true,
+            rumble: true,
+            rewind: false,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -223,6 +242,8 @@ impl Settings {
                 "vsync" => flag(v).map(|b| s.vsync = b).ok_or("true or false"),
                 "touch" => flag(v).map(|b| s.touch = b).ok_or("true or false"),
                 "fast_forward" => flag(v).map(|b| s.fast_forward = b).ok_or("true or false"),
+                "rewind" => flag(v).map(|b| s.rewind = b).ok_or("true or false"),
+                "rumble" => flag(v).map(|b| s.rumble = b).ok_or("true or false"),
                 "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
                 "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
                 "smooth" => flag(v).map(|b| s.smooth = b).ok_or("true or false"),
@@ -310,6 +331,8 @@ impl Settings {
             .replace("{vsync}", b(self.vsync))
             .replace("{touch}", b(self.touch))
             .replace("{fast_forward}", b(self.fast_forward))
+            .replace("{rewind}", b(self.rewind))
+            .replace("{rumble}", b(self.rumble))
             .replace("{menu}", b(self.menu))
             .replace("{show_fps}", b(self.show_fps))
             .replace("{smooth}", b(self.smooth))
@@ -357,6 +380,8 @@ impl Settings {
         o.palette = self.palette;
         o.instruments = self.instruments;
         o.blend_flicker = self.blend_flicker;
+        o.rumble = self.rumble;
+        o.rewind = self.rewind;
         o.keys = self.keys.clone();
         o.settings = Some(self.clone());
     }
@@ -385,7 +410,10 @@ mod tests {
         );
         let o = Settings::original();
         assert!(!o.smooth && !o.instruments && o.palette == Palette::Red && o.view == View::Left);
-        assert!(!o.blend_flicker);
+        assert!(!o.blend_flicker && !o.rumble && !o.rewind);
+        assert!(s.rumble && !s.rewind, "rumble on, rewind off by default");
+        assert!(Settings::parse("rewind = on\n").0.rewind);
+        assert!(!Settings::parse("rumble = off\n").0.rumble);
         assert!(!Settings::parse("flicker = original\n").0.blend_flicker);
         assert_eq!(
             Settings::parse("color = false\n").0.palette,

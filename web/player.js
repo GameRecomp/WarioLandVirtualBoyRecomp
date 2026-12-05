@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: '2d', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments', flicker: 'blend' };
+const DEFAULTS = { view: '2d', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments', flicker: 'blend', rumble: true, rewind: false };
 const settings = { ...DEFAULTS };
 let stored = {};
 try { stored = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch { /* the defaults */ }
@@ -52,6 +52,7 @@ function applySettings() {
     player.set_depth(Number(settings.depth));
     player.set_smooth(!!settings.smooth);
     player.set_blend_flicker(settings.flicker === 'blend');
+    player.set_rewind(!!settings.rewind);
     player.set_gray(settings.palette === 'gray');
     // Colour and the others differ in what the game draws with: the page starts again.
     if (loadedPalette && (loadedPalette === 'color') !== (settings.palette === 'color')) {
@@ -60,6 +61,7 @@ function applySettings() {
     try { player.set_instruments(settings.music === 'instruments'); } catch (e) { console.warn('music:', e); }
   }
   $('touch').hidden = settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen);
+  $('rewind-touch').hidden = !settings.rewind;
   $('fps').hidden = !settings.show_fps;
   $('dev').hidden = !settings.developer;
 }
@@ -269,18 +271,22 @@ $('go').onclick = async () => {
     audio = await sound(player.audio_rate());
     if (audio && muted) await audio.ctx.suspend();
     let fast = false;
+    // Rewind (the setting): R, a gamepad's left trigger, the on-screen button below L.
+    let rewindKey = false;
     addEventListener('keydown', (e) => {
       if (e.code === 'F1') { toggleSettings(); e.preventDefault(); return; }
       if (dialog.open) return;
       if (e.code === 'KeyV') { settings.view = player.next_view(); saveSettings(); return; }
       if (e.code === 'Tab') { fast = true; e.preventDefault(); return; }
+      if (e.code === 'KeyR') { rewindKey = true; e.preventDefault(); return; }
       if (KEYS[e.code]) { held.add(e.code); e.preventDefault(); }
     });
     addEventListener('keyup', (e) => {
       if (e.code === 'Tab') fast = false;
+      if (e.code === 'KeyR') rewindKey = false;
       held.delete(e.code);
     });
-    addEventListener('blur', () => { held.clear(); fast = false; });
+    addEventListener('blur', () => { held.clear(); fast = false; rewindKey = false; });
     // Touch: the on-screen buttons (with the first touch, always or never, as chosen); the tilt
     // then comes from the device's orientation alone (the pointer tilts only with a mouse or a pen).
     const touch = new Map();
@@ -311,7 +317,7 @@ $('go').onclick = async () => {
       }
       touchMenuHeld = false;
       for (const c of held) k |= KEYS[c];
-      let padFast = false;
+      let padFast = false, padRewind = false;
       for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
         if (!p) continue;
         const b = (i) => p.buttons[i] && p.buttons[i].pressed;
@@ -325,15 +331,32 @@ $('go').onclick = async () => {
         if (b(1)) k |= 1 << 2; if (b(0)) k |= 1 << 3; if (b(4)) k |= 1 << 5; if (b(5)) k |= 1 << 4;
         if (b(9)) k |= 1 << 12; if (b(8)) k |= 1 << 13;
         if (b(7)) padFast = true;
+        if (b(6)) padRewind = true;
       }
       menuHeld = false;
-      return [k, padFast];
+      const touchRewind = [...touch.values()].some((b) => b.dataset.rewind !== undefined);
+      return [k, padFast, rewindKey || padRewind || touchRewind];
+    };
+    // Rumble (the setting; the game says when): a gamepad's two motors where the browser offers
+    // them, else the phone's vibration once the screen was touched.
+    const rumble = ([strong, weak, ms]) => {
+      let pads = 0;
+      for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
+        const v = p && p.vibrationActuator;
+        if (!v || !v.playEffect) continue;
+        v.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {});
+        pads++;
+      }
+      if (!pads && touchSeen && navigator.vibrate) navigator.vibrate(ms);
     };
     let last = performance.now(), acc = 0, saveAt = 0, pendingSave = null;
     // show_fps: the game's frames and the animation frames (the display's rate) a second.
     const fps = { frames: 0, shown: 0, since: last };
-    const run = (k, withSound) => {
-      player.frame(k);
+    const run = (k, withSound, back) => {
+      player.frame(k, back);
+      if (back) window.vbRewound = (window.vbRewound || 0) + 1;
+      const r = player.rumble();
+      if (r.length && settings.rumble && withSound) rumble(r);
       fps.frames++;
       const a = player.audio();
       if (audio && withSound && !muted && a.length) {
@@ -352,14 +375,15 @@ $('go').onclick = async () => {
         // The game waits while the settings are open.
         acc = 0;
       } else {
-        const [k, padFast] = input;
-        if (settings.fast_forward && (fast || padFast)) {
+        const [k, padFast, rewindHeld] = input;
+        const back = !!settings.rewind && rewindHeld;
+        if (settings.fast_forward && (fast || padFast) && !back) {
           // Fast forward: several frames per picture, without their sound.
-          for (let i = 0; i < 8; i++) run(k, false);
+          for (let i = 0; i < 8; i++) run(k, false, false);
           acc = 0;
         } else {
           acc += dt;
-          while (acc >= 20) { acc -= 20; run(k, true); }
+          while (acc >= 20) { acc -= 20; run(k, true, back); }
         }
       }
       if (pendingSave && now >= saveAt && !replaced) { store(SAVE, pendingSave); pendingSave = null; }

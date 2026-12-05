@@ -148,6 +148,17 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
   hashes differ from frame 251 on (the game's waits end at other times), the new ones are the reference.
 - **No code in WRAM** in the sessions: every instruction the lifted code leaves to the interpreter is in
   ROM, inside a block where an interrupt returned.
+- **The sound driver's requests** (2026-12-05, the timer handler at `0xFFFE402A` read, the bytes logged at
+  each timer interrupt over sessions into the first level, the frames around each looked at, nothing kept):
+  the handler returns at once while 0x050000E0 (busy) or 0x050000D8 is set; otherwise it takes the music
+  requests at 0x050000EC (and EE, each against the number playing in the byte after it) and four effect
+  requests at 0x050000F0–F3 (one per group of effects), plays each from its group's table and clears the
+  byte. Seen at 0xF0: 0x02 a jump, 0x04 and 0x2B/0x2C the menus, 0x08 Wario landing on an enemy or hitting a
+  block from below, 0x0C Wario hurt (spikes, an enemy), 0x0E steps (each frame while he walks), 0x1C a
+  charge starting, 0x31 a life lost; at 0xF1: 0x04 a block hit, 0x06 a coin from a block, 0x08–0x0A and
+  0x20–0x22 the spiked balls bouncing; at 0xF2: 0x02 and 0x68 the hopping enemies; at 0xF3: 0x02 Wario
+  landing, 0x08 a block smashed. **(open)**: a charge hitting an enemy, the hats, keys, treasures and the
+  bosses' effects (the rumble's table grows with them).
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 
@@ -172,4 +183,5 @@ reached to its number, and again 329–341 without raising it (SAVES.md "Rooms")
    code copied to WRAM, and the rest of the game, **(open)**.
 4. **Timing (open).** The exact display rate (about 50 Hz) and the VIP timing the game depends on.
 5. **Colour packs (open).** The sections after the tile records (above).
-6. **Save states (open).** Is there a point each frame where the host stack is empty?
+6. **Save states (answered).** Between frames: `run_frame` returns with nothing of the guest on the host
+   stack, so a state is taken and put back there (rewind, `rc_runtime::rewind`). Not kept on disk yet.

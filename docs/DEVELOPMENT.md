@@ -188,6 +188,8 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 | `RC_TRACE=sram` | the cartridge RAM's reads and writes, a line per run of accesses by the same code (frame, pc, offset, values) |
 | `RC_POKE=N:ADDR=VALUE[/W],...` | write VALUE (hexadecimal; W bytes: 1, 2, 4) at the CPU address ADDR before frame N, for research |
 | `RC_FRAMEHASH=file` | each frame's hash of both eyes' frame buffers |
+| `RC_REWIND=N:frames,...` | headless: rewind on, held from frame N for some frames (with `RC_FRAMEHASH`, the frames shown going back are the earlier ones in reverse: frame N shows frame N−2's picture, N+1 N−3's, …) |
+| `RC_RUMBLE_LOG=1` | headless: each rumble the game module asks for on stderr, with its frame |
 | `RC_RECORD=file`, `RC_INPUT=@file` | record the buttons of every frame; replay them |
 | `RC_MODE=interp` | the interpreter even when lifted code is built in |
 | `RC_NATIVE=file`, `RC_MODE=rust` | run a native code blob (`recomp native ROM`; packages carry `data/code-<target>.bin`, used first); `rust`: never native code |
@@ -204,7 +206,7 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, the colours (`palette = color | red | gray`; the old `color = true/false` is read too), what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
-buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
+buttons (`touch`), fast forward (`fast_forward`), rewind (`rewind`, off), rumble (`rumble`, on), the menu (`menu`), the frames a second on screen
 (`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below), pictures every other frame (`flicker = blend | original`,
 docs/RENDERING.md) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
@@ -252,11 +254,11 @@ picture of it, then it closes).
 ## Keys
 
 The defaults (the settings change them): left pad: arrows · right pad: I J K L · A: X · B: Z · L: Q · R: W · Start: Enter · Select: Backspace ·
-Tab (held): fast forward · F1: the menu · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
+Tab (held): fast forward · R (held, with `rewind`): rewind · F1: the menu · V: next view · right mouse button (held): tilt · Alt+Enter or F11: full screen ·
 Escape: leave full screen. Gamepads: the d-pad or the left stick is the left pad, the right stick the right
 pad; A right (east), B below (south), the shoulders L and R, Start, Back as Select, the right trigger fast
-forward; a gamepad's gyro tilts the layers. Touch screens: buttons drawn over the picture appear with the
-first touch (the left pad, B, A, L, R, Select, Start, as on the browser page).
+forward, the left trigger rewind; a gamepad's gyro tilts the layers and its motors rumble. Touch screens: buttons drawn over the picture appear with the
+first touch (the left pad, B, A, L, R, Select, Start, as on the browser page; with `rewind` a button below L).
 
 ## Testing
 

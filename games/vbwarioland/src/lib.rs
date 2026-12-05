@@ -7,6 +7,8 @@
 //! frame its layers go to the window (V switches the view; the right mouse button or a gyro
 //! tilts). `--demo` shows the renderer's test scene instead.
 
+pub mod rumble;
+
 use rc_manifest::{Catalog, Hit};
 use rc_platform::{Options, View};
 use std::path::{Path, PathBuf};
@@ -201,6 +203,9 @@ OPTIONS:
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
     --instruments     the music played by a SoundFont's instruments (setting `music`)
     --blend-flicker   pictures shown every other frame half transparent (setting `flicker`)
+    --rumble          rumble when Wario is hurt or something breaks (setting `rumble`)
+    --rewind          go back while R, the left trigger or the touch button is held (setting
+                      `rewind`)
     --view V          the render mode: 2d (default: one eye, as the hardware draws it),
                       anaglyph (red/cyan glasses), cardboard (both eyes side by side for a
                       Cardboard viewer), 3d (the layers move apart as the phone tilts: gyro
@@ -220,7 +225,7 @@ OPTIONS:
 
 Scripted runs (headless): RC_INPUT=N:keys:frames,... holds keys from frame N (u d l r: left pad,
 U D L R: right pad, a b, q w: L and R, s: start, e: select); RC_SCREENSHOT=file.png@N,... saves
-the left eye at frame N.";
+the left eye at frame N; RC_REWIND=N:frames,... holds rewind from frame N (rewind on).";
 
 struct Args {
     rom: Option<PathBuf>,
@@ -289,6 +294,8 @@ fn parse_args() -> Result<Args, String> {
             "--smooth" => a.options.smooth = true,
             "--instruments" => a.options.instruments = true,
             "--blend-flicker" => a.options.blend_flicker = true,
+            "--rumble" => a.options.rumble = true,
+            "--rewind" => a.options.rewind = true,
             "--depth" => a.options.depth = num(it.next(), "--depth")? as f32,
             "--no-vsync" => a.options.vsync = false,
             "--tilt" => {
@@ -553,9 +560,21 @@ fn run() -> Result<(), String> {
         let (room, n) = v.split_once('@')?;
         Some((room.parse().ok()?, n.parse().ok()?))
     });
+    // Rumble: the sound effects the game asks for (rumble.rs); the host rumbles when its setting
+    // is on (RC_RUMBLE_LOG logs them headless).
+    machine.irq_peek = Some(rumble::peek());
+    let mut rumbler = rumble::Rumbler::default();
+    // Rewind: the states of the frames before (rc_runtime::rewind); `rewinding` holds the
+    // cartridge RAM as going back began.
+    let mut history = (args.options.rewind || !script.rewinds.is_empty())
+        .then(rc_runtime::rewind::History::default);
+    let mut rewind_held = false;
+    let mut rewinding: Option<Vec<u8>> = None;
     loop {
         if let Some((room, _)) = teleport_at.filter(|t| t.1 == frame) {
             dev_edit(&mut machine, rc_platform::DevEdit::Teleport(room));
+            // Another console: nothing to go back to.
+            history = history.map(|_| Default::default());
         }
         for &(_, addr, value, width) in pokes.iter().filter(|p| p.0 == frame) {
             match width {
@@ -570,7 +589,34 @@ fn run() -> Result<(), String> {
             record_log.push_str(&format!("{keys:04x}\n"));
         }
         let t0 = std::time::Instant::now();
-        machine.run_frame();
+        match &mut history {
+            // Going back: the frame before the one shown runs again (silent, no rumble, no saving).
+            Some(h) if rewind_held || script.rewind(frame) => {
+                if rewinding.is_none() {
+                    rewinding = Some(machine.sram.clone());
+                    if let Some(i) = &mut instruments {
+                        let off: Vec<_> = (0..rc_hw::music::CHANNELS as u8)
+                            .map(|ch| (0, rc_hw::music::Event::Off { ch }))
+                            .collect();
+                        i.notes(&off);
+                    }
+                }
+                h.back(&mut machine);
+            }
+            _ => {
+                // Back before a save: the game's progress is what it was then, saved again.
+                if rewinding
+                    .take()
+                    .is_some_and(|before| before != machine.sram)
+                {
+                    machine.sram_dirty = true;
+                }
+                if let Some(h) = &mut history {
+                    h.push(&machine);
+                }
+                machine.run_frame();
+            }
+        }
         let t1 = std::time::Instant::now();
         if machine.fatal {
             return Err(format!(
@@ -610,6 +656,17 @@ fn run() -> Result<(), String> {
         }
         audio.clear();
         machine.take_audio(&mut audio);
+        let seen = machine
+            .irq_peek
+            .as_mut()
+            .map(|p| std::mem::take(&mut p.seen))
+            .unwrap_or_default();
+        if rewinding.is_some() {
+            audio.clear();
+            machine.vsu.take_music();
+        } else if let Some(r) = rumbler.frame(&seen) {
+            host.rumble(r);
+        }
         if let Some(i) = &mut instruments {
             let notes = machine.vsu.take_music();
             if music_log {
@@ -633,12 +690,17 @@ fn run() -> Result<(), String> {
         let input = host.frame(&scene);
         profile[2] += t3.elapsed();
         held = input.keys;
+        rewind_held = input.rewind;
         if let Some(e) = input.edit {
             dev_edit(&mut machine, e);
+            if matches!(e, rc_platform::DevEdit::Teleport(_)) {
+                history = history.map(|_| Default::default());
+            }
         }
         frame += 1;
-        // Cartridge RAM: saved a second after the game last wrote it, and at the end.
-        if machine.sram_dirty {
+        // Cartridge RAM: saved a second after the game last wrote it, and at the end (not while
+        // going back).
+        if machine.sram_dirty && rewinding.is_none() {
             machine.sram_dirty = false;
             written_at = Some(frame);
         }
@@ -812,7 +874,7 @@ fn render_shot(
         Some(at) => {
             let mut t = rc_platform::touch::Touch::default();
             t.put(0, at);
-            t.circles(w as f32, h as f32, options.menu, false)
+            t.circles(w as f32, h as f32, options.menu, false, options.rewind)
         }
         None => Vec::new(),
     };
@@ -968,6 +1030,8 @@ struct Script {
     shots: Vec<(u64, String)>,
     /// `RC_RENDER_SHOT`: the renderer's picture (the view, the tilt) at a frame.
     render_shots: Vec<(u64, String)>,
+    /// `RC_REWIND=N:frames,...`: rewind held from frame N for some frames (rewind on).
+    rewinds: Vec<(u64, u64)>,
 }
 
 impl Script {
@@ -1026,6 +1090,16 @@ impl Script {
                 s.render_shots.push((n, path.into()));
             }
         }
+        if let Ok(v) = std::env::var("RC_REWIND") {
+            for item in v.split(',').filter(|i| !i.is_empty()) {
+                let parse = || {
+                    let (at, n) = item.split_once(':')?;
+                    Some((at.trim().parse().ok()?, n.trim().parse().ok()?))
+                };
+                s.rewinds
+                    .push(parse().ok_or(format!("RC_REWIND: {item:?} is not frame:frames"))?);
+            }
+        }
         if let Ok(v) = std::env::var("RC_SCREENSHOT") {
             for item in v.split(',').filter(|i| !i.is_empty()) {
                 let (path, n) = item
@@ -1048,6 +1122,12 @@ impl Script {
                 .iter()
                 .filter(|(at, n, _)| (*at..at + n).contains(&frame))
                 .fold(0, |k, h| k | h.2)
+    }
+
+    fn rewind(&self, frame: u64) -> bool {
+        self.rewinds
+            .iter()
+            .any(|&(at, n)| (at..at + n).contains(&frame))
     }
 
     fn render_shot(&self, frame: u64) -> Option<&str> {

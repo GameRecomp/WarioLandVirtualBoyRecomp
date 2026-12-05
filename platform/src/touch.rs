@@ -4,7 +4,8 @@
 //! at the bottom middle, and the settings menu's own button in the top right corner (a phone has no
 //! F1). They appear with the first touch; the renderer draws them as circles over the picture
 //! ([`rc_render::Circle`]). Start and Select together open the menu too, and while it is open the
-//! pad works it.
+//! pad works it. With the setting `rewind`, a button below L, in the top left corner, held, goes
+//! back.
 
 use crate::keypad;
 use crate::menu::Press;
@@ -64,6 +65,18 @@ pub fn menu_button(w: f32, h: f32) -> Button {
     let u = w.min(h) / 25.0;
     Button {
         x: w - 3.1 * u,
+        y: 7.0 * u,
+        r: 1.2 * u,
+        keys: 0,
+    }
+}
+
+/// The rewind button, below L in the top left corner (with the setting `rewind`): held, the game
+/// goes back. It holds no Virtual Boy button.
+pub fn rewind_button(w: f32, h: f32) -> Button {
+    let u = w.min(h) / 25.0;
+    Button {
+        x: 3.1 * u,
         y: 7.0 * u,
         r: 1.2 * u,
         keys: 0,
@@ -189,6 +202,12 @@ impl Touch {
         keys(&layout(w, h), self.positions(w, h))
     }
 
+    /// Whether a finger is on the rewind button (window `w` × `h`).
+    pub fn rewind(&self, w: f32, h: f32) -> bool {
+        let r = rewind_button(w, h);
+        self.shown && self.positions(w, h).any(|[x, y]| hits(&r, x, y))
+    }
+
     /// The menu after new touches (window `w` × `h`): whether it opens or closes (its button
     /// tapped, or Start and Select together), and the presses that work it while it is `open`.
     pub fn menu(&mut self, w: f32, h: f32, open: bool) -> (bool, Vec<Press>) {
@@ -206,8 +225,9 @@ impl Touch {
     }
 
     /// The circles to draw (none until the first touch); a held button is brighter. With
-    /// `menu`, the menu's button too (three rows of dots), lit while the menu is `open`.
-    pub fn circles(&self, w: f32, h: f32, menu: bool, open: bool) -> Vec<Circle> {
+    /// `menu`, the menu's button too (three rows of dots), lit while the menu is `open`; with
+    /// `rewind`, the rewind button (two arrows of dots pointing left), lit while held.
+    pub fn circles(&self, w: f32, h: f32, menu: bool, open: bool, rewind: bool) -> Vec<Circle> {
         if !self.shown {
             return Vec::new();
         }
@@ -240,6 +260,31 @@ impl Touch {
                         r: m.r * 0.08,
                         color: [1.0, 1.0, 1.0, 0.5],
                     });
+                }
+            }
+        }
+        if rewind {
+            let b = rewind_button(w, h);
+            out.push(Circle {
+                x: b.x,
+                y: b.y,
+                r: b.r,
+                color: if self.rewind(w, h) { lit } else { dim },
+            });
+            for tip in [-0.4f32, 0.0] {
+                for k in 0..5 {
+                    let t = k as f32 / 4.0 * 0.35;
+                    for side in [-1.0f32, 1.0] {
+                        if k == 0 && side > 0.0 {
+                            continue;
+                        }
+                        out.push(Circle {
+                            x: b.x + (tip + t) * b.r,
+                            y: b.y + side * t * b.r,
+                            r: b.r * 0.08,
+                            color: [1.0, 1.0, 1.0, 0.5],
+                        });
+                    }
                 }
             }
         }
@@ -298,6 +343,27 @@ mod tests {
     }
 
     #[test]
+    fn the_rewind_button_is_apart_from_the_others() {
+        for (w, h) in [(2400.0, 1080.0), (1080.0, 2400.0), (800.0, 800.0)] {
+            let r = rewind_button(w, h);
+            assert!(r.x < w / 2.0 && r.y < h / 2.0, "top left");
+            let l = layout(w, h);
+            assert_eq!(keys(&l, [[r.x, r.y]].into_iter()), 0);
+            let mut others = l.clone();
+            others.push(menu_button(w, h));
+            for b in &others {
+                let d = (b.x - r.x).hypot(b.y - r.y);
+                assert!(d > (b.r + r.r) * 1.25, "{b:?} at {w}x{h}");
+            }
+            let mut t = Touch::default();
+            assert!(!t.rewind(w, h));
+            t.put(1, [r.x / w, r.y / h]);
+            assert!(t.rewind(w, h));
+            assert_eq!(t.keys(w, h), 0);
+        }
+    }
+
+    #[test]
     fn start_and_select_open_the_menu_and_the_pad_works_it() {
         let (s, t) = (keypad::START, keypad::SELECT);
         assert_eq!(menu_presses(0, s, false), (false, vec![]));
@@ -334,10 +400,17 @@ mod tests {
     #[test]
     fn hidden_until_the_first_touch() {
         let mut t = Touch::default();
-        assert!(t.circles(800.0, 400.0, true, false).is_empty());
+        assert!(t.circles(800.0, 400.0, true, false, true).is_empty());
         t.put(1, [0.5, 0.5]);
-        assert_eq!(t.circles(800.0, 400.0, false, false).len(), 10);
-        assert_eq!(t.circles(800.0, 400.0, true, false).len(), 10 + 1 + 21);
+        assert_eq!(t.circles(800.0, 400.0, false, false, false).len(), 10);
+        assert_eq!(
+            t.circles(800.0, 400.0, true, false, false).len(),
+            10 + 1 + 21
+        );
+        assert_eq!(
+            t.circles(800.0, 400.0, false, false, true).len(),
+            10 + 1 + 18
+        );
         assert_eq!(t.keys(800.0, 400.0), 0);
         t.lift(1);
         assert!(t.shown);

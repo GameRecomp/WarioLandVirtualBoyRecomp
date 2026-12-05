@@ -19,6 +19,10 @@ use wasm_bindgen::prelude::*;
 
 const MANIFEST: &str = include_str!("../../vbwarioland/game.toml");
 
+/// What rumbles, the window's own (games/vbwarioland).
+#[path = "../../vbwarioland/src/rumble.rs"]
+mod rumble;
+
 fn err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
@@ -153,6 +157,13 @@ pub struct Player {
     play_before: u64,
     /// `music = instruments`: the synthesizer playing the wave channels' notes.
     instruments: Option<rc_platform::music::Instruments>,
+    /// The rumble's effects, and the rumble since the page last took it ([`Player::rumble`]).
+    rumbler: rumble::Rumbler,
+    rumble: Option<rc_platform::Rumble>,
+    /// `rewind`: the states of the frames before; while going back, the cartridge RAM as it
+    /// began.
+    history: Option<rc_runtime::rewind::History>,
+    rewinding: Option<Vec<u8>>,
 }
 
 /// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
@@ -218,6 +229,7 @@ pub async fn create(
     let renderer = Renderer::new(&device, format);
 
     let mut machine = Machine::new(rom);
+    machine.irq_peek = Some(rumble::peek());
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes).map_err(err)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
@@ -253,6 +265,10 @@ pub async fn create(
         extra,
         frames: 0,
         instruments: None,
+        rumbler: rumble::Rumbler::default(),
+        rumble: None,
+        history: None,
+        rewinding: None,
     })
 }
 
@@ -263,19 +279,77 @@ impl Player {
         attach(&mut self.machine, entries, table_base)
     }
 
-    /// One display frame of the game (20 ms) with these buttons held (`rc_hw::keypad` bits).
-    pub fn frame(&mut self, keys: u16) {
-        self.machine.set_keys(keys | rc_hw::keypad::SIGNATURE);
-        self.machine.run_frame();
+    /// One display frame of the game (20 ms) with these buttons held (`rc_hw::keypad` bits), or,
+    /// with `back` and [`Player::set_rewind`] on, a frame back (silent: the frame before the one
+    /// shown run again, as the window's).
+    pub fn frame(&mut self, keys: u16, back: bool) {
+        match &mut self.history {
+            Some(h) if back => {
+                if self.rewinding.is_none() {
+                    self.rewinding = Some(self.machine.sram.clone());
+                    if let Some(i) = &mut self.instruments {
+                        let off: Vec<_> = (0..rc_hw::music::CHANNELS as u8)
+                            .map(|ch| (0, rc_hw::music::Event::Off { ch }))
+                            .collect();
+                        i.notes(&off);
+                    }
+                }
+                h.back(&mut self.machine);
+            }
+            _ => {
+                // Back before a save: the game's progress is what it was then, saved again.
+                if self
+                    .rewinding
+                    .take()
+                    .is_some_and(|before| before != self.machine.sram)
+                {
+                    self.machine.sram_dirty = true;
+                }
+                self.machine.set_keys(keys | rc_hw::keypad::SIGNATURE);
+                if let Some(h) = &mut self.history {
+                    h.push(&self.machine);
+                }
+                self.machine.run_frame();
+            }
+        }
         self.machine.scene(&mut self.scene);
         let from = self.audio.len();
         self.machine.take_audio(&mut self.audio);
+        let seen = self
+            .machine
+            .irq_peek
+            .as_mut()
+            .map(|p| std::mem::take(&mut p.seen))
+            .unwrap_or_default();
+        if self.rewinding.is_some() {
+            self.audio.truncate(from);
+            self.machine.vsu.take_music();
+        } else if let Some(r) = self.rumbler.frame(&seen) {
+            self.rumble = Some(self.rumble.map_or(r, |o| o.max(r)));
+        }
         if let Some(i) = &mut self.instruments {
             i.notes(&self.machine.vsu.take_music());
             i.mix(&mut self.audio[from..]);
         }
         self.fresh = true;
         self.frames += 1;
+    }
+
+    /// The rumble since the last call, for the page (a gamepad's `vibrationActuator`, else the
+    /// phone's `navigator.vibrate`): the low and the high motor's strength (0–1) and the
+    /// milliseconds; empty when there is none.
+    pub fn rumble(&mut self) -> Vec<f32> {
+        self.rumble
+            .take()
+            .map_or(Vec::new(), |r| vec![r.low, r.high, r.ms as f32])
+    }
+
+    /// Whether the states of the frames before are kept, to go back to (`rewind`).
+    pub fn set_rewind(&mut self, on: bool) {
+        if on != self.history.is_some() {
+            self.history = on.then(Default::default);
+            self.rewinding = None;
+        }
     }
 
     /// Draws the latest frame into the canvas (`width × height` pixels) with the tilt (-1..1).
@@ -366,6 +440,9 @@ impl Player {
         vbwlsave::teleport(&mut self.machine.sram, room).map_err(err)?;
         self.machine.sram_dirty = true;
         self.machine.reset();
+        // Another console: nothing to go back to.
+        self.history = self.history.take().map(|_| Default::default());
+        self.rewinding = None;
         let mut discard = Vec::new();
         for f in 0..1400u32 {
             let start = (200..=1200).step_by(200).any(|s| (s..s + 5).contains(&f));
@@ -422,6 +499,10 @@ impl Player {
     /// The save as `VBWarioLand.json` when the game wrote its cartridge RAM since the last call
     /// (the page stores it), written at `now` (seconds since 1970).
     pub fn save(&mut self, now: f64) -> Option<Vec<u8>> {
+        // Not while going back: once it ends, when the cartridge RAM differs.
+        if self.rewinding.is_some() {
+            return None;
+        }
         std::mem::take(&mut self.machine.sram_dirty).then(|| self.save_json(now))
     }
 

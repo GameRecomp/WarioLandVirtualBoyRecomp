@@ -53,6 +53,8 @@ Cardboard and 3D are yours to choose), and the game itself plays as on the conso
 | `palette` | `color`: the hand-painted colour pack (red where there is none); `red`: the original; `gray`: black and white | `color` |
 | `depth`, `tilt` | how far the layers move, and what tilts them (gyros, the mouse) in the 3d mode | 1.5, auto |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
+| `rewind` | the game goes back while R, the left trigger or the on-screen button below L is held, a frame each frame, up to about two minutes (32 MiB of memory); every frame shown going back is the one the game showed | off |
+| `rumble` | rumble when Wario is hurt or loses a life, lands on an enemy, hits a block from below or a block breaks: a gamepad's motors, else the phone's vibration (window and browser) | on |
 | `menu` | the settings menu over the game | on |
 | `touch` | on-screen buttons on touch screens | on (when touched) |
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |

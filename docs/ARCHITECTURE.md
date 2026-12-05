@@ -108,6 +108,19 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
   its blocks. Guest calls never nest on the host stack.
 - **Frames**: after `run_frame` the shell takes the scene (`Machine::scene`), the sound (`take_audio`) and
   gives them to the host, which shows them, returns the buttons and paces.
+- **Interrupt peeks** (`machine::IrqPeek`): lifted and native code reach WRAM without the runtime, but every
+  back end leaves interrupts to it; a game module that wants to see requests the game leaves for an
+  interrupt handler (the rumble: the sound driver's effect requests) names the level and WRAM bytes, and
+  the runtime notes them as the interrupt is taken. The shell rumbles from them (`Host::rumble`).
+- **Rewind** (`rewind::History`, with the setting `rewind`): before every frame, its buttons set, the shell
+  keeps the machine's state (`Machine::state`: the CPU, the VIP's registers and timing (`VipState`, made by
+  `rc_hw::state_of!`), the VSU with its notes' decoder, the timer, the pad) and its memory
+  (`Machine::memory`: VRAM but the frame buffers, WRAM, cartridge RAM), the newest whole and each older one
+  as the XOR with the next newer, equal runs left out. While `Input::rewind` is held, each frame drops the
+  newest state, puts back the one two before the frame shown (`Machine::set_state`: the characters'
+  colours looked at again, the waiting loop forgotten) and runs two frames: the first draws the picture
+  (the VIP draws at a frame's start what the next frame shows), the second shows it. Silent, no rumble or
+  saving meanwhile.
 - **Saves**: cartridge RAM goes to `<user dir>/VBWarioLand.json` (`vbwlsave::json`) a second after the game
   last wrote it and at the end, written beside and renamed (headless runs only with `RC_USER_DIR`); a raw
   `VBWarioLand.sav` is read when there is no JSON. The layout is in SAVES.md, `vbwlsave` edits both.
@@ -159,7 +172,7 @@ A small API between the shell and the host; nothing above it names SDL.
 
 One WebAssembly module built with wasm-bindgen holds the runtime, the hardware and the renderer (wgpu on
 WebGPU, else WebGL2, on a canvas). It exports `create(canvas, rom, colorpack, save)` and a `Player` with
-`frame(keys)` (one 20 ms display frame), `render(width, height, tiltX, tiltY)`, `audio()`, `save()` and the
+`frame(keys, back)` (one 20 ms display frame, or one back with `set_rewind`), `rumble()`, `render(width, height, tiltX, tiltY)`, `audio()`, `save()` and the
 view and depth; `identify`, `colorpack()` (the pinned pack's URL and hash) and `is_colorpack`; and `Emu`, the
 game without a picture, for tests. `web/index.html` and `web/app.js` are the start page (the dump, the colour
 pack, a package for every system of `platforms.json` through `rc-web` in a worker, or play here),

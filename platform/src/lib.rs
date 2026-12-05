@@ -42,6 +42,8 @@ pub struct Input {
     pub quit: bool,
     /// Held: run as fast as possible.
     pub fast_forward: bool,
+    /// Held: the game goes back, a frame each frame (with the setting `rewind`).
+    pub rewind: bool,
     /// The developer menu asked to change the running game (the game module does it).
     pub edit: Option<DevEdit>,
 }
@@ -96,6 +98,11 @@ pub struct Options {
     pub instruments: bool,
     /// Pictures shown every other frame drawn half transparent (`flicker = blend`).
     pub blend_flicker: bool,
+    /// Rumble when something in the game hits hard (`rumble`).
+    pub rumble: bool,
+    /// The game goes back while the rewind key, the left trigger or the on-screen button is held
+    /// (`rewind`).
+    pub rewind: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
     /// disk).
     pub settings: Option<settings::Settings>,
@@ -108,6 +115,8 @@ pub enum Button {
     Pad(u16),
     /// Held: run as fast as possible.
     FastForward,
+    /// Held: the game goes back (with the setting `rewind`).
+    Rewind,
 }
 
 /// The picture's colours.
@@ -216,6 +225,8 @@ impl Default for Options {
             palette: Palette::Red,
             instruments: false,
             blend_flicker: false,
+            rumble: false,
+            rewind: false,
             settings: None,
         }
     }
@@ -229,6 +240,30 @@ pub trait Host {
 
     /// Stereo samples (interleaved, at [`AUDIO_RATE`]) the VSU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
+
+    /// Something in the game hit hard (the game module says what): rumble, when the setting is
+    /// on and there is something to rumble with.
+    fn rumble(&mut self, _rumble: Rumble) {}
+}
+
+/// A rumble: the strength of the low (heavy) and the high (light) motor, 0 to 1, for `ms`
+/// milliseconds. A phone's single vibrator takes the stronger of the two.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rumble {
+    pub low: f32,
+    pub high: f32,
+    pub ms: u32,
+}
+
+impl Rumble {
+    /// The strongest of both: two rumbles in one frame become one.
+    pub fn max(self, o: Rumble) -> Rumble {
+        Rumble {
+            low: self.low.max(o.low),
+            high: self.high.max(o.high),
+            ms: self.ms.max(o.ms),
+        }
+    }
 }
 
 /// The window when it can be opened, else the null backend.

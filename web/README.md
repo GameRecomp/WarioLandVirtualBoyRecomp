@@ -32,14 +32,17 @@ What the player does:
 - **Code**: the game's code made as WebAssembly from the dump (`code_module`), else the interpreter.
 - **Loop**: `requestAnimationFrame`; the game runs a 20 ms frame (`Player.frame`) whenever 20 ms have passed
   (at most 100 ms caught up), and every animation frame is drawn with the tilt then (`Player.render`). Fast
-  forward (Tab, a gamepad's right trigger): 8 frames a picture, without their sound.
+  forward (Tab, a gamepad's right trigger): 8 frames a picture, without their sound. Rewind (with its
+  setting: R, a gamepad's left trigger, the touch button below L): a frame back each frame, silent.
+- **Rumble** (with its setting): a gamepad's `vibrationActuator` (both motors), else `navigator.vibrate` once
+  the screen was touched; not while fast forward runs.
 - **Input**: the keyboard (as natively: arrows, I J K L, X, Z, Q, W, Enter, Backspace; V the next view),
   gamepads (the Gamepad API's standard mapping, both sticks for both pads), touch buttons.
 - **Settings** (the bar, F1, Back and Start on a gamepad, or Start and Select on the touch buttons; the game waits while they are open): the
   render mode (2D, anaglyph, Cardboard, 3D), depth, the colours (colour, red, black and white; between colour
   and the others the page starts again), volume, the on-screen buttons (with the first touch, always, never),
   fast forward, the frames a second (`show_fps`: the game's and the display's, top left), smoothing, the
-  music (instruments or the chip), pictures every other frame (half transparent or flickering), the developer tools (coins, lives, teleport). Kept in `localStorage`;
+  music (instruments or the chip), pictures every other frame (half transparent or flickering), rewind, rumble, the developer tools (coins, lives, teleport). Kept in `localStorage`;
   the defaults as the window's settings file (smoothing and instruments on).
 - **Tilt**: the mouse or pen held on the picture, or the device's orientation (`DeviceOrientationEvent`, with
   the permission iOS asks for on the Start button; relative to a rest position that follows slowly).

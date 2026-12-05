@@ -46,7 +46,9 @@ pub enum Item {
     Music,
     Flicker,
     Touch,
+    Rumble,
     FastForward,
+    Rewind,
     ShowFps,
     Developer,
     /// The developer lines (shown with `developer`): a value chosen, set by confirming.
@@ -57,7 +59,7 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 21] = [
+pub const ITEMS: [Item; 23] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -71,7 +73,9 @@ pub const ITEMS: [Item; 21] = [
     Item::Music,
     Item::Flicker,
     Item::Touch,
+    Item::Rumble,
     Item::FastForward,
+    Item::Rewind,
     Item::ShowFps,
     Item::Developer,
     Item::DevCoins,
@@ -143,7 +147,9 @@ impl Item {
             Item::Music => "MUSIC *",
             Item::Flicker => "FLICKER *",
             Item::Touch => "TOUCH BUTTONS",
+            Item::Rumble => "RUMBLE",
             Item::FastForward => "FAST FORWARD",
+            Item::Rewind => "REWIND",
             Item::ShowFps => "SHOW FPS",
             Item::Developer => "DEVELOPER",
             Item::DevCoins => "  SET COINS (A)",
@@ -171,7 +177,9 @@ impl Item {
             Item::Music => if s.instruments { "INSTRUMENTS" } else { "CHIP" }.to_string(),
             Item::Flicker => if s.blend_flicker { "BLEND" } else { "ORIGINAL" }.to_string(),
             Item::Touch => b(s.touch),
+            Item::Rumble => b(s.rumble),
             Item::FastForward => b(s.fast_forward),
+            Item::Rewind => b(s.rewind),
             Item::ShowFps => b(s.show_fps),
             Item::Developer => b(s.developer),
             // The menu's own values (Menu::value).
@@ -241,8 +249,16 @@ impl Item {
                 s.touch = !s.touch;
                 Effect::Live
             }
+            Item::Rumble => {
+                s.rumble = !s.rumble;
+                Effect::Live
+            }
             Item::FastForward => {
                 s.fast_forward = !s.fast_forward;
+                Effect::Live
+            }
+            Item::Rewind => {
+                s.rewind = !s.rewind;
                 Effect::Live
             }
             Item::ShowFps => {

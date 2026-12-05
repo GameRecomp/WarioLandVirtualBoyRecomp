@@ -33,7 +33,7 @@ try {
   await post('hashes', hashes.join('\n') + '\n');
   try {
     const p = await create(document.getElementById('c'), rom, null, null);
-    for (let f = 0; f < 300; f++) { p.frame(0); p.render(768, 448, 0.5, 0); }
+    for (let f = 0; f < 300; f++) { p.frame(0, false); p.render(768, 448, 0.5, 0); }
     log(`player: 300 frames on a canvas, view ${p.view()}`);
   } catch (e) { log(`player: ${e}`); }
 } catch (e) { log(`error: ${e}`); }

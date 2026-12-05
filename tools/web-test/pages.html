@@ -107,6 +107,24 @@ try {
   const fps = await until('the frames a second', () => /^\d+ FPS \d+ HZ$/.test(doc().getElementById('fps').textContent)
     && !doc().getElementById('fps').hidden && doc().getElementById('fps').textContent, 10);
   await check(parseInt(fps, 10) >= 45, `show_fps: ${fps}`);
+  // Rumble on and rewind off at first; rewind on, R held for a second: the game goes back, then on.
+  doc().getElementById('settings-open').click();
+  const rumbleBox = doc().querySelector('#settings input[name=rumble]');
+  const rewindBox = doc().querySelector('#settings input[name=rewind]');
+  await check(rumbleBox.checked && !rewindBox.checked, 'rumble on, rewind off at first');
+  await check(doc().getElementById('rewind-touch').hidden, 'no rewind button without rewind');
+  rewindBox.checked = true;
+  view.form.dispatchEvent(new Event('input'));
+  doc().querySelector('#settings button[value=close]').click();
+  await check(!doc().getElementById('rewind-touch').hidden, 'the rewind button with rewind');
+  await sleep(1500);
+  f.contentWindow.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' }));
+  await sleep(1000);
+  f.contentWindow.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyR' }));
+  const back = f.contentWindow.vbRewound || 0;
+  await check(back >= 20, `R held a second: ${back} frames back`);
+  await sleep(500);
+  await check(alerts.length === 0, 'the game runs on after going back');
   // The sound switch, remembered.
   doc().getElementById('sound').click();
   await check(doc().getElementById('sound').textContent === 'Sound: off'

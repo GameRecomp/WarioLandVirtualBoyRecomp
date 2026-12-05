@@ -66,6 +66,15 @@ pub struct Window {
     settings: Settings,
     menu_enabled: bool,
     fast_forward: bool,
+    /// The settings `rumble` and `rewind`.
+    rumble: bool,
+    rewind: bool,
+    /// Fast forward held at the last frame (no rumble then).
+    fast: bool,
+    /// The device's own vibrator (a phone's, through SDL's haptics), opened at the first rumble
+    /// without a gamepad on a touch screen; null when there is none.
+    vibrator: *mut SDL_Haptic,
+    vibrator_tried: bool,
     /// The settings menu while it is open; the game waits.
     menu: Option<Menu>,
     /// `RC_MENU=N`: the menu opens at frame N (checking it with `RC_WINDOW_SHOT`).
@@ -227,6 +236,11 @@ impl Window {
             settings: options.settings.clone().unwrap_or_default(),
             menu_enabled: options.menu,
             fast_forward: options.fast_forward,
+            rumble: options.rumble,
+            rewind: options.rewind,
+            fast: false,
+            vibrator: std::ptr::null_mut(),
+            vibrator_tried: false,
             menu: None,
             menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
             next: Instant::now(),
@@ -458,6 +472,7 @@ impl Window {
                     match button {
                         Button::Pad(bits) => input.keys |= bits,
                         Button::FastForward => input.fast_forward = true,
+                        Button::Rewind => input.rewind = true,
                     }
                 }
             }
@@ -505,6 +520,7 @@ impl Window {
                     ],
                 );
                 input.fast_forward |= axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 0.5;
+                input.rewind |= axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 0.5;
             }
             // The right mouse button held: the pointer tilts the layers.
             let (mut x, mut y) = (0.0f32, 0.0f32);
@@ -517,11 +533,15 @@ impl Window {
             );
         }
         if let Some(t) = &self.touch {
-            input.keys |= t.keys(self.config.width as f32, self.config.height as f32);
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            input.keys |= t.keys(w, h);
+            input.rewind |= t.rewind(w, h);
         }
         if !self.fast_forward {
             input.fast_forward = false;
         }
+        input.rewind &= self.rewind;
+        self.fast = input.fast_forward;
         input.edit = self.edit.take();
         input.keys |= keypad::SIGNATURE;
         input
@@ -602,6 +622,8 @@ impl Window {
         self.tilt_source = s.tilt;
         self.volume = s.volume.min(100) as f32 / 100.0;
         self.fast_forward = s.fast_forward;
+        self.rumble = s.rumble;
+        self.rewind = s.rewind;
         self.show_fps = s.show_fps;
         self.renderer.integer_scale = s.integer_scale;
         self.renderer.smooth = s.smooth;
@@ -749,6 +771,7 @@ impl Window {
                 target.height as f32,
                 self.menu_enabled || self.menu.is_some(),
                 self.menu.is_some(),
+                self.rewind && self.menu.is_none(),
             );
             self.renderer
                 .draw_overlay(&self.queue, &mut encoder, &target, &circles);
@@ -820,6 +843,7 @@ impl Window {
                 h as f32,
                 self.menu_enabled || self.menu.is_some(),
                 self.menu.is_some(),
+                self.rewind && self.menu.is_none(),
             )
         });
         let image = menu
@@ -879,7 +903,63 @@ fn open_audio() -> *mut SDL_AudioStream {
     }
 }
 
+/// The first haptic device that rumbles (on a phone its vibrator: SDL lists Android's), or null.
+fn open_vibrator() -> *mut SDL_Haptic {
+    // SAFETY: SDL calls on the main thread; the list is freed, a device that cannot rumble closed.
+    unsafe {
+        if !SDL_InitSubSystem(SDL_INIT_HAPTIC) {
+            return std::ptr::null_mut();
+        }
+        let mut n = 0;
+        let ids = SDL_GetHaptics(&mut n);
+        if ids.is_null() {
+            return std::ptr::null_mut();
+        }
+        let mut found = std::ptr::null_mut();
+        for i in 0..usize::try_from(n).unwrap_or(0) {
+            let h = SDL_OpenHaptic(*ids.add(i));
+            if h.is_null() {
+                continue;
+            }
+            if SDL_InitHapticRumble(h) {
+                found = h;
+                break;
+            }
+            SDL_CloseHaptic(h);
+        }
+        SDL_free(ids.cast());
+        found
+    }
+}
+
 impl Host for Window {
+    /// Every gamepad's two motors, else on a touch screen the device's vibrator; nothing while
+    /// fast forward runs or the menu is open.
+    fn rumble(&mut self, r: crate::Rumble) {
+        if !self.rumble || self.fast || self.menu.is_some() {
+            return;
+        }
+        let scale = |x: f32| (x.clamp(0.0, 1.0) * 65535.0) as u16;
+        let mut pads = 0;
+        for &(_, p) in &self.gamepads {
+            // SAFETY: `p` is an open gamepad.
+            if unsafe { SDL_RumbleGamepad(p, scale(r.low), scale(r.high), r.ms) } {
+                pads += 1;
+            }
+        }
+        if pads > 0 || !self.touch.as_ref().is_some_and(|t| t.shown) {
+            return;
+        }
+        if !self.vibrator_tried {
+            self.vibrator_tried = true;
+            self.vibrator = open_vibrator();
+        }
+        if !self.vibrator.is_null() {
+            // SAFETY: the vibrator was opened and its rumble set up in `open_vibrator`.
+            unsafe { SDL_PlayHapticRumble(self.vibrator, r.low.max(r.high), r.ms) };
+        }
+    }
+
     fn audio(&mut self, samples: &[i16]) {
         if self.audio.is_null() || samples.is_empty() {
             return;
@@ -998,6 +1078,9 @@ impl Drop for Window {
             }
             for &s in &self.sensors {
                 SDL_CloseSensor(s);
+            }
+            if !self.vibrator.is_null() {
+                SDL_CloseHaptic(self.vibrator);
             }
             if !self.audio.is_null() {
                 SDL_DestroyAudioStream(self.audio);

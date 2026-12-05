@@ -58,6 +58,7 @@ body.idle { cursor: none; }
 .ab { position: absolute; right: 1.5em; bottom: 2.5em; width: 8em; height: 6em; }
 .ab b:nth-child(1) { left: 0; bottom: 0; } .ab b:nth-child(2) { right: 0; top: 0; }
 .shoulder { position: absolute; top: 1em; } .shoulder.l { left: 1.5em; } .shoulder.r { right: 1.5em; }
+.shoulder.rewind { top: 5.4em; left: 1.5em; } .shoulder.rewind[hidden] { display: none; }
 .shoulder b { position: static; }
 .menu { position: absolute; bottom: .8em; left: 50%; transform: translateX(-50%); display: flex; gap: 1em; }
 .menu b { position: static; width: 4.5em; height: 2em; border-radius: 1em; font-size: .8em; }

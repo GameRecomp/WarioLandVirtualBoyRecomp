@@ -14,6 +14,7 @@
   <div id="touch" hidden>
     <div class="pad left"><b data-k="2048">▲</b><b data-k="512">◀</b><b data-k="256">▶</b><b data-k="1024">▼</b></div>
     <div class="shoulder l"><b data-k="32">L</b></div>
+    <div class="shoulder rewind" id="rewind-touch" hidden><b data-k="0" data-rewind>◀◀</b></div>
     <div class="shoulder r"><b data-k="16">R</b></div>
     <div class="ab"><b data-k="8">B</b><b data-k="4">A</b></div>
     <div class="menu"><b data-k="8192">Select</b><b data-k="4096">Start</b></div>
@@ -63,6 +64,8 @@
       <select name="touch"><option value="auto">When the screen is touched</option>
         <option value="on">Always</option><option value="off">Never</option></select></label>
     <label><input type="checkbox" name="fast_forward"> Fast forward (Tab, a gamepad's right trigger)</label>
+    <label><input type="checkbox" name="rewind"> Rewind (R, a gamepad's left trigger, the button below L)</label>
+    <label><input type="checkbox" name="rumble"> Rumble when Wario is hurt or bumps into something (a gamepad, a phone)</label>
     <label><input type="checkbox" name="show_fps"> The game's frames a second and the display's rate</label>
     <label><input type="checkbox" name="developer"> Developer tools</label>
     <div id="dev" hidden>
@@ -78,7 +81,7 @@
   </form>
 </dialog>
 <div id="message">Arrows · I J K L · X: A · Z: B · Q: L · W: R · Enter: Start · Backspace: Select · V: next view ·
-  Tab: fast forward · F1: settings</div>
+  Tab: fast forward · R: rewind (in the settings) · F1: settings</div>
 <script type="module" src="player.js"></script>
 </body>
 </html>
