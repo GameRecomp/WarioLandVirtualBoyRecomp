@@ -281,6 +281,25 @@ screen as WarioLand3Recomp's M6c:
   he drops in and sticks in the ground, his legs in the bar's rows). The bar's ground is transparent
   (pixel 0); its glyphs' cells are opaque and hide what lies under them.
 - The background is black (`BKCOL` 0), so where a wider view has nothing, black is the original's look.
+- **The start, screen by screen** (2026-12-05, the game's mode at `0x0500B96C`, the recorded session's
+  presses and the start not skipped):
+  - *The title* (mode 2): six worlds across the screen (`GX` 0, `W` 384, mode 0, `SCX`/`SCY` 0) on BG
+    maps 4–9 in bands of rows from 152 down (clouds, mountains, the ground's layers), each with its own
+    `MX` growing at its own speed (from 0.02 to 3 pixels a frame) and its own `MP`. The maps are written
+    once, 21 frames before the mode starts, and not again while the title shows (none of maps 0–12
+    changes from then until the file select's are written, 8 frames after the title ends): each map
+    is its whole plane, 512 pixels that wrap. The logo (maps 2 and 3, `GX` 36 and 64) and Wario on his
+    plane (maps 0 and 1, a world per eye) are windows inside the screen.
+  - *The file select* (mode 4) and *the forest by the waterfall* (mode 6, about 2000 frames: Wario
+    asleep, the thieves coming): worlds across the screen that do not scroll (`MX` 0), their maps
+    blank beside the screen's 48 columns (the forest's front map also holds columns 63 and 48, the
+    cells its eyes' parallax needs): pictures the size of the screen, nothing to show beside them.
+  - *The cave's scenes* (mode 8: the thieves at the waterfall, the treasure room) are built as levels:
+    the ring written a cell or two ahead from the layers, found by wide.rs as a level's.
+  - *Wario's fall* (mode 10): a shaft narrower than the screen, then Wario spinning away in an affine
+    world (its parameters in map 10's memory, written every frame), black around; then the first
+    level. (The close-up of Wario's face before it is one of the cave's scenes, mode 8, a picture
+    whose layer wide.rs does not find: black beside it.)
 
 ## Open questions (docs/PLAN.md)
 

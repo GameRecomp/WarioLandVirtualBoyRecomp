@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The wider view (wide.rs) over a scripted session (the title, the start and the first level,
 //! as docs/RESEARCH.md records it): the game runs the same (its frame hashes), the screen's part of
-//! the view is the plain picture in every frame and either eye, and the level is found beside it.
+//! the view is the plain picture in every frame and either eye, the title's planes and the level
+//! are found beside it, and elsewhere the view is black beside the screen.
 //! Needs the player's dump in `orig/` (git-ignored); without it the test says so and passes.
 
 use rc_hw::scene::{compose, compose_view, Eye, ViewRect, EYE_H, EYE_W};
@@ -16,13 +17,16 @@ fn rom() -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
-/// The recorded session's input (docs/RESEARCH.md): the buttons held in `frame`.
-fn keys(frame: u64) -> u16 {
+/// The recorded session's input (docs/RESEARCH.md): the title, the file select, the start's
+/// scenes skipped, the first level.
+const SESSION: &str = "200:s:5,400:s:5,600:s:5,800:s:5,1000:s:5,1200:s:5,1400:s:5,1600:s:5,\
+    2050:r:700,2200:a:15,2350:a:15,2500:a:25,2650:a:15,2800:l:150,2960:r:500,3100:a:20,3300:a:20";
+
+/// The buttons `script` holds in `frame`.
+fn keys(script: &str, frame: u64) -> u16 {
     use rc_hw::keypad::*;
-    const SCRIPT: &str = "200:s:5,400:s:5,600:s:5,800:s:5,1000:s:5,1200:s:5,1400:s:5,1600:s:5,\
-        2050:r:700,2200:a:15,2350:a:15,2500:a:25,2650:a:15,2800:l:150,2960:r:500,3100:a:20,3300:a:20";
     let mut k = 0;
-    for part in SCRIPT.split(',') {
+    for part in script.split(',') {
         let mut f = part.split(':');
         let (at, b, n): (u64, &str, u64) = (
             f.next().unwrap().parse().unwrap(),
@@ -92,12 +96,28 @@ fn differences(
     (outside, inside)
 }
 
-#[test]
-fn the_view_keeps_the_picture_and_shows_the_level() {
-    let Some(rom) = rom() else {
-        eprintln!("no dump in orig/: skipped");
-        return;
-    };
+/// What a session showed in the wider view.
+#[derive(Debug, Default)]
+struct Shown {
+    /// Frames with the level beside the screen, the screen off the view's middle, the status
+    /// bar in it.
+    level: usize,
+    off_middle: usize,
+    with_bar: usize,
+    /// Sides of the view beside the screen while the picture shows something, and those that
+    /// show something too (a side may be empty level: at its start, a cave's dark).
+    sides: usize,
+    sides_drawn: usize,
+    /// The same for the title (its hills and clouds from their BG maps).
+    title: usize,
+    title_sides: usize,
+    title_drawn: usize,
+}
+
+/// Runs `script` for `frames` frames plain and in a view 21:9 wide, frame by frame: the game the
+/// same, the screen's part of the view the plain picture in either eye, no world beside the
+/// screen but in a level and the title; what the view showed.
+fn session(rom: Vec<u8>, script: &str, frames: u64) -> Shown {
     let mut plain = rc_runtime::Machine::new(rom.clone());
     let mut wide = rc_runtime::Machine::new(rom);
     let mut surroundings = vbwarioland::wide::Surroundings::new(&wide);
@@ -106,14 +126,11 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
         rc_hw::scene::Scene::default(),
         rc_hw::scene::Scene::default(),
     );
-    let (mut level, mut off_middle, mut with_bar) = (0, 0, 0);
+    let mut n = Shown::default();
     let mut previous = rc_hw::vip::Wide::default();
-    // Sides of the view beside the screen while the picture shows something, and those that show
-    // something too (a side may be empty level: at its start, a cave's dark).
-    let (mut sides, mut sides_drawn) = (0, 0);
-    for frame in 0..3500 {
-        plain.set_keys(keys(frame));
-        wide.set_keys(keys(frame));
+    for frame in 0..frames {
+        plain.set_keys(keys(script, frame));
+        wide.set_keys(keys(script, frame));
         plain.run_frame();
         wide.vip.wide = surroundings.wide(&wide, width);
         let shown = wide.vip.wide.clone();
@@ -155,45 +172,151 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
                 "frame {frame} {eye:?}: the status bar, {inside} pixels"
             );
         }
+        let px = compose_view(&b, Eye::Left);
+        let w = usize::from(b.view.w);
+        let x0 = (-i32::from(b.view.x)) as usize;
+        let drawn = |cols: std::ops::Range<usize>| {
+            (0..EYE_H).any(|y| cols.clone().any(|x| px[y * w + x] != b.background))
+        };
+        if !drawn_for.whole.is_empty() {
+            // The title: its planes are their BG maps as they wrap (drawn by the VIP across the
+            // view), the screen in the middle, the hills and clouds on either side.
+            n.title += 1;
+            assert!(!drawn_for.level, "frame {frame}: the title is no level");
+            assert_eq!(
+                x0,
+                (w - EYE_W) / 2,
+                "frame {frame}: the title in the middle"
+            );
+            if drawn(x0..x0 + EYE_W) {
+                for side in [0..x0, x0 + EYE_W..w] {
+                    n.title_sides += 1;
+                    n.title_drawn += usize::from(drawn(side));
+                }
+            }
+        } else if !drawn_for.level {
+            // Elsewhere (menus, the start's scenes) no world beside the screen, either eye.
+            // (Objects across the screen's edge are drawn whole, a few pixels beyond it.)
+            let v = &wide.vip.vram;
+            let objects = |q: &rc_hw::scene::Quad| {
+                let a = 0x3_d800 + usize::from(q.world) * 32;
+                (u16::from_le_bytes([v[a], v[a + 1]]) >> 12) & 3 == 3
+            };
+            let mut worlds = b.clone();
+            worlds.quads.retain(|q| !objects(q));
+            for eye in [Eye::Left, Eye::Right] {
+                let px = compose_view(&worlds, eye);
+                let beside = (0..EYE_H)
+                    .flat_map(|y| (0..x0).chain(x0 + EYE_W..w).map(move |x| y * w + x))
+                    .filter(|&i| px[i] != b.background)
+                    .count();
+                assert_eq!(beside, 0, "frame {frame} {eye:?}: beside the screen");
+            }
+        }
         if shown.level {
-            level += 1;
-            with_bar += usize::from(!fixed.is_empty());
+            n.level += 1;
+            n.with_bar += usize::from(!fixed.is_empty());
             // The screen moves within the view only as the camera does (no jumps).
             assert!(
                 (i32::from(shown.view.x) - i32::from(before.view.x)).abs() <= 16 || !before.level,
                 "frame {frame}: the view jumped"
             );
             // Something of the level beside the screen, on either side unless at its sides.
-            let px = compose_view(&b, Eye::Left);
-            let w = usize::from(b.view.w);
-            let x0 = (-i32::from(b.view.x)) as usize;
-            let drawn = |cols: std::ops::Range<usize>| {
-                (0..EYE_H).any(|y| cols.clone().any(|x| px[y * w + x] != b.background))
-            };
             // (Not while the picture is dark: a fade.)
             if drawn(x0..x0 + EYE_W) {
                 for side in [0..x0, x0 + EYE_W..w] {
                     if !side.is_empty() {
-                        sides += 1;
-                        sides_drawn += usize::from(drawn(side));
+                        n.sides += 1;
+                        n.sides_drawn += usize::from(drawn(side));
                     }
                 }
             }
             if x0 != (w - EYE_W) / 2 {
-                off_middle += 1;
+                n.off_middle += 1;
             }
         }
     }
+    n
+}
+
+#[test]
+fn the_view_keeps_the_picture_and_shows_the_title_and_the_level() {
+    let Some(rom) = rom() else {
+        eprintln!("no dump in orig/: skipped");
+        return;
+    };
+    let n = session(rom, SESSION, 3500);
     // The level from the start of the walk; at its start the view stops at its left side.
-    eprintln!("{level} frames with the level beside the screen, {off_middle} off the middle");
-    assert!(level > 1000, "{level} frames with the level");
-    assert!(off_middle > 0, "the view stops at the level's side");
-    eprintln!("{with_bar} of them with the status bar, in the view's middle");
-    assert!(with_bar > 1000, "{with_bar} frames with the status bar");
-    eprintln!("{sides_drawn} of {sides} sides beside the screen show something");
+    eprintln!(
+        "{} frames with the level beside the screen, {} off the middle",
+        n.level, n.off_middle
+    );
+    assert!(n.level > 1000, "{} frames with the level", n.level);
+    assert!(n.off_middle > 0, "the view stops at the level's side");
+    eprintln!(
+        "{} of them with the status bar, in the view's middle",
+        n.with_bar
+    );
     assert!(
-        sides_drawn * 20 >= sides * 19,
-        "{sides_drawn} of {sides} sides"
+        n.with_bar > 1000,
+        "{} frames with the status bar",
+        n.with_bar
+    );
+    title(&n);
+    eprintln!(
+        "{} of {} sides beside the screen show something",
+        n.sides_drawn, n.sides
+    );
+    assert!(
+        n.sides_drawn * 20 >= n.sides * 19,
+        "{} of {} sides",
+        n.sides_drawn,
+        n.sides
+    );
+}
+
+/// The title's planes beside the screen.
+fn title(n: &Shown) {
+    eprintln!(
+        "{} frames of the title, {} of {} sides show its planes",
+        n.title, n.title_drawn, n.title_sides
+    );
+    assert!(n.title > 300, "{} frames of the title", n.title);
+    // (Not as it begins: its first frame shows the screen before it, the planes still dark.)
+    assert!(
+        n.title_drawn * 100 >= n.title_sides * 99,
+        "{} of {} sides of the title",
+        n.title_drawn,
+        n.title_sides
+    );
+}
+
+/// The start's scenes in full, not skipped (the forest by the waterfall, the cave, the treasure
+/// room, Wario's fall), to the first level: the screen's part as plain, no world beside the
+/// forest's or the fall's picture (their maps hold nothing beside the screen), the cave's scenes
+/// (built as levels) beside it.
+#[test]
+fn the_start_in_full_keeps_the_picture() {
+    let Some(rom) = rom() else {
+        eprintln!("no dump in orig/: skipped");
+        return;
+    };
+    let n = session(
+        rom,
+        "200:s:5,400:s:5,600:s:5,800:s:5,1000:s:5,1200:s:5",
+        5600,
+    );
+    title(&n);
+    eprintln!(
+        "{} frames with a level beside the screen (the cave's scenes), {} of {} sides drawn",
+        n.level, n.sides_drawn, n.sides
+    );
+    assert!(n.level > 1500, "{} frames of the cave's scenes", n.level);
+    assert!(
+        n.sides_drawn * 20 >= n.sides * 19,
+        "{} of {} sides",
+        n.sides_drawn,
+        n.sides
     );
 }
 
@@ -242,7 +365,7 @@ fn objects_are_made_kept_and_drawn_as_far_as_the_view_reaches() {
         let mut objects = vbwarioland::wide::Objects::new(&mut m);
         let mut kinds = [0; 24];
         for frame in 0..3500 {
-            m.set_keys(keys(frame));
+            m.set_keys(keys(SESSION, frame));
             objects.set(&mut m, width.filter(|_| wide));
             m.run_frame();
             assert!(!m.fatal, "frame {frame}");

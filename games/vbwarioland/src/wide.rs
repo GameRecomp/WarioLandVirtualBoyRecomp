@@ -9,6 +9,9 @@
 //! way, so the view shows the level as far as it goes. Each plane's layer comes from the room's
 //! list of layers, found by the layers that agree with what the worlds show on screen.
 //!
+//! The title's planes (the hills, the clouds) are whole in their BG maps, which wrap at 512
+//! pixels: beside the screen they are the maps as the VIP would show them on a wider screen.
+//!
 //! The game makes, keeps and draws its objects only near the screen; [`Objects`] widens those
 //! limits by the view's margin (a change to the game, part of the wider view, as
 //! WarioLand3Recomp's: enemies are made and kept as far as the view reaches).
@@ -225,6 +228,19 @@ pub struct Surroundings {
     /// status bar, a screen without a level: looked for every [`RETRY`] frames).
     retry: [u32; 16],
     frame: u32,
+    /// The BG maps that hold their whole plane (the title's), with what they held as the title
+    /// showed them.
+    whole: Vec<(u8, Vec<u8>)>,
+}
+
+/// The game's mode (title, file select, a stage…): docs/RESEARCH.md, "The game's rooms".
+const MODE: u32 = 0x0500_b96c;
+/// The title's mode: its planes are whole in their BG maps (docs/RESEARCH.md, "Wider views").
+const TITLE: u32 = 2;
+
+/// A BG map's 64 × 64 cells in VRAM.
+fn bg_map(m: &Machine, map: u8) -> &[u8] {
+    &m.vip.vram[0x2_0000 + usize::from(map & 15) * 0x2000..][..0x2000]
 }
 
 /// Where the game keeps the room's planes, in the order of the room's list of layers: 24 bytes
@@ -267,6 +283,7 @@ impl Surroundings {
             seen: [None; 16],
             retry: [0; 16],
             frame: 0,
+            whole: Vec::new(),
         }
     }
 
@@ -279,15 +296,31 @@ impl Surroundings {
             self.retry = [0; 16];
             self.room = None;
             self.room_retry = 0;
+            self.whole.clear();
             return Wide::default();
         };
         self.frame = self.frame.wrapping_add(1);
         let w = i32::from(width);
+        let worlds = World::planes(m);
+        // The title: its planes are their BG maps, the screen in the view's middle; no level.
+        let whole = self.whole_maps(m, &worlds);
+        if !whole.is_empty() {
+            self.seen = [None; 16];
+            self.retry = [0; 16];
+            self.room = None;
+            return Wide {
+                view: ViewRect {
+                    x: (-(w - EYE_W as i32) / 2) as i16,
+                    w: width,
+                },
+                whole,
+                ..Wide::default()
+            };
+        }
         let mut planes = Vec::new();
         // The widest plane (the level itself, not a background behind it): its sides in screen
         // pixels.
         let mut sides: Option<(i32, i32, i32)> = None;
-        let worlds = World::planes(m);
         // The room's list of layers names each plane's (the game keeps its planes in the list's
         // order, each with its BG map); without one, each world's own match.
         let found = match self.room_layers(m, &worlds) {
@@ -376,7 +409,31 @@ impl Surroundings {
             },
             level: !planes.is_empty(),
             planes,
+            whole: Vec::new(),
         }
+    }
+
+    /// The BG maps that hold their whole plane: the title's (the game's mode [`TITLE`]), which
+    /// the game writes once and scrolls, each at its speed, without writing to them again, so
+    /// that each map is its plane, wrapping at 512 pixels (docs/RESEARCH.md, "Wider views"); the
+    /// VIP draws their worlds across the view. Only maps a world across the screen shows; kept
+    /// after the title while a map stays as the title left it (the title fading out), dropped
+    /// once the game writes to it.
+    fn whole_maps(&mut self, m: &Machine, worlds: &[World]) -> Vec<u8> {
+        let title = read32(m, MODE) == Some(TITLE);
+        self.whole.retain(|(map, kept)| {
+            worlds.iter().any(|x| x.map == *map) && (title || bg_map(m, *map) == &kept[..])
+        });
+        if title {
+            for world in worlds {
+                let now = bg_map(m, world.map);
+                match self.whole.iter_mut().find(|k| k.0 == world.map) {
+                    Some((_, kept)) => kept.copy_from_slice(now),
+                    None => self.whole.push((world.map, now.to_vec())),
+                }
+            }
+        }
+        self.whole.iter().map(|k| k.0).collect()
     }
 
     /// A descriptor as the lists name it: the ROM's (any mirror) as `0x0700_0000` up, WRAM's as

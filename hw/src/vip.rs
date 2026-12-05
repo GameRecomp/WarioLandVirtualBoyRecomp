@@ -44,6 +44,10 @@ pub struct Wide {
     /// A level shows: the other worlds and the objects that cross the screen's edge are drawn on
     /// into the view (else they stop at the screen's edge, where screens keep things unseen).
     pub level: bool,
+    /// BG maps that hold their whole plane, as a game module knows (a title's hills and clouds,
+    /// written once and scrolled): their worlds are drawn across the whole view from the map as
+    /// it wraps, as a screen as wide as the view would show them.
+    pub whole: Vec<u8>,
 }
 
 impl Wide {
@@ -1612,6 +1616,10 @@ impl Vip {
             .iter()
             .find(|p| u16::from(p.map) == head & 15)
             .filter(|_| mode < 2 && self.wide.view.is_wide());
+        let whole = plane.is_none()
+            && mode < 2
+            && self.wide.view.is_wide()
+            && self.wide.whole.iter().any(|&m| u16::from(m) == head & 15);
         // Each eye's picture, then one quad for both when they are the same.
         // Quad, start in img, the image's w, h (with the margin).
         let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new();
@@ -1634,9 +1642,10 @@ impl Vip {
             let s = side.sign();
             let x0 = gx + s * gp;
             // Clipped to the screen, or to a wider view; a plane that goes on beside the screen
-            // fills the whole view.
+            // (a game module's, or a whole map's) fills the whole view.
             let (cx0, cx1) = match plane {
                 Some(_) => (v0, v1),
+                None if whole => (v0, v1),
                 None if self.wide.level => (x0.max(v0), (x0 + width).min(v1)),
                 None => (x0.max(0), (x0 + width).min(EYE_W as i32)),
             };

@@ -288,3 +288,109 @@ fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
     // Not an object (a world's picture): never coloured so.
     assert!(!layers.object.is_empty() && layers.object.iter().all(|&o| o));
 }
+
+/// Both eyes of the frame drawn with `wide` (the view), composed from the layers.
+fn view_of(mut v: Vip, wide: Wide) -> [Vec<u32>; 2] {
+    v.wide = wide;
+    v.advance(FRAME_CYCLES - v.pos);
+    v.advance(FRAME_CYCLES);
+    while !v.frame_done {
+        v.advance(1000);
+    }
+    let mut scene = Scene::default();
+    v.scene(&mut scene);
+    [Eye::Left, Eye::Right].map(|eye| crate::scene::compose_view(&scene, eye))
+}
+
+#[test]
+fn a_whole_map_goes_on_beside_the_screen_as_a_scrolled_screen_shows_it() {
+    use crate::scene::ViewRect;
+    // Two worlds across the screen on maps 0 and 1 (map 1 every other cell blank: map 0 shows
+    // through), each with its own place and source parallax; a window on map 2 (not whole)
+    // inside the screen, which stays there.
+    let neg = |x: i32| x as u16;
+    let scene = |mx0: i32, mx1: i32| {
+        let mut v = setup();
+        for i in 0..4096usize {
+            let cell = if i % 2 == 0 {
+                0
+            } else {
+                2 | (i as u16 % 4) << 14
+            };
+            w16(&mut v, 0x2_2000 + i * 2, cell);
+            w16(&mut v, 0x2_4000 + i * 2, 3 | 1 << 14);
+        }
+        world(
+            &mut v,
+            31,
+            [0xc000, 0, 0, 0, neg(mx0), 1, 3, 383, 223, 0, 0],
+        );
+        world(
+            &mut v,
+            30,
+            [0xc001, 0, 0, 40, neg(mx1), neg(-2), 0, 383, 100, 0, 0],
+        );
+        world(&mut v, 29, [0xc002, 100, 2, 60, 0, 0, 0, 63, 31, 0, 0]);
+        world(&mut v, 28, [0x0040, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        v
+    };
+    let (mx0, mx1, m) = (500, 1200, 69usize);
+    let d = m as i32;
+    let view = ViewRect {
+        x: -d as i16,
+        w: (EYE_W + 2 * m) as u16,
+    };
+    let w = usize::from(view.w);
+    let whole = |maps: Vec<u8>| Wide {
+        view,
+        whole: maps,
+        ..Wide::default()
+    };
+    let plain = view_of(scene(mx0, mx1), Wide::default());
+    // Beside the screen, what the screen shows scrolled there: its first columns scrolled left
+    // by the margin, its last scrolled right; on the screen the plain picture.
+    let left = view_of(scene(mx0 - d, mx1 - d), Wide::default());
+    let right = view_of(scene(mx0 + d, mx1 + d), Wide::default());
+    let got = view_of(scene(mx0, mx1), whole(vec![0, 1]));
+    for e in 0..2 {
+        for y in 0..EYE_H {
+            let (row, at) = (&got[e][y * w..(y + 1) * w], y * EYE_W);
+            assert_eq!(row[..m], left[e][at..at + m], "eye {e} row {y}: left");
+            assert_eq!(
+                row[m..m + EYE_W],
+                plain[e][at..at + EYE_W],
+                "eye {e} row {y}"
+            );
+            assert_eq!(
+                row[m + EYE_W..],
+                right[e][at + EYE_W - m..at + EYE_W],
+                "eye {e} row {y}"
+            );
+        }
+    }
+    // Map 0 alone: map 1's world stops at the screen's edge (beside its rows only map 0 then).
+    let both = got;
+    let got = view_of(scene(mx0, mx1), whole(vec![0]));
+    for e in 0..2 {
+        for y in (0..40).chain(141..EYE_H) {
+            let at = y * w;
+            assert_eq!(got[e][at..at + w], both[e][at..at + w], "eye {e} row {y}");
+        }
+        let differ = (40..141)
+            .flat_map(|y| (0..m).map(move |x| y * w + x))
+            .filter(|&i| got[e][i] != both[e][i])
+            .count();
+        assert!(differ > 300, "eye {e}: map 1 beside the screen ({differ})");
+    }
+    // No whole map: nothing beside the screen.
+    let got_none = view_of(scene(mx0, mx1), whole(Vec::new()));
+    let bk = got_none[0][0];
+    for e in 0..2 {
+        for y in 0..EYE_H {
+            let row = &got_none[e][y * w..(y + 1) * w];
+            assert!(row[..m].iter().chain(&row[m + EYE_W..]).all(|&p| p == bk));
+            let row = &got[e][y * w..(y + 1) * w];
+            assert!(row[..m].iter().any(|&p| p != bk), "eye {e} row {y}: map 0");
+        }
+    }
+}

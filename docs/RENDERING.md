@@ -193,9 +193,20 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
   same map, and a plane made for the lower rows alone left the upper ones black beside the screen.
 - **At a level's sides** the view stops there and the screen moves off the middle (the level's widest
   plane decides); a level narrower than the view lies in its middle.
+- **The title's planes go on** (its hills, mountains and clouds): their BG maps hold the whole plane,
+  512 pixels that wrap, which the game scrolls without writing to them, so beside the screen a plane
+  is its map as a wider screen would show it. The game module names such maps (`Wide::whole`: in the
+  game's title, kept after it only while a map stays as the title left it) and the VIP draws their
+  worlds across the view from the map itself as it draws, so the view never shows a map a frame
+  older than the screen. The screen stays in the view's middle; the logo and Wario's plane are
+  windows on the screen and stay there.
 - **Other worlds and objects** that cross the screen's edge are drawn on into the view while a level
   shows; elsewhere (title, menus, save points) they stop at the screen's edge, and the view is black
-  beside the picture, as the Virtual Boy's own background.
+  beside the picture, as the Virtual Boy's own background (an object across the edge is drawn whole,
+  a few pixels beyond it). So it is beside the start's pictures the size of the screen or smaller
+  (the forest by the waterfall, the file select, Wario's fall): their maps hold nothing beside the
+  screen. The start's cave scenes (the thieves, the treasure room) are built as levels and go on as
+  levels do.
 - **Objects as far as the view reaches** (`wide::Objects`, a change to the game, as
   WarioLand3Recomp's): the game makes its enemies 80 pixels beyond the screen, ends them 97 behind it
   and draws them only while their place is on the screen (RESEARCH.md, "Wider views"). With a wider
@@ -223,7 +234,9 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
 Held over a scripted session (`games/vbwarioland/tests/wide.rs`), without the objects' change: the
 game's frames are the same, the
 screen's part of the view is the plain picture in every frame and either eye (the status bar at its place
-in the view's middle), and beside the screen the level shows in 3060 of 3062 sides. Over 24 stages
+in the view's middle), beside the screen the level shows in 3060 of 3062 sides and the title's planes
+in 812 of 814 (its first frame still shows the screen before it); over the start in full (not
+skipped, 5600 frames) no world shows beside the pictures that are the screen's size. Over 24 stages
 from every save point, up and down, a plane of the level goes without its layer only for a few frames
 as a room starts.
 
