@@ -298,15 +298,6 @@ impl Surroundings {
             let Some(layer) = layer else {
                 continue;
             };
-            // One plane a map (worlds that show the same map show the same plane).
-            if planes.iter().any(|p: &Plane| p.map == world.map) {
-                continue;
-            }
-            // The columns the view can show, either eye, with room for the world to scroll a
-            // little before the VIP draws.
-            let reach = world.mp.abs() + world.gp.abs() + 32;
-            let first = (world.mx - world.gx - (w - EYE_W as i32) - reach).div_euclid(8);
-            let last = (world.mx - world.gx + w + reach).div_euclid(8);
             // The rows the world shows and a cell's margin (it may scroll a little before the VIP
             // draws), each where the BG map would hold it; the columns beside the screen only
             // (on it the VIP draws the BG map).
@@ -314,6 +305,31 @@ impl Surroundings {
             let (top, down) = (rows.start - 8, (rows.len() as i32 + 16).min(64));
             let screen = world.screen_columns();
             let inside = screen.start + 4..screen.end - 4;
+            // One plane a map (worlds that show the same map show the same plane), with the rows
+            // of each: another world may show other rows of it (the stages' far backgrounds:
+            // their upper rows plain, their lower ones with H-bias).
+            if let Some(p) = planes.iter_mut().find(|p: &&mut Plane| p.map == world.map) {
+                for (i, c) in p.cells.iter_mut().enumerate() {
+                    let col = p.col0 + i as i32;
+                    if inside.contains(&col) {
+                        continue;
+                    }
+                    for row in top..top + down {
+                        let slot = &mut c[row.rem_euclid(64) as usize];
+                        if *slot == Plane::NONE {
+                            if let Some(v) = layer.cell(m, col, row) {
+                                *slot = v;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            // The columns the view can show, either eye, with room for the world to scroll a
+            // little before the VIP draws.
+            let reach = world.mp.abs() + world.gp.abs() + 32;
+            let first = (world.mx - world.gx - (w - EYE_W as i32) - reach).div_euclid(8);
+            let last = (world.mx - world.gx + w + reach).div_euclid(8);
             let cells = (first..=last)
                 .map(|col| {
                     let mut c = [Plane::NONE; 64];
