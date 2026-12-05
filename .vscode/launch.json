@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: MIT
+// Debugging with the C/C++ extension (gdb on Linux, the Visual Studio debugger on Windows).
+// Each configuration builds the active CMake preset first and starts <build dir>/bin/, which
+// is that preset's cargo build. "dev" has full debug information; "release" has line tables.
+// The game finds the dump and the colour pack in orig/ by itself (cwd is the checkout).
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Virtual Boy Wario Land",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build game",
+      "program": "${command:cmake.buildDirectory}/bin/vbwarioland",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwarioland.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "Virtual Boy Wario Land, interpreted",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build game",
+      "program": "${command:cmake.buildDirectory}/bin/vbwarioland",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        },
+        {
+          "name": "RC_MODE",
+          "value": "interp"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwarioland.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "Virtual Boy Wario Land, anaglyph",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build game",
+      "program": "${command:cmake.buildDirectory}/bin/vbwarioland",
+      "args": [
+        "--view",
+        "anaglyph"
+      ],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwarioland.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "Virtual Boy Wario Land, into the first level (headless, 3500 frames)",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build game",
+      "program": "${command:cmake.buildDirectory}/bin/vbwarioland",
+      "args": [
+        "--headless",
+        "--frames",
+        "3500"
+      ],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        },
+        {
+          "name": "RC_INPUT",
+          "value": "200:s:5,400:s:5,600:s:5,800:s:5,1000:s:5,1200:s:5,1400:s:5,1600:s:5,2050:r:700,2200:a:15,2350:a:15,2500:a:25,2650:a:15,2800:l:150,2960:r:500,3100:a:20,3300:a:20"
+        },
+        {
+          "name": "RC_SCREENSHOT",
+          "value": "${workspaceFolder}/target/level1.png@3499"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwarioland.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "recomp lift",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build recomp",
+      "program": "${command:cmake.buildDirectory}/bin/recomp",
+      "args": [
+        "lift",
+        "${input:dump}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/recomp.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "vbwlsave show (your save in the user directory: set the path)",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "build vbwlsave",
+      "program": "${command:cmake.buildDirectory}/bin/vbwlsave",
+      "args": [
+        "show",
+        "VBWarioLand.json"
+      ],
+      "cwd": "${workspaceFolder}",
+      "environment": [
+        {
+          "name": "RUST_BACKTRACE",
+          "value": "1"
+        }
+      ],
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        },
+        {
+          "text": "set breakpoint pending on",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwlsave.exe",
+        "console": "integratedTerminal"
+      }
+    },
+    {
+      "name": "Attach to a running game",
+      "type": "cppdbg",
+      "request": "attach",
+      "program": "${command:cmake.buildDirectory}/bin/vbwarioland",
+      "processId": "${command:pickProcess}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "rust-gdb",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        }
+      ],
+      "windows": {
+        "type": "cppvsdbg",
+        "program": "${command:cmake.buildDirectory}/bin/vbwarioland.exe"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "dump",
+      "type": "promptString",
+      "description": "Your dump (the shell finds it in orig/ by itself; the lift needs its path)",
+      "default": "orig/Virtual Boy Wario Land (JU) [!].vb"
+    }
+  ]
+}

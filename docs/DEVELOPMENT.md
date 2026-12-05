@@ -143,6 +143,24 @@ cargo run --release -p vbwarioland-save -- diff before.json after.json   # what 
 `orig/`), checks that the game took every value, and that the same save through JSON gives the same memory
 and the same next save: `cargo test --release -p vbwarioland-save`.
 
+## VS Code (optional)
+
+`CMakeLists.txt` is a front end over cargo for IDEs (CMake Tools; nothing is compiled by CMake itself), as
+WarioLand3Recomp's:
+
+```sh
+cmake --preset release && cmake --build --preset release     # lift if needed, build (build/release/bin/)
+cmake --build --preset release --target run                  # play (RC_ROM: your dump, the first .vb in orig/)
+cmake --build --preset release --target run-headless         # into the first level by script, no window
+cmake --build --preset release --target colorpack            # the pinned colour pack into orig/
+ctest --preset release                                       # audit, fmt, clippy, cargo test
+```
+
+Presets: `release`, `dev` (full debug information), `template` (the converter's shell). `.vscode/` has the
+tasks (Ctrl+Shift+B builds) and launch configurations for gdb (`rust-gdb`) and, on Windows, the Visual
+Studio debugger; open the folder, let CMake Tools configure (the preset `release`), then F5. Needs CMake 3.25
+and Ninja, and the extensions `.vscode/extensions.json` recommends.
+
 ## Run options
 
 | Option | Meaning |

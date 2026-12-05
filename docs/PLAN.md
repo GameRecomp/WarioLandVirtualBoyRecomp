@@ -109,6 +109,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       through a Metal view, Android); pacing by presentation; the null backend
 - [x] The shell finds the dump and the colour pack, checks them, and shows the test scene (V switches views)
 - [x] `tools/audit.sh`, `tools/hooks/` (pre-commit, commit-msg)
+- [x] `CMakeLists.txt` + `.vscode/` as the optional IDE front end (as WarioLand3Recomp): cargo underneath,
+      the default target lifts again when the dump, the manifest, the seeds or the recompiler changed,
+      `run`, `run-headless` (into the first level by script), `colorpack`, `vbwlsave`, the checks as CTest
+      tests, launch configurations for gdb and the Visual Studio debugger
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
 - [ ] CI green on GitHub (not pushed yet)
 - [x] SDL3 from source, linked statically (`--features sdl-static`), built and run here (the program needs
