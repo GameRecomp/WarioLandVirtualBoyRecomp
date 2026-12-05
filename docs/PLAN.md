@@ -298,8 +298,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The Windows program as a windowed one (no console window; started from a console, it writes to
       it) with its icon and version information: the build script draws the icon with the program's
       own icon code (`platform/src/icon.rs`, feature `exe-info`, part of `sdl-static`) and writes a
-      `.res` the MSVC linker takes. Checked here for `x86_64-pc-windows-msvc` (the resources written,
-      seven icon sizes and the version information; linking untested). As WarioLand3Recomp's
+      `.res` the MSVC linker takes. Checked here: the resources written for `x86_64-pc-windows-msvc` (seven
+      icon sizes, the version information), and the `.res` linked by `rust-lld` (as `lld-link`) into a
+      small Windows test program run under Wine, where Windows' own `GetFileVersionInfoSizeW` and
+      `ExtractIconExW` find the version information and the icon (none without the `.res`). The whole
+      program linked against Microsoft's libraries is CI's. As WarioLand3Recomp's
 - [x] Windows packages as one `.exe`: the code, the dump, the colour pack and `LICENSES.txt` appended to
       the program (`rc_convert::bundle`, read by `rc_platform::bundle` wherever a file beside the program
       is read; `--licenses` prints them); tried here with the Linux program so filled: the files found
