@@ -284,10 +284,14 @@ frames, their hashes and screenshots stay as they are.
   scrolls its content inside it: `Quad::motion` is where the window was, `Quad::scroll` how far the
   content moved within it. For that the VIP draws a margin of 8 pixels (`PAD`) of the world's
   picture around its window (`Quad::pad`, texels outside the quad in the atlas; the frame buffers
-  stay the window's). An object is found by its index; objects that touch (within a pixel, the same
-  parallax) move as one, by the step most of their parts made (those of the same character first):
-  a sprite's parts change places as it animates. Steps farther than the margin (a world) or 16
-  pixels (an object) are jumps and drawn as they are, as anything new.
+  stay the window's). An object is found by its character: at its index, else the nearest object of
+  the frame before with it (the title's Nintendo logo changes indices with other objects every
+  frame; matched by index alone it shook by 16 pixels). Objects that touch (within a pixel, the
+  same parallax) move as one, by the step more than half of their parts made; else none (Wario's
+  club on the title changes its pose, its characters found here and there: it shook). A step back to
+  where it was two frames ago is drawn as it is (bobbing in place: drawn between at a display's
+  other rate it would beat). Steps farther than the margin (a world) or 16 pixels (an object) are
+  jumps and drawn as they are, as anything new.
 - **Drawing between** (`layers.wgsl`, `Renderer::behind`): each quad is drawn back along its motion
   and its texels back along its scrolling, by `behind` (1: the frame before's places, 0: this
   frame's). The window sets it at each refresh from the time since the frame began (`1 −` the
@@ -296,4 +300,5 @@ frames, their hashes and screenshots stay as they are.
 - Tests: the renderer at `behind = 1` equals a quad placed where it was (`render/src/tests.rs`); over
   the walk into the first level each frame moved a frame back differs from the frame before in
   about a fifth of the pixels the frames differ in (the rest is what really changes: Wario's
-  poses, an animated picture), the frame hashes the same (`games/vbwarioland/tests/motion.rs`).
+  poses, an animated picture), the frame hashes the same; on the title and the file select no object
+  moves farther than a pixel, the bats' bob (`games/vbwarioland/tests/motion.rs`).
