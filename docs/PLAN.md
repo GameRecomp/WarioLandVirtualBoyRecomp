@@ -315,7 +315,7 @@ original's picture unchanged in the middle, the game's state only read.
 - [x] `games/vbwarioland/src/wide.rs`: each world across the screen matched with its layer (kept while
       it agrees), its columns beside the screen built as the game builds them, the view stopped at the
       level's sides; shared with the browser player
-- [x] Setting `aspect = original | 16:9 | 21:9 | window` (settings file, menu SHAPE, `--aspect`, the
+- [x] Setting `aspect = original | 16:9 | 21:9 | window` (settings file, menu ASPECT, `--aspect`, the
       browser's settings); the window opens in the view's shape
 - [x] Test over the scripted session (`tests/wide.rs`): the game's frames the same, the screen's part of
       the view the plain picture in every frame and either eye, the level beside it; frame hashes the

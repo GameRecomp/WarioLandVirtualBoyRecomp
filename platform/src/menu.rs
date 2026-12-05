@@ -142,7 +142,7 @@ impl Item {
             Item::Smooth => "SMOOTH PIXELS",
             Item::Vsync => "VSYNC",
             Item::View => "VIEW",
-            Item::Aspect => "SHAPE",
+            Item::Aspect => "ASPECT",
             Item::Depth => "DEPTH (LAYERS)",
             Item::Tilt => "TILT BY",
             Item::Color => "COLOURS *",

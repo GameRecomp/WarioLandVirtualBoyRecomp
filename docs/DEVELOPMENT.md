@@ -206,7 +206,7 @@ and Ninja, and the extensions `.vscode/extensions.json` recommends.
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the view's shape
-(`aspect`, docs/RENDERING.md "Wider views"; the menu's SHAPE), the depth, the window,
+(`aspect`, docs/RENDERING.md "Wider views"; the menu's ASPECT), the depth, the window,
 the volume, the colours (`palette = color | red | gray`; the old `color = true/false` is read too), what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), rewind (`rewind`, off), rumble (`rumble`, on), the menu (`menu`), the frames a second on screen
 (`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below), pictures every other frame (`flicker = blend | original`,
