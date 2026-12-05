@@ -107,7 +107,11 @@ When a file is started the game copies its `room` into its mode (0x0500B96C) and
 2026-12-05 by starting files in every room and watching 0x05002E60 with `RC_WATCH`). The save points, the
 elevator with the map between the stages, are rooms 33, 35, 37, 41, 43, 45, 47, 51, 53, 55, 57, 61 and 63;
 each raises the stage reached (`stage`) to its number, 1 to 13, which is why a file's `stage` alone decides
-nothing. Room 31 is the first stage's start. 39, 49 and 59 lead to a summary of the stages **(open: what
-they are)**; even rooms are other modes; 329–341 are rooms of another kind **(open)**. The current room is
+nothing. Room 31 is the first stage's start. Rooms 329–341 are the same thirteen save points again (329 + k is save
+point k + 1), but they leave the stage reached as it is: with it set to the save point's number, each
+shows exactly the picture of its partner among 33–63. Rooms 39, 49 and 59 lie between save points 3 and 4,
+7 and 8, 11 and 12: the boss stages' rooms (an arena with its boss); started directly, without the stage
+before them, they end at once in the stage summary, so TELEPORT TO leaves them out. Even rooms are other
+modes. The current room is
 the word at 0x0500B970. The developer menu's TELEPORT TO uses the rooms (`vbwlsave::ROOMS`).
 

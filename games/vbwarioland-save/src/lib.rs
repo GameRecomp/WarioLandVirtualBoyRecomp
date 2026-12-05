@@ -170,7 +170,9 @@ pub fn field(key: &str) -> Option<&'static Field> {
 
 /// The rooms a file can resume in that the developer menu offers: the first stage's start and
 /// the thirteen save points (the elevator between the stages), with the stage reached the game
-/// sets at each (found 2026-12-05 by starting files in every room, docs/SAVES.md).
+/// sets at each (found 2026-12-05 by starting files in every room, docs/SAVES.md). Rooms 329-341
+/// are the same save points without raising the stage reached; 39, 49 and 59 the boss stages'
+/// rooms, which end at once when started without the stage before them.
 pub const ROOMS: [(u32, &str, u8); 14] = [
     (31, "START", 0),
     (33, "SAVE POINT 1", 1),

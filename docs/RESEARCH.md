@@ -127,8 +127,8 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 
 The mode the game runs (title, file select, a stage, a save point…) is the word at 0x0500B96C; the room it is
 in, 0x0500B970. A file's first saved word is the room it resumes in, copied into the mode when it is started;
-the save points are rooms 33–63 (odd but 39, 49, 59), each raising the stage reached to its number
-(SAVES.md "Rooms"). `RC_WATCH` (every load and store in a WRAM range, with the instruction) and `RC_WRAM`
+the save points are rooms 33–63 (odd but 39, 49, 59: the boss stages' rooms), each raising the stage
+reached to its number, and again 329–341 without raising it (SAVES.md "Rooms"). `RC_WATCH` (every load and store in a WRAM range, with the instruction) and `RC_WRAM`
 (WRAM at a frame) found it.
 
 ## Open questions (docs/PLAN.md)
