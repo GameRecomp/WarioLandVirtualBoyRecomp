@@ -143,12 +143,20 @@ How it applies, in steps:
 5. **Unpainted sprite pixels** (step 5): the pack has not every pose of a sprite the game streams, nor every
    pixel of the ones it has. An unpainted texel of an object takes the colour its shade is painted with
    nearest around it in the objects drawn there (its own character, then the rest of the sprite), up to 12
-   pixels away; else it stays red. On the recorded session's level: from 18–84 red sprite pixels a frame,
+   pixels away; else it takes the colours below. On the recorded session's level: from 18–84 red sprite pixels a frame,
    changing with Wario's steps, to 0–6.
 
 Pixels a pack leaves to the mode's own colours (painted magenta, the public description's "auto
 colors": the level's blocks, whose outlines alone are painted) take a colour by their shade, a teal
 measured on VBoyColor's README picture (`colors::AUTO`), after the context's and the tile's colours.
+
+What the pack does not paint at all (rooms it has no captures of: the second stage, the bonus
+games, side rooms; poses it lacks, such as Wario's small ones on the far plane) takes, rather than
+the original's red, colours by shade in the spirit of VBoyColor's Auto mode as its README
+describes it, with colours of our own (`colors::AUTO_WORLDS`, `colors::AUTO_OBJECTS`): a world by
+its depth (`auto_world`: far behind the screen violet, behind it brick, at it amber, before it
+sand), an object by its palette (gold, teal, rose, green). Only with a pack: `red` and `gray` stay
+the original's.
 
 A tile the pack paints only in contexts (no colours of its own) takes, where none of its contexts
 matches, the colours most of its contexts have: the save points' screen is the same at every save point,
