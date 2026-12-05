@@ -530,6 +530,7 @@ fn from_the_sprite(
     layers: &Layers,
     atlas: &mut [u32],
     gains: &[f32; 4],
+    peak: &[u32; 4],
     unknown: &[(usize, usize)],
 ) {
     // Offsets around a texel, nearest first.
@@ -577,24 +578,35 @@ fn from_the_sprite(
                 }
             }
         }
+        if shades == 0 {
+            continue;
+        }
         for &(_, o) in group {
             let shade = tag::shade(layers.tags[o]);
-            if shades & 1 << shade == 0 {
-                continue;
-            }
             let (row, col) = (
                 (o / ATLAS - usize::from(q.v)) as i32,
                 (o % ATLAS - usize::from(q.u)) as i32,
             );
-            let found = around.iter().find_map(|&(dx, dy)| {
+            // The nearest painted pixel of the same shade; else, where the sprite has none of
+            // it nearby (a part the pack did not paint, of a shade the rest lacks), the nearest
+            // painted pixel's colour made as bright as this shade is to its own.
+            let near_at = |dx: i32, dy: i32| {
                 let (gx, gy) = (col + AROUND + dx, row + AROUND + dy);
-                if !(0..side as i32).contains(&gx) || !(0..side as i32).contains(&gy) {
-                    return None;
+                ((0..side as i32).contains(&gx) && (0..side as i32).contains(&gy))
+                    .then(|| near[gy as usize * side + gx as usize])
+                    .filter(|&(t, _)| t != 0)
+            };
+            let same = shades & 1 << shade != 0;
+            let found = around.iter().find_map(|&(dx, dy)| {
+                let (t, code) = near_at(dx, dy)?;
+                if same {
+                    return (tag::shade(t) == shade).then(|| painted(code)).flatten();
                 }
-                let (t, code) = near[gy as usize * side + gx as usize];
-                (t != 0 && tag::shade(t) == shade)
-                    .then(|| painted(code))
-                    .flatten()
+                let [r, g, b] = painted(code)?;
+                let from = peak[usize::from(tag::shade(t))].max(1) as f32;
+                let k = peak[usize::from(shade)] as f32 / from;
+                let c = |x: u8| (f32::from(x) * k).min(255.0) as u8;
+                Some([c(r), c(g), c(b)])
             });
             if let Some(rgb) = found {
                 atlas[o] = shaded(gains, shade, rgb);
@@ -1781,6 +1793,7 @@ impl Vip {
         for (p, l) in self.peak.iter_mut().zip(levels) {
             *p = (*p).max(l);
         }
+        let peak = self.peak;
         let red = levels.map(|l| 0xff00_0000 | (l * 2).min(255));
         let gains =
             [0, 1, 2, 3].map(|v| levels[v].min(self.peak[v]) as f32 / self.peak[v].max(1) as f32);
@@ -1854,7 +1867,7 @@ impl Vip {
             right_from_left(layers, atlas, &mut self.colors, &gains, &open);
         }
         if !unknown.is_empty() {
-            from_the_sprite(layers, atlas, &gains, &unknown);
+            from_the_sprite(layers, atlas, &gains, &peak, &unknown);
         }
         out.atlas_rows = rows;
         out.atlas_changed = true;

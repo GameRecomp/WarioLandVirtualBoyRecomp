@@ -143,7 +143,9 @@ How it applies, in steps:
 5. **Unpainted sprite pixels** (step 5): the pack has not every pose of a sprite the game streams, nor every
    pixel of the ones it has. An unpainted texel of an object takes the colour its shade is painted with
    nearest around it in the objects drawn there (its own character, then the rest of the sprite), up to 12
-   pixels away; else it takes the colours below. On the recorded session's level: from 18–84 red sprite pixels a frame,
+   pixels away; where the sprite has no pixel of that shade painted nearby (a part the pack left out,
+   of a shade the rest lacks: squares in a sprite's other colour), the nearest painted pixel's colour
+   made as bright as the shade is to its own; else it takes the colours below. On the recorded session's level: from 18–84 red sprite pixels a frame,
    changing with Wario's steps, to 0–6.
 
 Pixels a pack leaves to the mode's own colours (painted magenta, the public description's "auto

@@ -246,7 +246,7 @@ fn a_per_eye_picture_gets_its_depth_for_the_layers_view() {
 #[test]
 fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
     // An object of character 1 (painted) and, beside it, one of character 2 (a pose the pack does
-    // not have), the same shade; and one of shade 1 that nothing near paints.
+    // not have), the same shade; and one of shade 1, which nothing near paints.
     let mut layers = Layers::default();
     let pic = |shade, ch| -> Vec<u32> { (0..64).map(|i| tag::new(shade, ch, i)).collect() };
     let quad = |x| Quad {
@@ -274,11 +274,17 @@ fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
     let unknown = [texels(1), texels(2)].concat();
     let mut atlas = vec![0u32; ATLAS * 8];
     let gains = [0.0, 1.0, 0.5, 1.0];
-    from_the_sprite(&layers, &mut atlas, &gains, &unknown);
+    let peak = [0, 100, 200, 300];
+    from_the_sprite(&layers, &mut atlas, &gains, &peak, &unknown);
     let want = shaded(&gains, 2, [200, 100, 50]);
     assert!(texels(1).iter().all(|&(_, o)| atlas[o] == want));
-    // No shade 1 painted around: left as it was (red).
-    assert!(texels(2).iter().all(|&(_, o)| atlas[o] == 0));
+    // No shade 1 painted around: the nearest painted colour, half as bright (shade 1's level to
+    // shade 2's) where one lies within reach (its left column, 9 pixels away), else left as it
+    // was (its right column, 16 away).
+    let darker = shaded(&gains, 1, [100, 50, 25]);
+    let t = texels(2);
+    assert!((0..8).all(|y| atlas[t[y * 8].1] == darker));
+    assert!((0..8).all(|y| atlas[t[y * 8 + 7].1] == 0));
     // Not an object (a world's picture): never coloured so.
     assert!(!layers.object.is_empty() && layers.object.iter().all(|&o| o));
 }
