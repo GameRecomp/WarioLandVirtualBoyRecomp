@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The Virtual Boy Wario Land shell: finds the player's cartridge image and colour pack, checks
 //! them against the manifest and runs the game. A library, so Android can load it as `libmain.so`
-//! (SDL's `SDLActivity` calls `SDL_main`); `main.rs` is the program elsewhere.
+//! (SDL's `SDLActivity` calls `SDL_main`) and the Switch link it as a static library (libnx's
+//! start calls `main`); `main.rs` is the program elsewhere.
 //!
 //! The game runs on the interpreter (docs/PLAN.md, M1) until the lifted code exists; each display
 //! frame its layers go to the window (V switches the view; the right mouse button or a gyro
@@ -47,6 +48,47 @@ struct CodeSection([u8; 24 << 20]);
 #[unsafe(link_section = "__TEXT,__rcode,regular,pure_instructions")]
 static CODE_SECTION: CodeSection = CodeSection([0; 24 << 20]);
 
+/// The Switch gives homebrew no memory it may make executable (no JIT): the converter writes the
+/// game's code into this section of the program's text segment (`rc_convert::nro`), which the
+/// homebrew loader maps executable with the rest of it. 16 MiB, page aligned; the first bytes
+/// mark it for the converter (`RCSPACE\0` and the size, `rc_convert::nro::SPACE_MAGIC`), zeros
+/// else. As WarioLand3Recomp's.
+#[cfg(target_os = "horizon")]
+const SWITCH_CODE: usize = 16 << 20;
+
+#[cfg(target_os = "horizon")]
+#[repr(C, align(4096))]
+struct SwitchCode {
+    mark: [u8; 16],
+    rest: [u8; SWITCH_CODE - 16],
+}
+
+#[cfg(target_os = "horizon")]
+#[used]
+#[allow(unsafe_code)] // a section of its own, which the converter fills
+#[unsafe(link_section = ".text.rcode")]
+static CODE_SECTION: SwitchCode = SwitchCode {
+    mark: switch_mark(),
+    rest: [0; SWITCH_CODE - 16],
+};
+
+#[cfg(target_os = "horizon")]
+const fn switch_mark() -> [u8; 16] {
+    let mut m = [0u8; 16];
+    let magic = *b"RCSPACE\0";
+    let size = (SWITCH_CODE as u32).to_le_bytes();
+    let mut i = 0;
+    while i < 8 {
+        m[i] = magic[i];
+        i += 1;
+    }
+    while i < 12 {
+        m[i] = size[i - 8];
+        i += 1;
+    }
+    m
+}
+
 /// The native code a package carries (`data/code-<target>.bin`, or `RC_NATIVE=file`), else the
 /// lifted Rust built in, unless `RC_MODE=interp` asks for the interpreter (`RC_MODE=rust`: no
 /// native code).
@@ -65,6 +107,25 @@ fn use_lifted(machine: &mut rc_runtime::Machine) {
             // SAFETY: the static lives for the program; it is only read.
             unsafe {
                 &*std::ptr::read_volatile(&p)
+            }
+        };
+        match machine.set_native_in_place(section) {
+            Ok(n) => {
+                eprintln!("native code in the program ({n} blocks)");
+                return;
+            }
+            Err(e) => eprintln!("native code in the program: {e}"),
+        }
+    }
+    #[cfg(target_os = "horizon")]
+    if mode != "rust" {
+        // As on iOS: the program file holds the converter's code where the compiler sees zeros.
+        let section: &'static [u8] = {
+            let p = std::ptr::addr_of!(CODE_SECTION).cast::<u8>();
+            #[allow(unsafe_code)]
+            // SAFETY: the static lives for the program and is SWITCH_CODE bytes; only read.
+            unsafe {
+                std::slice::from_raw_parts(std::ptr::read_volatile(&p), SWITCH_CODE)
             }
         };
         match machine.set_native_in_place(section) {
@@ -352,9 +413,13 @@ fn parse_args() -> Result<Args, String> {
 
 /// Folders searched for the player's files: orig/ here, data/ beside the program.
 fn search_dirs() -> Vec<PathBuf> {
-    // Android: the converter put the files into the APK's assets, where relative paths go.
+    // Android: the converter put the files into the APK's assets, where relative paths go; the
+    // Switch: into the program's RomFS (rc_platform::horizon::start mounts it).
     if cfg!(target_os = "android") {
         return vec![PathBuf::from("data")];
+    }
+    if cfg!(target_os = "horizon") {
+        return vec![PathBuf::from("romfs:/")];
     }
     let mut d = vec![PathBuf::from("orig")];
     if let Some(dir) = std::env::current_exe()
@@ -879,7 +944,7 @@ fn wav_file(samples: &[i16]) -> Vec<u8> {
 
 /// The renderer's picture of `scene` in the chosen view, at 2× (side by side twice as wide), tilted
 /// by `RC_TILT=x,y` (-1..1).
-#[cfg(feature = "window")]
+#[cfg(all(feature = "window", not(target_os = "horizon")))]
 fn render_shot(
     offscreen: &mut Option<rc_platform::offscreen::Offscreen>,
     scene: &rc_hw::scene::Scene,
@@ -921,7 +986,7 @@ fn render_shot(
     std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))
 }
 
-#[cfg(not(feature = "window"))]
+#[cfg(any(not(feature = "window"), target_os = "horizon"))]
 fn render_shot(
     _: &mut Option<()>,
     _: &rc_hw::scene::Scene,
@@ -1005,7 +1070,15 @@ impl SaveFile {
     fn open(dir: &Path, stem: &str) -> Result<(SaveFile, Option<Vec<u8>>), String> {
         let json = dir.join(format!("{stem}.json"));
         let mut extra = vbwlsave::json::Extra::default();
-        let loaded = match std::fs::read_to_string(&json) {
+        // A save renamed only half way (`replace`) is still whole beside it.
+        let read = std::fs::read_to_string(&json).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                std::fs::read_to_string(json.with_extension("json.tmp")).map_err(|_| e)
+            } else {
+                Err(e)
+            }
+        });
+        let loaded = match read {
             Ok(text) => {
                 let (save, e) = vbwlsave::json::from_json(&text).map_err(|e| {
                     format!(
@@ -1058,10 +1131,22 @@ impl SaveFile {
         }
         // Written beside and renamed, so a crash never leaves half a save.
         let tmp = self.json.with_extension("json.tmp");
-        let ok = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.json));
+        let ok = std::fs::write(&tmp, text).and_then(|()| replace(&tmp, &self.json));
         if let Err(e) = ok {
             eprintln!("save: {}: {e}", self.json.display());
         }
+    }
+}
+
+/// `tmp` renamed to `dest`, replacing it. The Switch's SD card refuses to rename onto a file that
+/// exists: there the old one goes first (a save cut off between the two is read from `tmp`).
+fn replace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    match std::fs::rename(tmp, dest) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(dest)?;
+            std::fs::rename(tmp, dest)
+        }
+        r => r,
     }
 }
 
@@ -1197,6 +1282,25 @@ pub fn main() -> ExitCode {
         Err(e) => {
             eprintln!("vbwarioland: {e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// The Switch: libnx's start calls `main` of the program linked from this library
+/// (`tools/build-switch`).
+#[cfg(target_os = "horizon")]
+#[allow(unsafe_code)] // the name libnx calls
+#[unsafe(export_name = "main")]
+pub extern "C" fn switch_main(
+    _argc: std::ffi::c_int,
+    _argv: *mut *mut std::ffi::c_char,
+) -> std::ffi::c_int {
+    rc_platform::horizon::start();
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("vbwarioland: {e}");
+            1
         }
     }
 }

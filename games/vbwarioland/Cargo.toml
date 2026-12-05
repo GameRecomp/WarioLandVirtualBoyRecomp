@@ -17,6 +17,9 @@ sdl-static = ["window", "rc-platform/sdl-static", "exe-info"]
 # A Windows program's icon (the program's own icon code, run by the build script) and version
 # information; nothing on other systems.
 exe-info = []
+# The Switch program's icon (the same icon as a 256 x 256 JPEG for tools/build-switch); nothing on
+# other systems.
+nro-info = ["dep:jpeg-encoder"]
 
 # The shell as a library (tools/build-android builds it as a cdylib, `libmain.so`) and a program.
 [lib]
@@ -49,3 +52,7 @@ vbwarioland-save = { path = "../vbwarioland-save" }
 # Not the workspace's lints: `SDL_main` (Android) needs `no_mangle`, which `forbid` would refuse.
 [lints.rust]
 unsafe_code = "deny"
+
+# Only for nro-info: the Switch icon's JPEG.
+[build-dependencies]
+jpeg-encoder = { version = "0.6", optional = true }
