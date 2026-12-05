@@ -9,6 +9,8 @@ use rc_manifest::{Catalog, ColorPackEntry};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod licenses;
+
 /// The manifests built in, for a converter run outside a checkout.
 const BUILT_IN: &[(&str, &str)] = &[(
     include_str!("../../../../games/vbwarioland/game.toml"),
@@ -38,8 +40,12 @@ USAGE:
                                        (x86_64-sysv, x86_64-windows, arm64-apple, arm64-linux,
                                        arm64-windows; default this machine): code-T.bin
     recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE
-                                       a shell built for S (CI) as a template; with the AppImage
-                                       runtime and the icon a Linux template makes AppImages
+                                       a shell built for S (CI) as a template, with LICENSES.txt
+                                       (run in the repository); with the AppImage runtime and the
+                                       icon a Linux template makes AppImages
+    recomp licenses [PACKAGE...] [-o FILE]
+                                       the licences of what the packages (default: vbwarioland)
+                                       are made of, from cargo metadata
     recomp convert ROM (--system S [--templates DIR] | --template FILE)
                    [--colorpack FILE | --no-colorpack] [--no-code] [-o DIR]
                                        a package for S (linux, linux-arm64, windows, windows-arm64,
@@ -428,6 +434,36 @@ fn native(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `recomp licenses`: the licences of what the given packages are made of.
+fn licenses_cmd(args: &[String]) -> Result<(), String> {
+    let (mut packages, mut out) = (Vec::new(), None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--out" => out = Some(it.next().cloned().ok_or("-o needs a file")?),
+            s if s.starts_with('-') => return Err(format!("licenses: {s}?\n{USAGE}")),
+            p => packages.push(p.to_string()),
+        }
+    }
+    if packages.is_empty() {
+        packages.push("vbwarioland".into());
+    }
+    let roots: Vec<&str> = packages.iter().map(String::as_str).collect();
+    let text = licenses::text(&roots)?;
+    match out {
+        Some(o) => {
+            std::fs::write(&o, &text).map_err(|e| format!("{o}: {e}"))?;
+            println!(
+                "{o}: the licences of {}, {} KiB",
+                roots.join(", "),
+                text.len() / 1024
+            );
+        }
+        None => print!("{text}"),
+    }
+    Ok(())
+}
+
 /// `recomp template`: a shell built for a system as a template zip (CI's release workflow).
 fn template_cmd(args: &[String]) -> Result<(), String> {
     let (mut system, mut shell, mut runtime, mut icon, mut out) = (None, None, None, None, None);
@@ -468,7 +504,10 @@ fn template_cmd(args: &[String]) -> Result<(), String> {
             .collect(),
         _ => Vec::new(),
     };
-    let zip = rc_convert::make_template(&system, &name, &shell, parts, &icons)?;
+    // The licences of what the shell is made of go with it (run in the repository).
+    let licenses = licenses::text(&["vbwarioland"])?;
+    let zip =
+        rc_convert::make_template(&system, &name, &shell, parts, &icons, licenses.as_bytes())?;
     std::fs::write(&out, zip).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("{}", out.display());
     Ok(())
@@ -600,6 +639,7 @@ fn main() -> ExitCode {
         Some("seeds") => seeds(&args[1..]),
         Some("convert") => convert(&args[1..]),
         Some("template") => template_cmd(&args[1..]),
+        Some("licenses") => licenses_cmd(&args[1..]),
         Some("native") => native(&args[1..]),
         Some("disasm") if (3..=4).contains(&args.len()) => disasm(&args[1], &args[2], args.get(3)),
         _ => {

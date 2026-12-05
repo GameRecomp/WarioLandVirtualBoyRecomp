@@ -2,7 +2,7 @@
 
 The browser site (docs/PLAN.md, M8): one start page for every system, as WarioLand3Recomp's, and the
 player. `tools/build-web SITE [TEMPLATES]` puts these files, the player module (`pkg/`, from
-`games/vbwarioland-web` through wasm-bindgen), the converter module (`rc_web.wasm`), `platforms.json` and the
+`games/vbwarioland-web` through wasm-bindgen), the converter module (`rc_web.wasm`), their licences (`LICENSES.txt`), `platforms.json` and the
 templates of every system offered into a site; `.github/workflows/pages.yml` builds the templates from the
 same commit (`templates.yml`) and publishes it.
 

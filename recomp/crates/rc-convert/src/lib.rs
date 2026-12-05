@@ -73,7 +73,12 @@ const APPIMAGE_RUNTIME: &str = "appimage/runtime";
 /// The marker every template has in its `data/`, naming its system.
 const SYSTEM_FILE: &str = "system";
 
-/// A template: the shell `shell_name` (its bytes) for `system`. With `appimage` (Linux) the
+/// The licences of what the shell is made of, in every template and so in every package
+/// (`recomp licenses`).
+pub const LICENSES_NAME: &str = "LICENSES.txt";
+
+/// A template: the shell `shell_name` (its bytes) for `system`, with `licenses` (as
+/// [`LICENSES_NAME`] beside the program, in the app bundle, or in the APK's assets). With `appimage` (Linux) the
 /// package becomes an AppImage; an Android shell is an APK already (`tools/build-android`); an
 /// iOS shell is the program, put into an app. `icons`: the iOS app's PNGs ([`IOS_ICON_SIZES`]),
 /// or for macOS the bundle's `.icns`.
@@ -83,6 +88,7 @@ pub fn make_template(
     shell: &[u8],
     appimage: Option<AppImageParts<'_>>,
     icons: &[(String, Vec<u8>)],
+    licenses: &[u8],
 ) -> Result<Vec<u8>, Error> {
     check_enabled(system)?;
     if !SYSTEMS.contains(&system) {
@@ -106,7 +112,11 @@ pub fn make_template(
                 z.file(&e.name, e.mode, &e.data).map_err(io)?;
             }
         }
-        z.dir("assets/").map_err(io)?;
+        if !entries.iter().any(|e| e.name == "assets/") {
+            z.dir("assets/").map_err(io)?;
+        }
+        z.file(&format!("assets/{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         return finish_data(z, "assets/", system);
     }
     let root = format!("{STEM}/");
@@ -129,6 +139,8 @@ pub fn make_template(
             .map_err(io)?;
         z.file(&format!("{root}{id}.svg"), 0o644, a.icon_svg)
             .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
     } else if system == "ios" {
         let app = format!("Payload/{STEM}.app/");
         z.dir("Payload/").map_err(io)?;
@@ -144,6 +156,8 @@ pub fn make_template(
         for (name, png) in icons {
             z.file(&format!("{app}{name}"), 0o644, png).map_err(io)?;
         }
+        z.file(&format!("{app}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         return finish_data(z, &app, system);
     } else if system == "macos" {
         let app = format!("{STEM}.app/");
@@ -156,11 +170,14 @@ pub fn make_template(
             info_plist(shell_name, icns.map(|(n, _)| n.as_str())).as_bytes(),
         )
         .map_err(io)?;
+        let resources = format!("{app}Contents/Resources/");
+        z.dir(&resources).map_err(io)?;
         if let Some((name, bytes)) = icns {
-            z.dir(&format!("{app}Contents/Resources/")).map_err(io)?;
-            z.file(&format!("{app}Contents/Resources/{name}"), 0o644, bytes)
+            z.file(&format!("{resources}{name}"), 0o644, bytes)
                 .map_err(io)?;
         }
+        z.file(&format!("{resources}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         let macos = format!("{app}Contents/MacOS/");
         z.dir(&macos).map_err(io)?;
         z.file(&format!("{macos}{shell_name}"), 0o755, shell)
@@ -169,6 +186,8 @@ pub fn make_template(
     } else {
         z.dir(&root).map_err(io)?;
         z.file(&format!("{root}{shell_name}"), 0o755, shell)
+            .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
             .map_err(io)?;
     }
     finish_data(z, &root, system)
@@ -485,7 +504,15 @@ mod tests {
 
     #[test]
     fn zip_packages_hold_the_shell_the_dump_and_the_pack() {
-        let tpl = make_template("linux", "vbwarioland", b"#!shell", None, &[]).unwrap();
+        let tpl = make_template(
+            "linux",
+            "vbwarioland",
+            b"#!shell",
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
         let t = template(&tpl).unwrap();
         assert_eq!(t.system, "linux");
         let pkg = package(
@@ -499,6 +526,13 @@ mod tests {
         assert!(n.contains(&"VBWarioLand/vbwarioland".to_string()));
         assert!(n.contains(&"VBWarioLand/data/VBWarioLand.vb".to_string()));
         assert!(n.contains(&"VBWarioLand/data/pack.vbcp".to_string()));
+        // The licences go with the program.
+        let lic = zip::read_stored(&pkg)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.name == "VBWarioLand/LICENSES.txt")
+            .expect("LICENSES.txt in the package");
+        assert_eq!(&lic.data[..], b"the licences");
         assert!(n.contains(&"VBWarioLand/data/code-x86_64-sysv.bin".to_string()));
         assert!(!n.iter().any(|x| x.ends_with("data/system")));
         let e = zip::read_stored(&pkg).unwrap();
@@ -515,7 +549,7 @@ mod tests {
         // platforms.json: their code stays, but no template or package is made for them.
         for sys in ["macos", "ios"] {
             assert!(!enabled(sys));
-            assert!(make_template(sys, "vbwarioland", b"prog", None, &[]).is_err());
+            assert!(make_template(sys, "vbwarioland", b"prog", None, &[], b"").is_err());
         }
         assert!(enabled("linux") && enabled("android"));
     }
@@ -526,7 +560,7 @@ mod tests {
             runtime: b"RUNTIME!",
             icon_svg: b"<svg/>",
         };
-        let t = make_template("linux", "vbwarioland", b"prog", Some(parts), &[]).unwrap();
+        let t = make_template("linux", "vbwarioland", b"prog", Some(parts), &[], b"").unwrap();
         let tt = template(&t).unwrap();
         assert!(tt.appimage);
         let img = package(&tt, b"ROM", None, &[]).unwrap();
@@ -544,7 +578,7 @@ mod tests {
             .unwrap();
         z.file("lib/arm64-v8a/libmain.so", 0o644, b"ELF").unwrap();
         let shell = z.finish().unwrap();
-        let t = make_template("android", "", &shell, None, &[]).unwrap();
+        let t = make_template("android", "", &shell, None, &[], b"").unwrap();
         let tt = template(&t).unwrap();
         assert!(tt.apk);
         let apk = package(&tt, b"ROM", Some(("pack.vbcp", b"c")), &[]).unwrap();

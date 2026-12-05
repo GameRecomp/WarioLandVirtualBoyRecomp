@@ -27,5 +27,7 @@ cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/rc_web.wasm" "$s
 mkdir -p "$site/templates"
 if [ -n "$templates" ]; then cp "$templates"/template-*.zip "$site/templates/" 2>/dev/null || true; fi
 cp platforms.json "$site/"
+# The licences of what the two modules are made of (linked from the page).
+cargo run --quiet --release -p rc-cli -- licenses rc-web vbwarioland-web -o "$site/LICENSES.txt" > /dev/null
 cp tools/icons/vbwarioland.svg "$site/icon.svg"
 echo "build-web: $site"

@@ -93,6 +93,7 @@ converter per desktop system with all of them:
 RC_NO_GENERATED=1 CARGO_TARGET_DIR=target/template cargo build --profile dist -p vbwarioland --features sdl-static
 target/release/recomp template --system linux --shell target/template/dist/vbwarioland \
     --appimage-runtime runtime-x86_64 --icon tools/icons/vbwarioland.svg -o template-linux.zip
+target/release/recomp licenses -o LICENSES.txt   # what template puts into every package (cargo metadata)
 target/release/recomp convert orig/*.vb --template template-linux.zip -o out   # out/VBWarioLand-linux.AppImage
 tools/build-android shell.apk                  # Android SDK, NDK, JDK, CMake (ANDROID_HOME, ANDROID_NDK_HOME)
 target/release/recomp template --system android --shell shell.apk -o template-android.zip

@@ -23,6 +23,8 @@ rc-convert.workspace = true
 # The icon, drawn for the templates (no SDL: the workspace takes rc-platform without features).
 rc-platform.workspace = true
 rc-emit-native.workspace = true
+# `recomp licenses`: cargo metadata read.
+serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -289,6 +289,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the
       release workflow; the writers come from WarioLand3Recomp
+- [x] Licences in every package and on the page: `recomp licenses` collects, from `cargo metadata`, the
+      licence texts of every crate the given packages link (their normal dependencies, and a library's
+      source a build script compiles in, so SDL3 through sdl3-src), each text once with the crates that
+      use it, after the project's MIT licence; `recomp template` puts them as `LICENSES.txt` into every
+      template (beside the program, in the app bundles, in the APK's assets); `tools/build-web` writes
+      the two modules' licences for the page, which links them. As WarioLand3Recomp's
 - [x] Android's launcher icon: an adaptive icon in android/res (the SVG's shapes as vector drawables, the
       drawing inside the safe circle), compiled by aapt2 in tools/build-android; `aapt2 dump badging`
       names it. **Untested on a device**
