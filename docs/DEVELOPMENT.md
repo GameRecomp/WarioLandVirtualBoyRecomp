@@ -205,7 +205,11 @@ chip while their notes sound, and `rc_platform::music` plays them with a SoundFo
 first `.sf2` in `music/` of the user directory, else the one built in (GeneralUser GS cut to seven
 instruments by WarioLand3Recomp). The instrument comes from the note: a bass below the G under middle C,
 else by the wave's harmonics (soft: flute, hollow: clarinet, bright: a square lead). Channel 5 (sweep and
-modulation, the effects) and the noise stay the chip's. The frames are the same either way (the recorded
+modulation, the effects) and the noise stay the chip's. To tune it by ear, `music/instruments.toml` in the user directory
+replaces the map (as WarioLand3Recomp's): `bass_below = 55` (a MIDI key), patches `bass`, `soft`, `hollow`,
+`bright` as `{ program = 1-128, volume = 0-127 }` (General MIDI's numbers; what is left out keeps the
+default), and `[waves]` with a patch per game wave by its id in hexadecimal, as `RC_MUSIC_LOG` prints it
+(`(wave 39fa8fd2)`); a wrong file is reported and the built-in map plays. The frames are the same either way (the recorded
 session's hashes); the browser's settings have it too.
 
 **The menu** (F1, Back and Start on a gamepad, Start and Select on the touch buttons or their menu button

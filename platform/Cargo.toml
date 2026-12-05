@@ -11,7 +11,7 @@ publish.workspace = true
 [features]
 default = ["sdl", "music"]
 # Music by instruments (rc_platform::music): a SoundFont synthesizer and the SoundFont built in.
-music = ["dep:rustysynth"]
+music = ["dep:rustysynth", "dep:toml"]
 # The SDL3 window. Without it only the null backend exists (CI's wasm check, headless tools).
 sdl = ["dep:sdl3-sys", "dep:wgpu", "dep:raw-window-handle", "dep:pollster"]
 # SDL3 built from its source and linked statically (CI, the shell templates): nothing to install
@@ -22,6 +22,7 @@ sdl-static = ["sdl", "sdl3-sys/build-from-source-static"]
 rc-hw.workspace = true
 rc-render.workspace = true
 rustysynth = { version = "1.3", optional = true }
+toml = { workspace = true, optional = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sdl3-sys = { workspace = true, optional = true }

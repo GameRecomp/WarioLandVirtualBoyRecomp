@@ -316,8 +316,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (`rc_hw::music`: notes, bends, envelope, from the four plain wave channels; muted on the chip while
       they sound), `rc_platform::music` (`rustysynth`, the built-in GeneralUser GS subset or the player's
       `.sf2`), in the window and the browser; over the recorded session 672 notes and 506 bends, about as
-      loud as the chip's channels, the frames unchanged. **Not tuned by ear**: the instrument map is by
-      harmonics alone
+      loud as the chip's channels, the frames unchanged. The built-in map goes by harmonics alone; to tune
+      it by ear, `music/instruments.toml` replaces it (patches by timbre, the bass's key, and by each
+      game wave's id from `RC_MUSIC_LOG`), as WarioLand3Recomp's. **Not tuned by ear here**
 - [x] Developer lines in the menu (`developer`, off), as WarioLand3Recomp's developer page: SET COINS and
       SET LIVES in the game being played (WRAM and the file in the save, `vbwlsave::live_edit`; an
       in-game test sees the game keep them and save them), in the window and the browser

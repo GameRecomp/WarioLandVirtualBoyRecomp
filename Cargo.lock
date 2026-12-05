@@ -1153,6 +1153,7 @@ dependencies = [
  "rc-render",
  "rustysynth",
  "sdl3-sys",
+ "toml",
  "wgpu",
 ]
 

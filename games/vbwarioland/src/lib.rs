@@ -593,7 +593,12 @@ fn run() -> Result<(), String> {
             let notes = machine.vsu.take_music();
             if music_log {
                 for (at, e) in &notes {
-                    eprintln!("music frame {frame} sample {at}: {e:?}");
+                    // The wave's id in hexadecimal, as music/instruments.toml names it.
+                    let id = match e {
+                        rc_hw::music::Event::On { wave, .. } => format!(" (wave {wave:08x})"),
+                        _ => String::new(),
+                    };
+                    eprintln!("music frame {frame} sample {at}: {e:?}{id}");
                 }
             }
             i.notes(&notes);

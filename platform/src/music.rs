@@ -45,19 +45,127 @@ const fn patch(program_1: u8, volume: u8) -> Patch {
     }
 }
 
-/// Below this key a wave channel plays a bass (the G below middle C).
-pub const BASS_BELOW: f32 = 55.0;
+/// The map that takes the built-in one's place, in `music/` of the user directory: to tune the
+/// instruments by ear (as WarioLand3Recomp's `instruments.toml`).
+pub const MAP_FILE: &str = "instruments.toml";
 
-/// The instrument for a note: a bass low, else by the wave's timbre. The programs are among the
-/// built-in SoundFont's.
-pub fn patch_for(timbre: Timbre, key: f32) -> Patch {
-    if key < BASS_BELOW {
-        return patch(34, 110); // Electric Bass (finger)
+/// Which instrument plays a note: a bass low, else by the wave's timbre, or by the wave itself.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Map {
+    /// Below this key a wave channel plays [`Map::bass`].
+    pub bass_below: f32,
+    pub bass: Patch,
+    pub soft: Patch,
+    pub hollow: Patch,
+    pub bright: Patch,
+    /// By the wave's id ([`rc_hw::music::wave_id`], as `RC_MUSIC_LOG` prints it): before all else.
+    pub waves: std::collections::HashMap<u32, Patch>,
+}
+
+impl Default for Map {
+    /// The built-in map (its programs are among the built-in SoundFont's): below the G under
+    /// middle C a bass; a soft wave a flute, a hollow one a clarinet, a bright one a square lead.
+    fn default() -> Map {
+        Map {
+            bass_below: 55.0,
+            bass: patch(34, 110),   // Electric Bass (finger)
+            soft: patch(74, 105),   // Flute
+            hollow: patch(72, 100), // Clarinet
+            bright: patch(81, 85),  // Lead 1 (square)
+            waves: Default::default(),
+        }
     }
-    match timbre {
-        Timbre::Soft => patch(74, 105),   // Flute
-        Timbre::Hollow => patch(72, 100), // Clarinet
-        Timbre::Bright => patch(81, 85),  // Lead 1 (square)
+}
+
+impl Map {
+    /// The instrument for a note of `wave` (its id and timbre) at `key`.
+    pub fn patch(&self, wave: u32, timbre: Timbre, key: f32) -> Patch {
+        if let Some(p) = self.waves.get(&wave) {
+            return *p;
+        }
+        if key < self.bass_below {
+            return self.bass;
+        }
+        match timbre {
+            Timbre::Soft => self.soft,
+            Timbre::Hollow => self.hollow,
+            Timbre::Bright => self.bright,
+        }
+    }
+
+    /// A map file over the defaults: `bass_below`, the patches `bass`, `soft`, `hollow`,
+    /// `bright` as `{ program = 1-128, volume = 0-127 }` (the General MIDI list's numbers), and
+    /// `[waves]` with patches by the wave's id in hexadecimal. What it leaves out keeps the
+    /// default.
+    pub fn parse(text: &str) -> Result<Map, String> {
+        let v: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
+        let mut m = Map::default();
+        let patch_of = |name: &str, t: &toml::Value, d: Patch| -> Result<Patch, String> {
+            let t = t
+                .as_table()
+                .ok_or(format!("{name}: {{ program, volume }}"))?;
+            let num = |k: &str, lo: i64, hi: i64, default: i64| -> Result<i64, String> {
+                match t.get(k) {
+                    None => Ok(default),
+                    Some(x) => x
+                        .as_integer()
+                        .filter(|n| (lo..=hi).contains(n))
+                        .ok_or(format!("{name}.{k}: {lo} to {hi}")),
+                }
+            };
+            Ok(Patch {
+                program: (num("program", 1, 128, i64::from(d.program) + 1)? - 1) as u8,
+                volume: num("volume", 0, 127, i64::from(d.volume))? as u8,
+            })
+        };
+        for (k, val) in &v {
+            match k.as_str() {
+                "bass_below" => {
+                    m.bass_below = val
+                        .as_integer()
+                        .map(|n| n as f32)
+                        .or(val.as_float().map(|f| f as f32))
+                        .ok_or("bass_below: a MIDI key")?;
+                }
+                "bass" => m.bass = patch_of(k, val, m.bass)?,
+                "soft" => m.soft = patch_of(k, val, m.soft)?,
+                "hollow" => m.hollow = patch_of(k, val, m.hollow)?,
+                "bright" => m.bright = patch_of(k, val, m.bright)?,
+                "waves" => {
+                    let t = val.as_table().ok_or("[waves]: wave ids and patches")?;
+                    for (id, p) in t {
+                        let n = u32::from_str_radix(id.trim_start_matches("0x"), 16)
+                            .map_err(|_| format!("waves: {id} is no hexadecimal id"))?;
+                        m.waves.insert(n, patch_of(id, p, m.soft)?);
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "{k}: unknown (bass_below, bass, soft, hollow, bright, waves)"
+                    ))
+                }
+            }
+        }
+        Ok(m)
+    }
+
+    /// `music/instruments.toml` of `user`, else the built-in map; what is wrong in the file is
+    /// reported and the built-in map taken.
+    pub fn load(user: &Path) -> Map {
+        let f = user.join(DIR).join(MAP_FILE);
+        match std::fs::read_to_string(&f) {
+            Ok(text) => match Map::parse(&text) {
+                Ok(m) => {
+                    eprintln!("music: {}", f.display());
+                    m
+                }
+                Err(e) => {
+                    eprintln!("{}: {e} (the built-in map plays)", f.display());
+                    Map::default()
+                }
+            },
+            Err(_) => Map::default(),
+        }
     }
 }
 
@@ -92,6 +200,7 @@ fn controller(loudness: f32) -> u8 {
 pub struct Instruments {
     synth: rustysynth::Synthesizer,
     voices: [Voice; CHANNELS],
+    pub map: Map,
     queue: Vec<(usize, Event)>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -122,22 +231,26 @@ impl Instruments {
         Ok(Instruments {
             synth,
             voices: Default::default(),
+            map: Map::default(),
             queue: Vec::new(),
             left: Vec::new(),
             right: Vec::new(),
         })
     }
 
-    /// The player's SoundFont in `user`'s `music/`, else the built-in one.
+    /// The player's SoundFont in `user`'s `music/`, else the built-in one, and the map there
+    /// ([`Map::load`]).
     pub fn load(user: &Path) -> Result<Instruments, String> {
-        match find_soundfont(user) {
+        let mut i = match find_soundfont(user) {
             Some(p) => {
                 let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 eprintln!("music: {}", p.display());
-                Instruments::new(&bytes)
+                Instruments::new(&bytes)?
             }
-            None => Instruments::new(builtin_soundfont()),
-        }
+            None => Instruments::new(builtin_soundfont())?,
+        };
+        i.map = Map::load(user);
+        Ok(i)
     }
 
     /// The loudness of an envelope level.
@@ -154,12 +267,13 @@ impl Instruments {
                 volume,
                 pan: (l, r),
                 timbre,
+                wave,
             } => {
                 let v = &mut self.voices[usize::from(ch)];
                 if let Some(k) = v.key.take() {
                     out.push([0x80 | ch, k, 0]);
                 }
-                let p = patch_for(timbre, key);
+                let p = self.map.patch(wave, timbre, key);
                 if v.patch != Some(p) {
                     v.patch = Some(p);
                     out.push([0xc0 | ch, p.program, 0]);
@@ -264,6 +378,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_map_file_over_the_built_in_map() {
+        let m = Map::parse(
+            "bass_below = 48\nsoft = { program = 49, volume = 90 }\n[waves]\nab12cd34 = { program = 20 }\n",
+        )
+        .unwrap();
+        assert_eq!(m.bass_below, 48.0);
+        assert_eq!(
+            m.soft,
+            Patch {
+                program: 48,
+                volume: 90
+            }
+        );
+        assert_eq!(m.hollow, Map::default().hollow, "left out: the default");
+        assert_eq!(
+            m.patch(0xab12_cd34, Timbre::Bright, 30.0).program,
+            19,
+            "a wave's own first"
+        );
+        assert_eq!(m.patch(1, Timbre::Soft, 50.0), m.soft);
+        assert_eq!(m.patch(1, Timbre::Soft, 40.0), m.bass);
+        let v = Map::parse("bright = { volume = 60 }").unwrap();
+        assert_eq!(
+            v.bright.program,
+            Map::default().bright.program,
+            "program left out: kept"
+        );
+        assert_eq!(v.bright.volume, 60);
+        assert!(Map::parse("loud = 3").is_err());
+        assert!(Map::parse("soft = { program = 200 }").is_err());
+    }
+
+    #[test]
     fn a_note_sounds_and_stops() {
         let mut ins = Instruments::new(builtin_soundfont()).unwrap();
         let mut quiet = vec![0i16; 2 * 4000];
@@ -277,6 +424,7 @@ mod tests {
                 volume: 15,
                 pan: (15, 15),
                 timbre: Timbre::Soft,
+                wave: 0,
             },
         )]);
         let mut played = vec![0i16; 2 * 8000];
@@ -302,6 +450,7 @@ mod tests {
                     volume: 15,
                     pan: (15, 15),
                     timbre: t,
+                    wave: 0,
                 },
             )]);
             let mut s = vec![0i16; 2 * 8000];
@@ -334,6 +483,7 @@ mod measure {
                     volume: 15,
                     pan: (15, 15),
                     timbre: t,
+                    wave: 0,
                 },
             )]);
             let mut s = vec![0i16; 2 * 20000];

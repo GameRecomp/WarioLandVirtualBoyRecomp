@@ -36,6 +36,8 @@ pub enum Event {
         volume: u8,
         pan: (u8, u8),
         timbre: Timbre,
+        /// The wave's id ([`wave_id`]), for an instrument map that names the game's waves.
+        wave: u32,
     },
     /// The envelope moved.
     Volume {
@@ -56,6 +58,13 @@ pub enum Event {
 pub fn key_of(f: u16) -> f32 {
     let hz = 5_000_000.0 / ((2048.0 - f32::from(f & 0x7ff)) * 32.0);
     69.0 + 12.0 * (hz / 440.0).log2()
+}
+
+/// A wave's id: FNV-1a over its 32 samples (`RC_MUSIC_LOG` prints it in hexadecimal).
+pub fn wave_id(wave: &[u8; 32]) -> u32 {
+    wave.iter().fold(0x811c_9dc5u32, |h, &s| {
+        (h ^ u32::from(s)).wrapping_mul(0x0100_0193)
+    })
 }
 
 /// The timbre of a wave: its harmonics' strength against the fundamental's.
@@ -160,6 +169,7 @@ impl Decoder {
                 volume: now.volume,
                 pan: now.pan,
                 timbre: timbre_of(&now.wave.unwrap_or([0; 32])),
+                wave: wave_id(&now.wave.unwrap_or([0; 32])),
             },
         ));
         true
