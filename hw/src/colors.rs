@@ -34,6 +34,9 @@ pub struct Colors {
     by_place: HashMap<(u32, u16), u16>,
     by_palette: HashMap<(u32, u8), u16>,
     by_world: HashMap<(u32, u8), u16>,
+    /// A key the pack paints only in contexts: the colour set most of its contexts have, for
+    /// places the pack's captures did not see (the game draws a screen at other places).
+    elsewhere: HashMap<u32, u16>,
     /// Keys that have context sets, and per character whether its key is one of them.
     with_sets: std::collections::HashSet<u32>,
     has_sets: Vec<bool>,
@@ -103,20 +106,43 @@ impl Colors {
                 rgb,
             }
         };
+        // Per key without colours of its own: how often each painting occurs (by content), and
+        // the first set with it.
+        let mut votes: HashMap<u32, HashMap<u64, (u32, u16)>> = HashMap::new();
         for (kind, list) in [(0, &ctx.cells), (1, &ctx.palettes), (2, &ctx.layers)] {
             for e in list.iter() {
                 if c.sets.len() >= MAX_SETS {
                     break;
                 }
-                c.sets.push(painted(&e.colors));
-                let id = c.sets.len() as u16;
+                let p = painted(&e.colors);
+                let id = c.sets.len() as u16 + 1;
                 let key = e.colors.key;
+                if !c.pack.contains_key(&key) {
+                    let content = p.rgb.iter().fold(p.mask, |h, &b| {
+                        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+                    });
+                    let v = votes
+                        .entry(key)
+                        .or_default()
+                        .entry(content)
+                        .or_insert((0, id));
+                    v.0 += 1;
+                }
+                c.sets.push(p);
                 c.with_sets.insert(key);
                 match kind {
                     0 => c.by_place.insert((key, e.context as u16), id),
                     1 => c.by_palette.insert((key, e.context as u8), id),
                     _ => c.by_world.insert((key, e.context as u8), id),
                 };
+            }
+        }
+        for (key, v) in votes {
+            if let Some(&(_, id)) = v
+                .values()
+                .max_by_key(|&&(n, id)| (n, std::cmp::Reverse(id)))
+            {
+                c.elsewhere.insert(key, id);
             }
         }
         // Step 4: the characters' markers and their shared tiles.
@@ -163,7 +189,8 @@ impl Colors {
 
     /// The colour set for character `ch` drawn at `place` (a BG map cell: map << 12 | cell; none
     /// for objects) with `palette` (0–3) in world `world`: the most specific the pack has (place,
-    /// then palette, then world), 0 for the tile's own colours.
+    /// then palette, then world; a tile painted only in contexts, its most common colours
+    /// elsewhere), 0 for the tile's own colours.
     pub fn context(&self, ch: u16, place: Option<u16>, palette: u8, world: u8) -> u16 {
         let ch = usize::from(ch & 0x7ff);
         if !self.has_sets.get(ch).copied().unwrap_or(false) {
@@ -174,6 +201,7 @@ impl Colors {
             .and_then(|p| self.by_place.get(&(key, p)))
             .or_else(|| self.by_palette.get(&(key, palette)))
             .or_else(|| self.by_world.get(&(key, world)))
+            .or_else(|| self.elsewhere.get(&key))
             .copied()
             .unwrap_or(0)
     }
