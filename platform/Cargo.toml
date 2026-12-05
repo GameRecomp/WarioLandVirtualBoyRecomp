@@ -24,11 +24,16 @@ rc-render.workspace = true
 rustysynth = { version = "1.3", optional = true }
 toml = { workspace = true, optional = true }
 
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
+[target.'cfg(not(any(target_family = "wasm", target_os = "horizon")))'.dependencies]
 sdl3-sys = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 raw-window-handle = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
+
+# The Nintendo Switch: SDL3 is built with devkitPro's toolchain and linked by tools/build-switch;
+# no wgpu there (SDL's renderer draws, rc_platform::screen).
+[target.'cfg(target_os = "horizon")'.dependencies]
+sdl3-sys = { workspace = true, optional = true, features = ["no-link"] }
 
 # SDL is called through its C API, and wgpu's surface is made from SDL's raw window handles (each
 # block with a `// SAFETY:` comment).

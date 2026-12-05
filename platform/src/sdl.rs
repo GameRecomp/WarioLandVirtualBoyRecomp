@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 //! The SDL3 window: SDL for input and output (events, keyboard, gamepads, the device's gyro and
-//! the gamepads' ones, the mouse), wgpu for the picture on a surface made from SDL's window
-//! (`handles`), drawn by `rc-render`.
+//! the gamepads' ones, the mouse); the picture by [`Screen`] (wgpu on a surface made from SDL's
+//! window, drawn by `rc-render`; on the Switch SDL's renderer).
 //!
 //! Pacing: the surface presents in step with the display (vsync, no tearing), and a game frame
 //! lasts until its 20 ms are up. So on a 60 Hz display a game frame is presented once or twice,
 //! each time with the tilt as it is then: the layers follow the gyro at the display's rate, the
 //! game keeps the Virtual Boy's.
 
-use crate::handles::{self, Handles};
 use crate::menu::{Effect, Menu, Outcome, Press};
+use crate::screen::Screen;
 use crate::settings::Settings;
 use crate::tilt::Tilt;
 use crate::touch::Touch;
@@ -17,7 +17,7 @@ use crate::{
     keypad, Button, Host, Input, Options, Scene, TiltSource, View, AUDIO_RATE, FRAME_NANOS,
 };
 use rc_hw::scene::{ViewRect, EYE_H, EYE_W};
-use rc_render::{Camera, Renderer, Target};
+use rc_render::Camera;
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
@@ -25,15 +25,8 @@ use std::time::{Duration, Instant};
 
 pub struct Window {
     window: *mut SDL_Window,
-    handles: Handles,
-    /// Kept to make the surface again (Android takes it away in the background).
-    instance: wgpu::Instance,
-    /// Dropped before the window (Drop).
-    surface: Option<wgpu::Surface<'static>>,
-    config: wgpu::SurfaceConfiguration,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    renderer: Renderer,
+    /// What shows the picture; closed before the window (Drop).
+    screen: Screen,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
     sensors: Vec<*mut SDL_Sensor>,
     /// Null when no audio device could be opened: the game runs silently then.
@@ -64,7 +57,6 @@ pub struct Window {
     /// `RC_WINDOW_SHOT=file.png@N`: what the window shows at frame N (checking the renderer), drawn
     /// again at the window's size into a texture by a renderer of its own.
     shot: Option<(u64, String)>,
-    shot_renderer: Option<Renderer>,
     /// When the current game frame is due to end.
     next: Instant,
     /// The settings as read (the menu changes and saves them), whether the menu and fast
@@ -95,11 +87,26 @@ pub struct Window {
     fps: f32,
 }
 
-fn error(what: &str) -> String {
+pub(crate) fn error(what: &str) -> String {
     // SAFETY: SDL_GetError returns a valid, NUL-terminated string owned by SDL.
     let msg = unsafe { CStr::from_ptr(SDL_GetError()) };
     format!("{what}: {}", msg.to_string_lossy())
 }
+
+/// The face buttons that are the Virtual Boy's A and B: by position, A right (east) and B below
+/// (south), as on its controller. On the Switch SDL's backend reports the pad's own A (the right
+/// button) as the south one and B (the bottom) as the east one: there they are its A and B (as
+/// WarioLand3Recomp found).
+const FACE_A: SDL_GamepadButton = if cfg!(target_os = "horizon") {
+    SDL_GAMEPAD_BUTTON_SOUTH
+} else {
+    SDL_GAMEPAD_BUTTON_EAST
+};
+const FACE_B: SDL_GamepadButton = if cfg!(target_os = "horizon") {
+    SDL_GAMEPAD_BUTTON_EAST
+} else {
+    SDL_GAMEPAD_BUTTON_SOUTH
+};
 
 /// Gamepad buttons by position: A right, B below, as the Virtual Boy's controller has them.
 const BUTTONS: [(SDL_GamepadButton, u16); 10] = [
@@ -107,8 +114,8 @@ const BUTTONS: [(SDL_GamepadButton, u16); 10] = [
     (SDL_GAMEPAD_BUTTON_DPAD_DOWN, keypad::LEFT_DOWN),
     (SDL_GAMEPAD_BUTTON_DPAD_LEFT, keypad::LEFT_LEFT),
     (SDL_GAMEPAD_BUTTON_DPAD_RIGHT, keypad::LEFT_RIGHT),
-    (SDL_GAMEPAD_BUTTON_EAST, keypad::A),
-    (SDL_GAMEPAD_BUTTON_SOUTH, keypad::B),
+    (FACE_A, keypad::A),
+    (FACE_B, keypad::B),
     (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, keypad::L),
     (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, keypad::R),
     (SDL_GAMEPAD_BUTTON_START, keypad::START),
@@ -121,7 +128,7 @@ impl Window {
         let scale = options.scale.max(1) as i32;
         // SAFETY: plain SDL calls in the documented order; every pointer is checked before use
         // and owned by the returned Window, which releases them in Drop.
-        let (window, handles) = unsafe {
+        let window = unsafe {
             // Android's back button as a key (AC_BACK: the menu), not the end of the app.
             if cfg!(target_os = "android") {
                 SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, c"1".as_ptr());
@@ -130,10 +137,10 @@ impl Window {
                 return Err(error("SDL_Init"));
             }
             let mut flags =
-                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | handles::WINDOW_FLAGS;
+                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | crate::screen::WINDOW_FLAGS;
             // Android: always the whole screen (SDL hides the system bars, sticky immersive, only
-            // for a fullscreen window).
-            if options.fullscreen || cfg!(target_os = "android") {
+            // for a fullscreen window); the Switch has nothing else.
+            if options.fullscreen || cfg!(any(target_os = "android", target_os = "horizon")) {
                 flags |= SDL_WINDOW_FULLSCREEN;
             }
             let window = SDL_CreateWindow(
@@ -146,79 +153,13 @@ impl Window {
                 return Err(error("SDL_CreateWindow"));
             }
             set_icon(window);
-            (window, handles::get(window)?)
+            window
         };
-
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        // SAFETY: the handles name SDL's window (and its Metal view), which outlive the surface:
-        // Drop drops the surface first.
-        let surface = unsafe {
-            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                raw_display_handle: Some(handles.display),
-                raw_window_handle: handles.window,
-            })
-        }
-        .map_err(|e| format!("wgpu surface: {e}"))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("no graphics adapter: {e}"))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("vb"),
-            required_limits:
-                wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("wgpu device: {e}"))?;
-        let caps = surface.get_capabilities(&adapter);
-        // A plain (not sRGB) format: the game's colours reach the display as they are.
-        let format = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|f| !f.is_srgb())
-            .or(caps.formats.first().copied())
-            .ok_or("the surface offers no format")?;
-        let (w, h) = pixel_size(window);
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            width: w,
-            height: h,
-            present_mode: if options.vsync {
-                wgpu::PresentMode::Fifo
-            } else {
-                wgpu::PresentMode::AutoNoVsync
-            },
-            desired_maximum_frame_latency: 2,
-            alpha_mode: caps.alpha_modes[0],
-            view_formats: vec![],
-        };
-        surface.configure(&device, &config);
-        let mut renderer = Renderer::new(&device, format);
-        renderer.integer_scale = options.integer_scale;
-        renderer.smooth = options.smooth;
-        renderer.gray = options.palette == crate::Palette::Gray;
-        eprintln!(
-            "graphics: {} ({:?})",
-            adapter.get_info().name,
-            adapter.get_info().backend
-        );
+        let screen = Screen::open(window, options)?;
 
         let mut w = Window {
             window,
-            handles,
-            instance,
-            surface: Some(surface),
-            config,
-            device,
-            queue,
-            renderer,
+            screen,
             gamepads: Vec::new(),
             sensors: Vec::new(),
             audio: open_audio(),
@@ -234,14 +175,14 @@ impl Window {
             keys: scancodes(&options.keys),
             tilt_source: options.tilt,
             vsync: options.vsync,
-            fullscreen: options.fullscreen || cfg!(target_os = "android"),
+            fullscreen: options.fullscreen
+                || cfg!(any(target_os = "android", target_os = "horizon")),
             quit: false,
             frames: 0,
             shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
                 let (path, n) = v.rsplit_once('@')?;
                 Some((n.parse().ok()?, path.to_string()))
             }),
-            shot_renderer: None,
             settings: options.settings.clone().unwrap_or_default(),
             menu_enabled: options.menu,
             fast_forward: options.fast_forward,
@@ -372,12 +313,10 @@ impl Window {
                             x if x == SDL_GAMEPAD_BUTTON_DPAD_DOWN => Some(Press::Down),
                             x if x == SDL_GAMEPAD_BUTTON_DPAD_LEFT => Some(Press::Left),
                             x if x == SDL_GAMEPAD_BUTTON_DPAD_RIGHT => Some(Press::Right),
-                            x if x == SDL_GAMEPAD_BUTTON_EAST || x == SDL_GAMEPAD_BUTTON_START => {
+                            x if x == FACE_A || x == SDL_GAMEPAD_BUTTON_START => {
                                 Some(Press::Confirm)
                             }
-                            x if x == SDL_GAMEPAD_BUTTON_SOUTH || x == SDL_GAMEPAD_BUTTON_BACK => {
-                                Some(Press::Back)
-                            }
+                            x if x == FACE_B || x == SDL_GAMEPAD_BUTTON_BACK => Some(Press::Back),
                             _ => None,
                         };
                         if let Some(p) = press {
@@ -431,14 +370,12 @@ impl Window {
                 } else if ty == SDL_EVENT_DID_ENTER_BACKGROUND {
                     // Android destroys the native window behind the surface: let go of it.
                     if cfg!(target_os = "android") {
-                        self.surface = None;
+                        self.screen.lose();
                     }
                 } else if ty == SDL_EVENT_DID_ENTER_FOREGROUND {
-                    if self.surface.is_none() {
-                        self.remake_surface();
-                    }
+                    self.screen.regain(self.window);
                 } else if ty == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED {
-                    self.reconfigure();
+                    self.screen.resize(self.window);
                 }
             }
         }
@@ -448,7 +385,8 @@ impl Window {
     /// The on-screen buttons and the menu: its button or Start and Select together open and
     /// close it, and while it is open the pad works it (A confirms, B goes back).
     fn touch_menu(&mut self) {
-        let (w, h) = (self.config.width as f32, self.config.height as f32);
+        let (w, h) = self.screen.size();
+        let (w, h) = (w as f32, h as f32);
         let open = self.menu.is_some();
         let Some(t) = &mut self.touch else {
             return;
@@ -474,9 +412,10 @@ impl Window {
         };
         let mut input = Input {
             quit: self.quit,
-            aspect: self
-                .aspect
-                .ratio(Some((self.config.width / columns, self.config.height))),
+            aspect: self.aspect.ratio(Some({
+                let (w, h) = self.screen.size();
+                (w / columns, h)
+            })),
             font: self.font,
             interpolate: self.interpolate,
             ..Input::default()
@@ -553,7 +492,8 @@ impl Window {
             );
         }
         if let Some(t) = &self.touch {
-            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            let (w, h) = self.screen.size();
+            let (w, h) = (w as f32, h as f32);
             input.keys |= t.keys(w, h);
             input.rewind |= t.rewind(w, h);
         }
@@ -565,36 +505,6 @@ impl Window {
         input.edit = self.edit.take();
         input.keys |= keypad::SIGNATURE;
         input
-    }
-
-    /// A new surface for the window as it is now (its native handles may be new), configured as
-    /// before; none when that fails (tried again at the next return to the foreground).
-    fn remake_surface(&mut self) {
-        let made = handles::get(self.window).and_then(|h| {
-            // SAFETY: as in `open`: the handles name SDL's window, which outlives the surface.
-            let s = unsafe {
-                self.instance
-                    .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                        raw_display_handle: Some(h.display),
-                        raw_window_handle: h.window,
-                    })
-            }
-            .map_err(|e| e.to_string())?;
-            Ok((h, s))
-        });
-        match made {
-            Ok((h, s)) => {
-                // The Metal view (Apple) stays the one made at the start.
-                self.handles.display = h.display;
-                self.handles.window = h.window;
-                let (w, hgt) = pixel_size(self.window);
-                self.config.width = w;
-                self.config.height = hgt;
-                s.configure(&self.device, &self.config);
-                self.surface = Some(s);
-            }
-            Err(e) => eprintln!("the surface could not be made again: {e}"),
-        }
     }
 
     /// A press in the menu: changes take effect as far as they can now.
@@ -648,9 +558,8 @@ impl Window {
         self.rumble = s.rumble;
         self.rewind = s.rewind;
         self.show_fps = s.show_fps;
-        self.renderer.integer_scale = s.integer_scale;
-        self.renderer.smooth = s.smooth;
-        self.renderer.gray = s.palette == crate::Palette::Gray;
+        self.screen
+            .set_look(s.integer_scale, s.smooth, s.palette == crate::Palette::Gray);
         match (&self.touch, s.touch) {
             (None, true) => self.touch = Some(Touch::default()),
             (Some(_), false) => self.touch = None,
@@ -658,19 +567,12 @@ impl Window {
         }
         if self.vsync != s.vsync {
             self.vsync = s.vsync;
-            self.config.present_mode = if s.vsync {
-                wgpu::PresentMode::Fifo
-            } else {
-                wgpu::PresentMode::AutoNoVsync
-            };
-            if let Some(surface) = &self.surface {
-                surface.configure(&self.device, &self.config);
-            }
+            self.screen.set_vsync(s.vsync);
         }
         if e == Effect::Window {
             // SAFETY: the window is alive.
             unsafe {
-                let full = s.fullscreen || cfg!(target_os = "android");
+                let full = s.fullscreen || cfg!(any(target_os = "android", target_os = "horizon"));
                 if self.fullscreen != full {
                     self.fullscreen = full;
                     SDL_SetWindowFullscreen(self.window, full);
@@ -728,80 +630,31 @@ impl Window {
         }
     }
 
-    fn reconfigure(&mut self) {
-        let (w, h) = pixel_size(self.window);
-        if (w, h) != (self.config.width, self.config.height) {
-            self.config.width = w;
-            self.config.height = h;
-            if let Some(s) = &self.surface {
-                s.configure(&self.device, &self.config);
-            }
-        }
+    /// The touch buttons as circles over the window (none without a touch screen).
+    fn circles(&self) -> Vec<rc_render::Circle> {
+        let (w, h) = self.screen.size();
+        self.touch.as_ref().map_or(Vec::new(), |t| {
+            t.circles(
+                w as f32,
+                h as f32,
+                self.menu_enabled || self.menu.is_some(),
+                self.menu.is_some(),
+                self.rewind && self.menu.is_none(),
+            )
+        })
     }
 
     /// Draws the prepared frame and presents it; false when nothing could be shown (minimised).
     fn present(&mut self) -> bool {
-        let Some(surface) = &self.surface else {
-            return false;
-        };
-        let texture = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                surface.configure(&self.device, &self.config);
-                return false;
-            }
-            _ => return false,
-        };
-        let view = texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let target = Target {
-            view: &view,
-            width: self.config.width,
-            height: self.config.height,
-        };
         let camera = Camera {
             tilt: self.tilt.get(),
             depth: self.depth,
         };
-        self.renderer.draw(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            &target,
-            self.view,
-            camera,
-        );
-        if let Some(px) = self.overlay() {
-            self.renderer.draw_image(
-                &self.device,
-                &self.queue,
-                &mut encoder,
-                &target,
-                self.view,
-                &px,
-                (crate::menu::W as u32, crate::menu::H as u32),
-            );
-        }
+        let overlay = self.overlay();
         // Over the menu too: on a touch screen the pad works it and the button closes it.
-        if let Some(t) = &self.touch {
-            let circles = t.circles(
-                target.width as f32,
-                target.height as f32,
-                self.menu_enabled || self.menu.is_some(),
-                self.menu.is_some(),
-                self.rewind && self.menu.is_none(),
-            );
-            self.renderer
-                .draw_overlay(&self.queue, &mut encoder, &target, &circles);
-        }
-        self.queue.submit([encoder.finish()]);
-        self.queue.present(texture);
-        true
+        let circles = self.circles();
+        self.screen
+            .present(self.view, camera, overlay.as_deref(), &circles)
     }
 }
 
@@ -857,55 +710,26 @@ impl Window {
         let Some((_, path)) = self.shot.clone() else {
             return;
         };
-        let (w, h) = (self.config.width, self.config.height);
-        let menu = self.overlay();
-        let r = self
-            .shot_renderer
-            .get_or_insert_with(|| Renderer::new(&self.device, crate::offscreen::FORMAT));
-        r.integer_scale = self.renderer.integer_scale;
-        r.smooth = self.renderer.smooth;
-        r.gray = self.renderer.gray;
+        let (w, h) = self.screen.size();
+        let overlay = self.overlay();
         let camera = Camera {
             tilt: self.tilt.get(),
             depth: self.depth,
         };
-        let circles = self.touch.as_ref().map_or(Vec::new(), |t| {
-            t.circles(
-                w as f32,
-                h as f32,
-                self.menu_enabled || self.menu.is_some(),
-                self.menu.is_some(),
-                self.rewind && self.menu.is_none(),
-            )
-        });
-        let image = menu
-            .as_deref()
-            .map(|px| (px, crate::menu::W as u32, crate::menu::H as u32));
-        let px = crate::offscreen::draw_to_pixels(
-            &self.device,
-            &self.queue,
-            r,
-            scene,
-            self.view,
-            camera,
-            &circles,
-            image,
-            w,
-            h,
-        );
+        let circles = self.circles();
+        let px = self
+            .screen
+            .shot(scene, self.view, camera, overlay.as_deref(), &circles);
+        if px.len() != (w * h) as usize {
+            eprintln!("RC_WINDOW_SHOT: not on this system");
+            return;
+        }
         let png = crate::png::encode_rgba(w as usize, h as usize, &px);
         match std::fs::write(&path, png) {
             Ok(()) => eprintln!("RC_WINDOW_SHOT: {path} ({w} x {h})"),
             Err(e) => eprintln!("RC_WINDOW_SHOT: {path}: {e}"),
         }
     }
-}
-
-fn pixel_size(window: *mut SDL_Window) -> (u32, u32) {
-    let (mut w, mut h) = (0, 0);
-    // SAFETY: the window is alive; SDL writes the two ints.
-    unsafe { SDL_GetWindowSizeInPixels(window, &mut w, &mut h) };
-    (w.max(1) as u32, h.max(1) as u32)
 }
 
 /// A stereo stream at the VSU's rate; SDL converts it to the device's.
@@ -1031,8 +855,8 @@ impl Host for Window {
         }
         // The menu is open: the game waits (this frame is shown under it) until it closes.
         if self.menu.is_some() {
-            self.renderer.prepare(&self.device, &self.queue, scene);
-            self.renderer.behind = 0.0;
+            self.screen.prepare(scene);
+            self.screen.set_behind(0.0);
             let shot_now = self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames);
             if shot_now {
                 self.save_shot(scene);
@@ -1059,7 +883,7 @@ impl Host for Window {
             .as_ref()
             .is_some_and(|(n, _)| self.frames + 4 < *n);
         if !to_shot {
-            self.renderer.prepare(&self.device, &self.queue, scene);
+            self.screen.prepare(scene);
         }
         if self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
             self.save_shot(scene);
@@ -1081,18 +905,19 @@ impl Host for Window {
                 return input;
             }
             if self.quit || input.fast_forward {
-                self.renderer.behind = 0.0;
+                self.screen.set_behind(0.0);
                 self.present();
                 return input;
             }
             // Smooth motion: each refresh shows the motion as far as the time has come between
             // the frame before (when this one began: a frame behind) and this one.
-            self.renderer.behind = if self.interpolate && self.vsync {
+            let behind = if self.interpolate && self.vsync {
                 let into = Instant::now().saturating_duration_since(self.next - frame);
                 1.0 - (into.as_secs_f32() / frame.as_secs_f32()).min(1.0)
             } else {
                 0.0
             };
+            self.screen.set_behind(behind);
             let shown = self.present();
             let now = Instant::now();
             if now >= self.next {
@@ -1111,9 +936,9 @@ impl Host for Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        self.surface = None;
+        self.screen.close();
         // SAFETY: everything below was made by SDL in `open` or `events` and is released once;
-        // the surface that used the window and its Metal view is gone.
+        // the screen that used the window is gone.
         unsafe {
             for &(_, p) in &self.gamepads {
                 SDL_CloseGamepad(p);
@@ -1126,9 +951,6 @@ impl Drop for Window {
             }
             if !self.audio.is_null() {
                 SDL_DestroyAudioStream(self.audio);
-            }
-            if !self.handles.metal_view.is_null() {
-                SDL_Metal_DestroyView(self.handles.metal_view);
             }
             SDL_DestroyWindow(self.window);
             SDL_Quit();

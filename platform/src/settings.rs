@@ -197,8 +197,10 @@ impl Default for Settings {
             fast_forward: true,
             menu: true,
             show_fps: false,
-            smooth: true,
-            font: true,
+            // The Nintendo Switch draws the layers with SDL's renderer: the pixels as they are
+            // (smoothing is bilinear there), the game's own digits (no outline font there).
+            smooth: !cfg!(target_os = "horizon"),
+            font: !cfg!(target_os = "horizon"),
             interpolate: true,
             developer: false,
             instruments: true,
