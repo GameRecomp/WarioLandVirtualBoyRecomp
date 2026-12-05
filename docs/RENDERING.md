@@ -304,3 +304,16 @@ frames, their hashes and screenshots stay as they are.
   about a fifth of the pixels the frames differ in (the rest is what really changes: Wario's
   poses, an animated picture), the frame hashes the same; on the title and the file select no object
   moves farther than a pixel, the bats' bob (`games/vbwarioland/tests/motion.rs`).
+
+## The Nintendo Switch
+
+wgpu has no backend for the Switch (its GLES backend is built for Windows, Linux, Android and FreeBSD
+only, and loads EGL dynamically, which homebrew cannot). There `rc_platform::screen` draws the same scene
+with SDL's renderer, on the GPU (OpenGL ES 2 through Mesa): the atlas as a texture (only its rows that
+changed uploaded, as wide as the quads reach), each quad copied to its place (`SDL_RenderTexture`) with
+its parallax, clipped to the picture, smooth motion included (the quad moved and its source rectangle
+scrolled by `behind`, in fractions of a pixel); the 3d view tilts as the GPU's does; anaglyph draws each
+eye into a texture of its own and adds the left one's red to the right one's green and blue. Scaled
+without filtering by default on the Switch (`smooth = false` there; on, bilinear, not OmniScale); black and
+white converts the atlas as it is uploaded. Not there: the outline font (`font = false` there), Cardboard's
+lens correction (side by side without it), `RC_WINDOW_SHOT`.

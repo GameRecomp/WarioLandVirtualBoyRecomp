@@ -55,7 +55,7 @@ out, as CI does.
 | `recomp lift [--trace FILE]... ROM` | the code map as Rust into `generated/<game>/` (never commit it) |
 | `recomp native [--target T] [-o FILE] ROM` | the game's code as a native blob (Cranelift) for T (default this machine) |
 | `recomp template --system S --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE` | a shell built for S as a template (CI) |
-| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`; `platforms.json` lists them): zip, AppImage, one `.exe` (Windows: the code, the dump, the pack and the licences inside) or signed APK, with native code |
+| `recomp convert ROM (--system S [--templates DIR] \| --template FILE) [--colorpack FILE \| --no-colorpack] [-o DIR]` | a package for S (`linux`, `linux-arm64`, `windows`, `windows-arm64`, `macos`, `android`, `ios`, `switch`; `platforms.json` lists them): zip, AppImage, one `.exe` (Windows: the code, the dump, the pack and the licences inside) or signed APK, with native code |
 | `recomp disasm ROM ADDR [COUNT]` | the code at a CPU address (hex), for looking only: never commit, paste or upload it |
 
 `recomp` uses the manifests in `games/` when run in a checkout, else the ones built into it.
@@ -106,6 +106,58 @@ section (no JIT there); both templates are built on GitHub's macOS runners, with
 linked for SDL3 and one minimum system for Rust and SDL3. Checked here: the AppImage runs, the APK builds and
 `apksigner` verifies it (not run on a device); the macOS and iOS packages not yet on a device.
 
+### Nintendo Switch (homebrew)
+
+As WarioLand3Recomp's. The shell is built inside devkitPro's Docker image, pinned by digest (as the templates
+workflow's job `switch` does); `tools/build-switch` fetches and pins the rest: SDL3 release-3.4.18 (commit
+`829a65d7`) with the Switch backend of [neomody77/sdl3-switch](https://github.com/neomody77/sdl3-switch)
+(commit `182e5112`, its patch checked by SHA-256), built as a static library with devkitPro's `Switch.cmake`;
+rustup and the nightly of `switch/rust-toolchain.toml`; std built for
+`switch/aarch64-nintendo-switch-newlib.json` (`-Zbuild-std`) from a copy of its source whose libc is patched
+for aarch64 Horizon (`switch/libc-horizon-aarch64.patch`, WarioLand3Recomp's); the game program as a static
+library (feature `nro-info`: the icon as a JPEG); devkitA64's gcc links it with SDL3, Mesa's EGL/GLES, libnx
+and newlib; elf2nro makes the `.nro` with the icon and the NACP. wgpu has no backend for the Switch: there
+SDL's renderer (OpenGL ES through Mesa) draws the layers on the GPU (`platform/src/screen.rs`, RENDERING.md),
+and memmap2 is left out (homebrew may make no memory executable: the game's code runs from the program's
+own section, `.text.rcode`, which the converter fills).
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -w /src \
+  devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 \
+  tools/build-switch build/VBWarioLand-shell.nro      # about 2 GB image; build/switch/, target/switch/
+  # (-v "$HOME/.cargo:/tmp/home/.cargo" -v "$HOME/.rustup:/tmp/home/.rustup": the host's toolchains)
+cargo run --release -p rc-cli -- template --system switch --shell build/VBWarioLand-shell.nro \
+  -o templates/template-switch.zip
+cargo run --release -p rc-cli -- convert orig/VirtualBoyWarioLand.vb --system switch   # out/VBWarioLand-switch.nro
+```
+
+The `.nro` holds the Linux ARM64 code in its section and the dump, the colour pack and `LICENSES.txt` in
+its RomFS. It goes to `/switch/` on the SD card and starts from the homebrew menu (launched over a game, as
+"title override", it gets the most memory). The user directory is `sdmc:/switch/WarioLandVirtualBoyRecomp/`;
+the program writes what it prints into `log.txt` there.
+
+**In an emulator** (no Switch here): Ryubing 1.4.0 (`ryujinx-1.4.0-linux_x64.tar.gz` from
+git.ryujinx.app's releases, SHA-256 `a1fba9f2…a19307eeb9`) runs homebrew without keys or firmware; never give
+it Nintendo's keys or system files. Run it in a container (Debian with Xvfb, xdotool, ImageMagick, Mesa's
+Vulkan drivers), never on your own display, with the software page table:
+
+```sh
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 HOME=/tmp/emu SDL_AUDIO_DRIVER=disk SDL_AUDIO_DISK_OUTPUT_FILE=/tmp/sound.raw \
+  publish/Ryujinx --no-gui --memory-manager-mode SoftwarePageTable out/VBWarioLand-switch.nro
+DISPLAY=:99 xdotool key p                                  # with the profile below: + (Start)
+DISPLAY=:99 xwd -root -silent | convert xwd:- shot.png     # keep screenshots and sound out of the repository
+```
+
+Ryujinx's keyboard: Z = A, X = B, the arrows; its + and − are SDL's `+` and `-` keys, so the first run's
+`Config.json` (in `.config/Ryujinx/`) gets `button_plus = "P"` and `button_minus = "M"`. The game asks for
+Start on the precaution screen (after a moment), on AUTOMATIC PAUSE, the title and the file select; in a
+level Start pauses. A `WarioLandVirtualBoyRecomp.cfg` in the emulator's SD card (`sdcard/switch/…`) sets
+`show_fps`. Checked so (2026-12-05): the program starts, finds its code (17 253 blocks) and the files in its
+RomFS, draws on the GPU (`opengles2`), sounds, reads the pad (A and B the pad's own) and plays the first level.
+The emulator runs it at 6 to 21 frames a second there (software rendering on a loaded machine); not tried
+on a Switch.
+
 ### The browser player (M8)
 
 ```sh
@@ -119,7 +171,7 @@ tools/web-test/pages [SYS]    # headless Firefox: the start page's buttons, a pa
 
 The site is one start page for every system, as WarioLand3Recomp's: the dump (kept in the browser; the colour
 pack fetched and checked by the page, always carried), and a button for each system `platforms.json` switches
-on: Windows, Linux (both also ARM64), macOS, Android and iOS make a package with the converter module; "Play
+on: Windows, Linux (both also ARM64), macOS, Android, iOS and the Nintendo Switch make a package with the converter module; "Play
 in this browser" opens the player page (`play.html`). Its bar has full screen, the settings (also F1, or Back
 and Start on a gamepad: the view and its shape, depth, colours (colour from the next start), smoothing, smooth
 motion, the round font, volume, music, flicker, the on-screen buttons, fast forward, rumble, rewind, the frame

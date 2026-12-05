@@ -6,7 +6,7 @@
 in colour, in 3D on any screen, widescreen, smooth, its music played by real instruments.</b></p>
 
 <p align="center"><b>→ <a href="https://gamerecomp.github.io/WarioLandVirtualBoyRecomp/">Open the converter in your browser</a> ←</b><br>
-Give it your own cartridge dump: it builds the game for Windows, Linux, macOS, Android or iOS, or plays it right there.</p>
+Give it your own cartridge dump: it builds the game for Windows, Linux, macOS, Android, iOS or the Nintendo Switch (homebrew), or plays it right there.</p>
 
 > Unofficial fan project, not affiliated with or endorsed by Nintendo. This repository contains **no game code
 > and no game data**: you need your own dump of the cartridge.
@@ -47,7 +47,8 @@ choose your dump, then
 
 - **play in the browser**: the game is converted and kept in your browser, ready for the next time; or
 - **build for your system**: Windows (`.exe`, x86-64 or ARM64), Linux (AppImage, x86-64 or ARM64), macOS (an
-  app), Android (APK) or iOS (an IPA to sideload): one file that runs as it is.
+  app), Android (APK), iOS (an IPA to sideload) or the Nintendo Switch (a homebrew `.nro`): one file that runs
+  as it is.
 
 The page fetches the colour pack from VBoyColor's repository and checks it; nothing else to download.
 
@@ -59,12 +60,15 @@ recomp colorpack fetch --dest .                         # the colour pack, besid
 recomp convert VirtualBoyWarioLand.vb --system linux
 ```
 
-(or `windows`, `windows-arm64`, `linux-arm64`, `macos`, `android`, `ios`). The game is written to `out/`.
+(or `windows`, `windows-arm64`, `linux-arm64`, `macos`, `android`, `ios`, `switch`). The game is written to `out/`.
 
 - **Linux**: the AppImage starts as it is, or with `--appimage-extract-and-run` where FUSE is missing.
 - **macOS**: open the app with right-click → Open the first time (it is not notarized).
 - **Android**: install the APK.
 - **iOS**: install the IPA with a sideloading tool (AltStore, Sideloadly), which signs it for your device.
+- **Nintendo Switch** (homebrew): copy the `.nro` to `/switch/` on the SD card and start it from the homebrew
+  menu (over a game, as "title override", it gets the most memory). The pixels are drawn as they are by default
+  there, and the round font is not available.
 
 ## Controls
 
@@ -77,7 +81,7 @@ The Virtual Boy's controller has two pads; the game plays with the left one.
 | A / B | X / Z | right / bottom face button (where they sit on the Virtual Boy's controller) | on-screen buttons |
 | L / R | Q / W | shoulder buttons | buttons in the top corners |
 | Start / Select | Enter / Backspace | Start / Back | on-screen buttons |
-| Settings menu | F1 | Back + Start | menu button (top right) or Start + Select; Android: back |
+| Settings menu | F1 | Back + Start (Switch: − and +) | menu button (top right) or Start + Select; Android: back |
 | Fast forward | Tab (held) | right trigger (held) | |
 | Rewind (when on) | R (held) | left trigger (held) | button below L (held) |
 | Next view | V | | |
@@ -98,6 +102,7 @@ explanations on the first start, in your user directory:
 | Linux | `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` |
 | macOS | `~/Library/Application Support/GameRecomp/WarioLandVirtualBoyRecomp/` |
 | Android, iOS | the app's own storage |
+| Nintendo Switch | `sdmc:/switch/WarioLandVirtualBoyRecomp/` (with `log.txt`) |
 | Browser | the browser's storage for the page |
 
 | Setting (menu) | What it does | Default |
@@ -107,8 +112,8 @@ explanations on the first start, in your user directory:
 | `aspect` (ASPECT) | `16:9`, `21:9` or `window`: the level goes on beside the picture; `original`: 384 × 224 | `original` |
 | `palette` (COLOURS) | `color`: the colour pack, and colours by depth where it paints nothing; `red`: the original; `gray`: black and white | `color` |
 | `interpolate` (SMOOTH MOTION) | scrolling and figures drawn between the game's frames, a frame behind | on |
-| `smooth` (SMOOTH PIXELS) | the pixels enlarged smoothly (OmniScale); off: squares | on |
-| `font` (ROUND FONT) | the digits of the status bar and of the save points in a round outline font | on |
+| `smooth` (SMOOTH PIXELS) | the pixels enlarged smoothly (OmniScale; on the Switch bilinear); off: squares | on (Switch: off) |
+| `font` (ROUND FONT) | the digits of the status bar and of the save points in a round outline font (not on the Switch) | on (Switch: off) |
 | `flicker` (FLICKER) | `blend`: pictures shown every other frame (a beam of light, a hurt Wario) half transparent in every frame, as on the Virtual Boy; `original`: they flicker | `blend` |
 | `music` (MUSIC) | `instruments`: the music by a SoundFont's instruments; `chip`: the sound chip | `instruments` |
 | `volume` (VOLUME) | 0 to 100 | `100` |
@@ -141,7 +146,7 @@ format: [docs/SAVES.md](docs/SAVES.md).
 
 - Checked in long scripted runs, frame for frame against the reference, and by hand on Linux; not yet played
   through from start to end. The Windows, macOS, Android and iOS packages and browsers other than Firefox have
-  had the least testing (macOS and iOS none on a device yet).
+  had the least testing (macOS and iOS none on a device yet; the Switch only in an emulator).
 - The colour pack does not paint every room and pose (the second stage, the bonus games, Wario on the far
   plane): those get colours by their depth, which are ours, not the pack's.
 - Widescreen: screens that do not scroll (save points, boss rooms, bonus games) stay as they are, black beside

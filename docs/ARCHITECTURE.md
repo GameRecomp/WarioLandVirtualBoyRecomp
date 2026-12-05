@@ -61,7 +61,7 @@ This follows WarioLand3Recomp (`../WarioLand3Recomp`) and through it TechnoMageR
 | `rc-runtime` | `runtime` | done | The machine: memory map, scheduler, exceptions and interrupts, the interpreter and executor, the dispatcher for lifted code, waiting loops skipped (`idle`), native code blobs loaded and called (`native`). |
 | `rc-hw` | `hw` | done | VIP (drawing, display, layers), VSU, timer, game pad, colours from a pack, the scene. |
 | `rc-render` | `render` | done | The wgpu renderer: layers, views, tilt; a test scene. |
-| `rc-platform` | `platform` | done | SDL3 window and I/O with a wgpu surface, tilt, touch buttons, settings, offscreen rendering, PNG, the null host. |
+| `rc-platform` | `platform` | done | SDL3 window and I/O; the picture by `screen` (a wgpu surface, or on the Switch SDL's renderer); tilt, touch buttons, settings, offscreen rendering, PNG, the null host; `horizon` (the Switch's start, its user directory, what std asks of its C library). |
 | `vbwarioland` | `games/vbwarioland` | done | The shell; `lifted/shard00..07` hold the generated code when there is some. |
 | `vbwarioland-web` | `games/vbwarioland-web` | done | The browser player (wasm-bindgen). |
 | `rc-web` | `recomp/crates/rc-web` | done | The converter for the browser page (plain WebAssembly exports, run in a worker). |

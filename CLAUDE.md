@@ -14,8 +14,9 @@ runs from the dump natively and in the browser, improved by default as WarioLand
 pack, pixels smoothed, smooth motion, the round font, music by instruments; one eye), every change a setting
 (also in the menu, F1). Interpreter, lifted Rust, native code (Cranelift, made by the converter) and the
 browser's WebAssembly module give the same frame hashes over the recorded session. The converter (command
-line and page) makes AppImage, `.exe`, APK, macOS app and IPA packages (macOS and iOS not yet built by CI or
-run on a device). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond
+line and page) makes AppImage, `.exe`, APK, macOS app, IPA and Switch `.nro` packages (macOS and iOS not yet
+built by CI or run on a device; the Switch, drawn by SDL's renderer on the GPU, checked in an emulator:
+`tools/build-switch`, docs/DEVELOPMENT.md). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond
 the original: colour, views, wider views (`aspect`), smoothing, the round font (`font`, digits), smooth
 motion (`interpolate`), music by instruments, flicker blending, rumble, rewind, developer lines. Waiting loops
 skipped exactly; the VIP's drawing time by content; colour packs steps 1–5 and the colours by depth where the
