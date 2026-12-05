@@ -53,12 +53,12 @@ menu = {menu}
 # The game's frames a second and the display's rate in the top left corner.
 show_fps = {show_fps}
 
-# The pixels enlarged smoothly (OmniScale: edges and curves drawn through them) rather than as
-# squares (not the original).
+# The pixels enlarged smoothly (OmniScale: edges and curves drawn through them); false: as squares,
+# the original.
 smooth = {smooth}
 
-# The music: chip (the original, the VSU's waves) or instruments (a SoundFont's instruments play the
-# wave channels' notes: the first .sf2 in music/ here, else the one built in).
+# The music: instruments (a SoundFont's instruments play the wave channels' notes: the first .sf2 in
+# music/ here, else the one built in) or chip (the original, the VSU's waves).
 music = {music}
 
 # The menu's developer lines (setting the coins and the lives of the game being played).
@@ -113,8 +113,23 @@ pub struct Settings {
     pub keys: Vec<(String, Button)>,
 }
 
+impl Settings {
+    /// The original throughout: the defaults with smoothing off and the chip's music (headless
+    /// runs without a settings file).
+    pub fn original() -> Settings {
+        Settings {
+            smooth: false,
+            instruments: false,
+            ..Settings::default()
+        }
+    }
+}
+
 impl Default for Settings {
-    /// The original: one eye's picture, in red; the conveniences that do not change the game on.
+    /// Improved, as WarioLand3Recomp's: the pixels smoothed and the music by instruments; the
+    /// picture otherwise as the hardware shows it (one eye, in red: the views and colour are the
+    /// player's choice) and the conveniences that do not change the game on. Every change is a
+    /// setting ([`Settings::original`]: none).
     fn default() -> Settings {
         Settings {
             view: View::Left,
@@ -130,9 +145,9 @@ impl Default for Settings {
             fast_forward: true,
             menu: true,
             show_fps: false,
-            smooth: false,
+            smooth: true,
             developer: false,
-            instruments: false,
+            instruments: true,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -331,6 +346,9 @@ mod tests {
         assert_eq!(s.view, View::Left);
         assert!(!s.color);
         assert!(s.fast_forward && s.menu);
+        assert!(s.smooth && s.instruments, "improved by default");
+        let o = Settings::original();
+        assert!(!o.smooth && !o.instruments && !o.color && o.view == View::Left);
         // Changed values round-trip too.
         let mut c = d.clone();
         c.view = View::Layers;

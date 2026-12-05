@@ -39,11 +39,13 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
    menu (F1, Back and Start on a gamepad, Start and Select on the touch buttons, their menu button,
    or Android's back button) ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Settings").
 
-## As the original, unless you choose otherwise
+## The original, or improved: every change a setting
 
-Out of the box the game looks, sounds and plays as on a Virtual Boy, as far as a flat screen can: one eye's
-picture exactly as the hardware draws it, in its red. Everything that is not the original is a setting (in
-`WarioLandVirtualBoyRecomp.cfg` or the menu), off unless noted:
+Out of the box the game is drawn improved, as WarioLandVirtualBoyRecomp's sister project WarioLand3Recomp
+does: its pixels smoothed, its music played by instruments. The picture is otherwise the Virtual Boy's: one
+eye's picture exactly as the hardware draws it, in its red (the 3D views and colour are yours to choose), and
+the game itself plays as on the console. Everything that is not the original is a setting (in
+`WarioLandVirtualBoyRecomp.cfg` or the menu, F1); switched off, it is the original again:
 
 | Setting | What it changes | Default |
 |---|---|---|
@@ -54,8 +56,8 @@ picture exactly as the hardware draws it, in its red. Everything that is not the
 | `menu` | the settings menu over the game | on |
 | `touch` | on-screen buttons on touch screens | on (when touched) |
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |
-| `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them) rather than as squares | off |
-| `music` | `instruments`: a SoundFont's instruments play the music's notes (one is built in; your own `.sf2` in `music/` of the user directory takes its place) | `chip` |
+| `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them); off: squares, as the original | on |
+| `music` | `instruments`: a SoundFont's instruments play the music's notes (one is built in; your own `.sf2` in `music/` of the user directory takes its place); `chip`: the original | `instruments` |
 | `developer` | the menu's developer lines: set the coins and the lives of the game being played | off |
 
 What the runtime does to run faster (lifted and native code, skipped waiting loops) gives the original's

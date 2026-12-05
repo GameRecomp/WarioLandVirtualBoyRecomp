@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: false, developer: false, music: 'chip' };
+const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments' };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch { /* the defaults */ }
 const saveSettings = () => localStorage.setItem(SETTINGS, JSON.stringify(settings));

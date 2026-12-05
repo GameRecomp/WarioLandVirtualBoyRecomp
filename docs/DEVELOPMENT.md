@@ -191,11 +191,13 @@ keys separated by commas, by SDL's key names; a name SDL does not know is report
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
 
-**The original by default**: `view = left` (one eye, as the hardware draws it) and `color = false` (the
-red); everything that is not the original is a setting (README.md, "As the original, unless you choose
-otherwise"). Fast forward and the menu are on by default: neither changes the game.
+**Improved by default, every change a setting** (as WarioLand3Recomp's since 2026-12-04): `smooth = true`
+and `music = instruments`; `view = left` (one eye, as the hardware draws it) and `color = false` (the red)
+stay, the views and colour being the player's choice (README.md, "The original, or improved"). Fast forward
+and the menu are on: neither changes the game. Headless runs without `RC_USER_DIR` use
+`Settings::original()` (everything off), so render shots and recordings stay the original's.
 
-**Music by instruments** (`music = instruments`, `--instruments`; off: the chip, as the original): the
+**Music by instruments** (`music = instruments`, the default; `--instruments` for headless runs; `chip`: the original): the
 VSU's decoder (`rc_hw::music`) reads notes from the four plain wave channels (a note when a channel sounds,
 a bend when its key slides, a new note when the game starts the channel again), mutes those channels on the
 chip while their notes sound, and `rc_platform::music` plays them with a SoundFont (`rustysynth`): the

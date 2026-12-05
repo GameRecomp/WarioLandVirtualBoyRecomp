@@ -229,12 +229,12 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    // The settings file first; the command line over it. Headless runs use the defaults unless
+    // The settings file first; the command line over it. Headless runs use the original unless
     // RC_USER_DIR says where their settings (and saves) are.
     let headless =
         std::env::args().any(|a| a == "--headless") || std::env::var_os("RC_HEADLESS").is_some();
     let settings = if headless && std::env::var_os("RC_USER_DIR").is_none() {
-        rc_platform::settings::Settings::default()
+        rc_platform::settings::Settings::original()
     } else {
         rc_platform::settings::Settings::load(&rc_platform::user_dir())
     };

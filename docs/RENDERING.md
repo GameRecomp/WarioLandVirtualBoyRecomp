@@ -53,7 +53,7 @@ fragment shader reads the atlas texel for texel (`textureLoad`, no filtering) an
 a uniform holds the shift a parallax unit causes and the eye mask. The pictures keep their proportions in the
 target (black around them), or whole multiples (`integer_scale`).
 
-**Smoothing** (`smooth`, off: not the original): the fragment shader enlarges the texels by OmniScale
+**Smoothing** (`smooth`, on by default; off: squares, the original): the fragment shader enlarges the texels by OmniScale
 (SameBoy's shader, through WarioLand3Recomp's Rust port; its notice in `LICENSES/OmniScale.txt`) instead of
 drawing squares. Each output pixel looks at its texel and the eight around it from the nearest corner, in the
 quad's own texels only (the edge repeats), and draws the corner as the texel, a blend or an edge through it,

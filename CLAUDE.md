@@ -9,8 +9,8 @@ log), `docs/ARCHITECTURE.md`, `docs/RENDERING.md`, `docs/RESEARCH.md` and `docs/
 
 ## State (2026-12-03)
 
-The game runs from the dump natively and in the browser, as the original by default (one eye, red; colour,
-the stereo views and the layers view are settings, also in the menu, F1). Interpreter, lifted Rust, native
+The game runs from the dump natively and in the browser, improved by default as WarioLand3Recomp (pixels
+smoothed, music by instruments; one eye, red), every change a setting (also in the menu, F1). Interpreter, lifted Rust, native
 code (Cranelift, made by the converter) and the browser's WebAssembly module give the same frame hashes over
 the recorded session. The converter (command line and page) makes AppImage, zip and APK packages; macOS and
 iOS are switched off (`platforms.json`). Saves: format known, kept as `VBWarioLand.json`, `vbwlsave` edits them. Settings beyond the original: colour, views, smoothing, music by instruments, developer lines. Waiting loops skipped
@@ -47,8 +47,8 @@ tools/audit.sh                                # what the pre-commit hook runs
 - Generated code is never shipped: the converter makes native code (Cranelift) on the player's machine or
   page, the browser player makes its WebAssembly module from the dump; `seeds.txt` (addresses only,
   committed, also built into the converter and the page) lets the discovery find all code without traces.
-- Everything that is not the original is a setting, off by default unless it changes nothing of the game
-  (README.md, "As the original, unless you choose otherwise").
+- Everything that is not the original is a setting; smoothing and the music by instruments are on by
+  default, as in WarioLand3Recomp (README.md, "The original, or improved"); headless runs keep the original.
 
 ## Conventions (same as the sister projects)
 
