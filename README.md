@@ -55,6 +55,7 @@ picture exactly as the hardware draws it, in its red. Everything that is not the
 | `touch` | on-screen buttons on touch screens | on (when touched) |
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |
 | `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them) rather than as squares | off |
+| `developer` | the menu's developer lines: set the coins and the lives of the game being played | off |
 
 What the runtime does to run faster (lifted and native code, skipped waiting loops) gives the original's
 pictures frame for frame and needs no setting.

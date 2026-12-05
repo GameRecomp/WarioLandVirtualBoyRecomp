@@ -183,7 +183,7 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
-(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md) and the keyboard (`key_a = X`, several
+(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
@@ -198,7 +198,10 @@ game, which waits while it is open: the arrows or the d-pad choose and change, E
 Escape, Backspace or B closes without saving, "save and close" writes the file. Changes apply at once,
 the colour pack at the next start. It shows 13 lines at a time and scrolls, a bar at its right edge
 showing where. `show_fps` (off) writes the game's frames a second and the display's rate in the top left
-corner, in the menu's letters at the picture's scale (in the browser: its settings). `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
+corner, in the menu's letters at the picture's scale (in the browser: its settings). With `developer` the menu shows
+SET COINS and SET LIVES: left and right choose a value, A sets it in the game being played when the menu
+closes (`vbwlsave::live_edit`: in WRAM, where the game keeps it, and in the file played in the save; the
+browser's settings have the same). `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
 picture of it, then it closes).
 
 ## Keys

@@ -300,6 +300,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       is read; `--licenses` prints them); tried here with the Linux program so filled: the files found
       inside, the frame hashes of the recorded session as the interpreter's (the Windows program itself
       untested). As WarioLand3Recomp's
+- [x] Developer lines in the menu (`developer`, off), as WarioLand3Recomp's developer page: SET COINS and
+      SET LIVES in the game being played (WRAM and the file in the save, `vbwlsave::live_edit`; an
+      in-game test sees the game keep them and save them), in the window and the browser
+- [ ] Developer: into any level, as WarioLand3Recomp's TELEPORT TO (needs how the game enters a stage
+      from the map: **open**)
 - [x] Smoothing (`smooth`, off): OmniScale in the layers' fragment shader (SameBoy's, through
       WarioLand3Recomp's port), in the window, render shots and the browser; a renderer test at 4×.
       Too slow for headless Firefox's software renderer at full speed (the page test switches it on
