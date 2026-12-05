@@ -248,7 +248,7 @@
       "id": "dump",
       "type": "promptString",
       "description": "Your dump (the shell finds it in orig/ by itself; the lift needs its path)",
-      "default": "orig/Virtual Boy Wario Land (JU) [!].vb"
+      "default": "orig/VirtualBoyWarioLand.vb"
     }
   ]
 }

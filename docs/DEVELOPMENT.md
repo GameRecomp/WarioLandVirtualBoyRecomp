@@ -22,7 +22,7 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
 
 - A graphics driver wgpu can use: Vulkan, Direct3D 12, Metal or OpenGL (a software Vulkan such as llvmpipe
   works for tests).
-- Your dump: copy `Virtual Boy Wario Land (JU) [!].vb` (any name) into `orig/` (git-ignored). Never commit it,
+- Your dump: copy `VirtualBoyWarioLand.vb` (any name) into `orig/` (git-ignored). Never commit it,
   never upload it, never attach it to an issue.
 - The colour pack: `cargo run -p rc-cli -- colorpack fetch` puts it into `orig/`.
 

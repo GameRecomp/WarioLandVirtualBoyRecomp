@@ -32,7 +32,7 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 1. Download the converter for your system from the releases, or open the
    [converter page](https://gamerecomp.github.io/WarioLandVirtualBoyRecomp/): it makes the package for any
    system, or plays the game right there.
-2. `recomp convert "Virtual Boy Wario Land (JU) [!].vb" --system linux` (or `windows`, `android`,
+2. `recomp convert VirtualBoyWarioLand.vb --system linux` (or `windows`, `android`,
    `linux-arm64`, `windows-arm64`) writes the game ready to run (Linux: an AppImage; Android: an APK).
 3. Or play on the browser page: your dump stays in your browser.
 4. Options are in `WarioLandVirtualBoyRecomp.cfg`, written with explanations on the first start, or in the

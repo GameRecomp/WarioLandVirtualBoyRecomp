@@ -359,7 +359,7 @@ mod tests {
     fn the_dump_and_the_pack_are_identified() {
         let c = Catalog::from_texts(&[GAME]).unwrap();
         let orig = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../orig");
-        let rom = std::fs::read(orig.join("Virtual Boy Wario Land (JU) [!].vb")).unwrap();
+        let rom = std::fs::read(orig.join("VirtualBoyWarioLand.vb")).unwrap();
         let hit = c.identify(&rom).unwrap();
         let h = rc_vb::Rom::new(&rom).unwrap().header();
         assert_eq!(h.title, hit.rom.title);

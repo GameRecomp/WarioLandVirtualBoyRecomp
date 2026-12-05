@@ -31,7 +31,7 @@ list(SORT _dumps)
 if(_dumps)
   list(GET _dumps 0 _dump)
 else()
-  set(_dump "${CMAKE_SOURCE_DIR}/orig/Virtual Boy Wario Land (JU) [!].vb")
+  set(_dump "${CMAKE_SOURCE_DIR}/orig/VirtualBoyWarioLand.vb")
 endif()
 
 set(RC_CARGO_PROFILE release CACHE STRING "Cargo profile of the game (dev, release, dist)")
