@@ -394,6 +394,35 @@ impl Save {
     }
 }
 
+/// A change the developer menu makes to the running game (docs/DEVELOPMENT.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveEdit {
+    Coins(u32),
+    Lives(u16),
+}
+
+/// Makes `e` in the running game: in WRAM (`wram`, 64 KiB from 0x0500_0000), where the game keeps
+/// the value while it runs and from where it writes the next save, and in the file played last in
+/// the cartridge RAM (`sram`), as the editor makes it (all eight copies, the sums again). An error
+/// when no file is begun yet.
+pub fn live_edit(wram: &mut [u8], sram: &mut [u8], e: LiveEdit) -> Result<(), Error> {
+    let mut save = Save::parse(sram)?;
+    let n = usize::from(save.last_file()) + 1;
+    let mut r = save.record(n)?;
+    let (f, v) = match e {
+        LiveEdit::Coins(c) => (field("coins").unwrap(), c),
+        LiveEdit::Lives(l) => (field("lives").unwrap(), u32::from(l)),
+    };
+    r.set(f, v)?;
+    save.put(n, &r)?;
+    let at = (f.wram & 0xffff) as usize;
+    for i in 0..f.len {
+        wram[at + i] = (v >> (8 * i)) as u8;
+    }
+    sram.copy_from_slice(&save.bytes);
+    Ok(())
+}
+
 /// Play time in frames as `h:mm:ss`.
 pub fn clock(frames: u32) -> String {
     let s = frames / 50;

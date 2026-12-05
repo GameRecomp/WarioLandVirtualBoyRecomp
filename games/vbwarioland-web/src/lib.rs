@@ -332,6 +332,19 @@ impl Player {
         self.view()
     }
 
+    /// The developer settings' change to the running game (`coins` or `lives`), in WRAM and the
+    /// file played, as the window's menu makes it; an error when no file is begun yet.
+    pub fn dev_edit(&mut self, what: &str, value: u32) -> Result<(), JsValue> {
+        let e = match what {
+            "coins" => vbwlsave::LiveEdit::Coins(value.min(99_999)),
+            "lives" => vbwlsave::LiveEdit::Lives(value.min(99) as u16),
+            _ => return Err(err(format!("{what}: coins or lives"))),
+        };
+        vbwlsave::live_edit(&mut self.machine.wram, &mut self.machine.sram, e).map_err(err)?;
+        self.machine.sram_dirty = true;
+        Ok(())
+    }
+
     /// The pixels enlarged by OmniScale rather than as squares.
     pub fn set_smooth(&mut self, on: bool) {
         self.renderer.smooth = on;

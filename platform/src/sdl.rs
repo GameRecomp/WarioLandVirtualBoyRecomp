@@ -72,6 +72,8 @@ pub struct Window {
     menu_at: Option<u64>,
     /// `show_fps`: the game's frames since `fps_since`, the last rate measured.
     show_fps: bool,
+    /// The developer menu's change, for the next frame's input.
+    edit: Option<crate::DevEdit>,
     fps_frames: u32,
     fps_since: Instant,
     fps: f32,
@@ -227,6 +229,7 @@ impl Window {
             menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
             next: Instant::now(),
             show_fps: options.show_fps,
+            edit: None,
             fps_frames: 0,
             fps_since: Instant::now(),
             fps: 0.0,
@@ -516,6 +519,7 @@ impl Window {
         if !self.fast_forward {
             input.fast_forward = false;
         }
+        input.edit = self.edit.take();
         input.keys |= keypad::SIGNATURE;
         input
     }
@@ -576,6 +580,8 @@ impl Window {
                 }
                 self.menu = None;
             }
+            // The game module makes it with the next frame's input; the menu stays.
+            Outcome::Edit(e) => self.edit = Some(e),
         }
     }
 

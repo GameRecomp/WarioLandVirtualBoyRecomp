@@ -4,7 +4,7 @@
 //! in `orig/` (git-ignored); without it the test says so and passes.
 
 use rc_runtime::{keypad, Machine};
-use vbwlsave::{field, json, Record, Save};
+use vbwlsave::{field, json, live_edit, LiveEdit, Record, Save};
 
 fn rom() -> Option<Vec<u8>> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../orig");
@@ -90,4 +90,35 @@ fn check(m: &Machine, r: &Record) {
     }
     assert!(got.get(field("time").unwrap()) >= 4_321);
     assert_eq!(back.brightness(), 2);
+}
+
+#[test]
+fn the_developer_menu_changes_the_running_game() {
+    let Some(rom) = rom() else {
+        eprintln!("no dump in orig/: skipped");
+        return;
+    };
+    let mut save = Save::blank();
+    save.put(1, &Record::new_file()).unwrap();
+    save.set_header(Some(1), Some(3)).unwrap();
+    let mut m = run(rom, &save);
+    live_edit(&mut m.wram, &mut m.sram, LiveEdit::Coins(54_321)).unwrap();
+    live_edit(&mut m.wram, &mut m.sram, LiveEdit::Lives(42)).unwrap();
+    for _ in 0..300 {
+        m.set_keys(keypad::SIGNATURE);
+        m.run_frame();
+    }
+    // The game goes on with them, and its next save keeps them.
+    let w8 = |a: u32| m.wram[(a & 0xffff) as usize];
+    let w16 = |a: u32| u16::from_le_bytes([w8(a), w8(a + 1)]);
+    let w32 = |a: u32| u32::from(w16(a)) | u32::from(w16(a + 2)) << 16;
+    assert_eq!(w32(field("coins").unwrap().wram), 54_321);
+    assert_eq!(w16(field("lives").unwrap().wram), 42);
+    let back = Save::parse(&m.sram).unwrap().record(1).unwrap();
+    assert_eq!(back.get(field("coins").unwrap()), 54_321);
+    assert_eq!(back.get(field("lives").unwrap()), 42);
+    // Without a begun file there is nothing to change.
+    let mut blank = Save::blank();
+    let mut w = vec![0u8; 0x1_0000];
+    assert!(live_edit(&mut w, &mut blank.bytes, LiveEdit::Coins(1)).is_err());
 }

@@ -549,6 +549,9 @@ fn run() -> Result<(), String> {
         let input = host.frame(&scene);
         profile[2] += t3.elapsed();
         held = input.keys;
+        if let Some(e) = input.edit {
+            dev_edit(&mut machine, e);
+        }
         frame += 1;
         // Cartridge RAM: saved a second after the game last wrote it, and at the end.
         if machine.sram_dirty {
@@ -726,6 +729,22 @@ fn render_shot(
     path: &str,
 ) -> Result<(), String> {
     Err(format!("{path}: RC_RENDER_SHOT needs the window feature"))
+}
+
+/// The developer menu's change to the running game (`vbwlsave::live_edit`): in WRAM and in the
+/// file played, saved as when the game writes it.
+fn dev_edit(machine: &mut rc_runtime::Machine, e: rc_platform::DevEdit) {
+    let edit = match e {
+        rc_platform::DevEdit::Coins(c) => vbwlsave::LiveEdit::Coins(c),
+        rc_platform::DevEdit::Lives(l) => vbwlsave::LiveEdit::Lives(l),
+    };
+    match vbwlsave::live_edit(&mut machine.wram, &mut machine.sram, edit) {
+        Ok(()) => {
+            machine.sram_dirty = true;
+            eprintln!("developer: {e:?}");
+        }
+        Err(err) => eprintln!("developer: {e:?}: {err}"),
+    }
 }
 
 /// The cartridge RAM kept as `<user dir>/<stem>.json` (`vbwlsave::json`, docs/SAVES.md): every

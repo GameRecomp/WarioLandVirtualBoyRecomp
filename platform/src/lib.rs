@@ -40,6 +40,17 @@ pub struct Input {
     pub quit: bool,
     /// Held: run as fast as possible.
     pub fast_forward: bool,
+    /// The developer menu asked to change the running game (the game module does it).
+    pub edit: Option<DevEdit>,
+}
+
+/// A change to the running game from the developer menu, made at once and kept in the save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DevEdit {
+    /// The coin total (0–99 999).
+    Coins(u32),
+    /// The lives (0–99).
+    Lives(u16),
 }
 
 /// How the window starts.

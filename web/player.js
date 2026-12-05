@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: false };
+const DEFAULTS = { view: 'left', depth: 1.5, color: false, volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: false, developer: false };
 const settings = { ...DEFAULTS };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch { /* the defaults */ }
 const saveSettings = () => localStorage.setItem(SETTINGS, JSON.stringify(settings));
@@ -44,6 +44,17 @@ function applySettings() {
   }
   $('touch').hidden = settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen);
   $('fps').hidden = !settings.show_fps;
+  $('dev').hidden = !settings.developer;
+}
+// The developer tools: the coins and the lives of the game being played, set at once.
+for (const what of ['coins', 'lives']) {
+  $(`dev-${what}-set`).onclick = () => {
+    if (!player) { $('dev-state').textContent = 'Start the game first.'; return; }
+    try {
+      player.dev_edit(what, Number($(`dev-${what}`).value));
+      $('dev-state').textContent = `${what} set.`;
+    } catch (e) { $('dev-state').textContent = String(e); }
+  };
 }
 function showSettings() {
   for (const el of form.elements) {

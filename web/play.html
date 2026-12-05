@@ -55,6 +55,14 @@
         <option value="on">Always</option><option value="off">Never</option></select></label>
     <label><input type="checkbox" name="fast_forward"> Fast forward (Tab, a gamepad's right trigger)</label>
     <label><input type="checkbox" name="show_fps"> The game's frames a second and the display's rate</label>
+    <label><input type="checkbox" name="developer"> Developer tools</label>
+    <div id="dev" hidden>
+      <label>Coins of the game being played <input type="number" id="dev-coins" min="0" max="99999" value="99999">
+        <button type="button" id="dev-coins-set" class="secondary">Set</button></label>
+      <label>Lives <input type="number" id="dev-lives" min="0" max="99" value="99">
+        <button type="button" id="dev-lives-set" class="secondary">Set</button></label>
+      <p id="dev-state" class="note"></p>
+    </div>
     <div class="buttons"><button value="close">Close</button></div>
   </form>
 </dialog>

@@ -46,11 +46,15 @@ pub enum Item {
     Touch,
     FastForward,
     ShowFps,
+    Developer,
+    /// The developer lines (shown with `developer`): a value chosen, set by confirming.
+    DevCoins,
+    DevLives,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 15] = [
+pub const ITEMS: [Item; 18] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -64,6 +68,9 @@ pub const ITEMS: [Item; 15] = [
     Item::Touch,
     Item::FastForward,
     Item::ShowFps,
+    Item::Developer,
+    Item::DevCoins,
+    Item::DevLives,
     Item::Save,
     Item::Close,
 ];
@@ -88,12 +95,17 @@ pub enum Outcome {
     Close {
         save: bool,
     },
+    /// A developer change to the running game; the menu stays open.
+    Edit(crate::DevEdit),
 }
 
 /// The menu's state: the line chosen, the settings as changed so far.
 #[derive(Debug, Clone)]
 pub struct Menu {
     pub at: usize,
+    /// The developer lines' values, set by confirming them.
+    pub coins: u32,
+    pub lives: u16,
     /// The first line shown: the menu scrolls when it has more lines than fit.
     pub top: usize,
     pub settings: Settings,
@@ -122,6 +134,9 @@ impl Item {
             Item::Touch => "TOUCH BUTTONS",
             Item::FastForward => "FAST FORWARD",
             Item::ShowFps => "SHOW FPS",
+            Item::Developer => "DEVELOPER",
+            Item::DevCoins => "  SET COINS (A)",
+            Item::DevLives => "  SET LIVES (A)",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
         }
@@ -144,6 +159,9 @@ impl Item {
             Item::Touch => b(s.touch),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
+            Item::Developer => b(s.developer),
+            // The menu's own values (Menu::value).
+            Item::DevCoins | Item::DevLives => String::new(),
             Item::Save | Item::Close => String::new(),
         }
     }
@@ -203,6 +221,11 @@ impl Item {
                 s.show_fps = !s.show_fps;
                 Effect::Live
             }
+            Item::Developer => {
+                s.developer = !s.developer;
+                Effect::Live
+            }
+            Item::DevCoins | Item::DevLives => return None,
             Item::Save | Item::Close => return None,
         })
     }
@@ -212,14 +235,56 @@ impl Menu {
     pub fn new(settings: Settings) -> Menu {
         Menu {
             at: 0,
+            coins: 99_999,
+            lives: 99,
             top: 0,
             settings,
             restart: false,
         }
     }
 
+    /// The lines shown: the developer ones only with `developer`.
+    pub fn items(&self) -> Vec<Item> {
+        ITEMS
+            .into_iter()
+            .filter(|i| self.settings.developer || !matches!(i, Item::DevCoins | Item::DevLives))
+            .collect()
+    }
+
+    /// A line's value as shown.
+    pub fn value(&self, item: Item) -> String {
+        match item {
+            Item::DevCoins => self.coins.to_string(),
+            Item::DevLives => self.lives.to_string(),
+            _ => item.value(&self.settings),
+        }
+    }
+
     pub fn press(&mut self, p: Press) -> Outcome {
-        let item = ITEMS[self.at];
+        let items = self.items();
+        let n = items.len();
+        self.at = self.at.min(n - 1);
+        let item = items[self.at];
+        // The developer lines: left and right choose the value, confirming sets it.
+        match (item, p) {
+            (Item::DevCoins, Press::Left | Press::Right) => {
+                let step: i64 = if p == Press::Left { -1000 } else { 1000 };
+                self.coins = (i64::from(self.coins) + step).clamp(0, 99_999) as u32;
+                return Outcome::Stay;
+            }
+            (Item::DevLives, Press::Left | Press::Right) => {
+                let step: i32 = if p == Press::Left { -1 } else { 1 };
+                self.lives = (i32::from(self.lives) + step).clamp(0, 99) as u16;
+                return Outcome::Stay;
+            }
+            (Item::DevCoins, Press::Confirm) => {
+                return Outcome::Edit(crate::DevEdit::Coins(self.coins))
+            }
+            (Item::DevLives, Press::Confirm) => {
+                return Outcome::Edit(crate::DevEdit::Lives(self.lives))
+            }
+            _ => {}
+        }
         let changed = |m: &mut Menu, step: i32| match item.change(&mut m.settings, step) {
             Some(e) => {
                 m.restart |= e == Effect::Restart;
@@ -229,12 +294,12 @@ impl Menu {
         };
         match p {
             Press::Up => {
-                self.at = (self.at + ITEMS.len() - 1) % ITEMS.len();
+                self.at = (self.at + n - 1) % n;
                 self.top = self.first_line();
                 Outcome::Stay
             }
             Press::Down => {
-                self.at = (self.at + 1) % ITEMS.len();
+                self.at = (self.at + 1) % n;
                 self.top = self.first_line();
                 Outcome::Stay
             }
@@ -251,7 +316,7 @@ impl Menu {
 
     /// The first line to show: `top`, moved as little as keeps the chosen line in sight.
     pub fn first_line(&self) -> usize {
-        let most = ITEMS.len().saturating_sub(SHOWN);
+        let most = self.items().len().saturating_sub(SHOWN);
         self.top
             .min(self.at)
             .max((self.at + 1).saturating_sub(SHOWN))
@@ -268,7 +333,8 @@ impl Menu {
         let red = rgba(255, 70, 60, 255);
         text(&mut px, 4, 2, "SETTINGS", red);
         let top = self.first_line();
-        for (i, item) in ITEMS.iter().enumerate().skip(top).take(SHOWN) {
+        let items = self.items();
+        for (i, item) in items.iter().enumerate().skip(top).take(SHOWN) {
             let y = FIRST_Y + (i - top) * LINE;
             let chosen = i == self.at;
             if chosen {
@@ -281,15 +347,15 @@ impl Menu {
             }
             let colour = if chosen { white } else { grey };
             text(&mut px, 8, y, item.label(), colour);
-            let v = item.value(&self.settings);
+            let v = self.value(*item);
             let x = W.saturating_sub(4 + 6 * v.len());
             text(&mut px, x, y, &v, colour);
         }
-        if ITEMS.len() > SHOWN {
+        if items.len() > SHOWN {
             // The bar's track along the lines, its thumb the part in sight.
             let (y0, h) = (FIRST_Y - 1, SHOWN * LINE);
-            let thumb = h * SHOWN / ITEMS.len();
-            let at = y0 + (h - thumb) * top / (ITEMS.len() - SHOWN);
+            let thumb = h * SHOWN / items.len();
+            let at = y0 + (h - thumb) * top / (items.len() - SHOWN);
             for y in y0..(y0 + h).min(H) {
                 let c = if (at..at + thumb).contains(&y) {
                     grey
@@ -397,18 +463,18 @@ mod tests {
     fn moving_and_changing() {
         let mut m = Menu::new(Settings::default());
         assert_eq!(m.press(Press::Up), Outcome::Stay);
-        assert_eq!(ITEMS[m.at], Item::Close, "wraps to the last line");
-        m.at = ITEMS.iter().position(|&i| i == Item::Volume).unwrap();
+        assert_eq!(m.items()[m.at], Item::Close, "wraps to the last line");
+        m.at = m.items().iter().position(|&i| i == Item::Volume).unwrap();
         assert_eq!(m.press(Press::Left), Outcome::Changed(Effect::Live));
         assert_eq!(m.settings.volume, 90);
-        m.at = ITEMS.iter().position(|&i| i == Item::View).unwrap();
+        m.at = m.items().iter().position(|&i| i == Item::View).unwrap();
         m.press(Press::Left);
         assert_eq!(m.settings.view, View::Layers, "left back to layers");
         assert!(!m.restart);
-        m.at = ITEMS.iter().position(|&i| i == Item::Color).unwrap();
+        m.at = m.items().iter().position(|&i| i == Item::Color).unwrap();
         assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Restart));
         assert!(m.settings.color && m.restart);
-        m.at = ITEMS.iter().position(|&i| i == Item::Save).unwrap();
+        m.at = m.items().iter().position(|&i| i == Item::Save).unwrap();
         assert_eq!(m.press(Press::Confirm), Outcome::Close { save: true });
         assert_eq!(m.press(Press::Back), Outcome::Close { save: false });
     }
@@ -426,14 +492,54 @@ mod tests {
         assert_eq!(m.top, 1, "one further: scrolled by one");
         m.press(Press::Up);
         assert_eq!(m.top, 1, "back up inside: stays");
-        while ITEMS[m.at] != Item::Close {
+        while m.items()[m.at] != Item::Close {
             m.press(Press::Down);
         }
-        assert_eq!(m.top, ITEMS.len() - SHOWN);
+        assert_eq!(m.top, m.items().len() - SHOWN);
         m.press(Press::Down);
         assert_eq!((m.at, m.top), (0, 0), "round to the first");
         m.press(Press::Up);
-        assert_eq!(m.top, ITEMS.len() - SHOWN, "and to the last");
+        assert_eq!(m.top, m.items().len() - SHOWN, "and to the last");
+    }
+
+    #[test]
+    fn the_developer_lines_set_values_in_the_game() {
+        let mut m = Menu::new(Settings::default());
+        assert!(
+            !m.items().contains(&Item::DevCoins),
+            "hidden unless developer"
+        );
+        m.at = m
+            .items()
+            .iter()
+            .position(|&i| i == Item::Developer)
+            .unwrap();
+        assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Live));
+        assert!(m.items().contains(&Item::DevCoins));
+        m.press(Press::Down);
+        assert_eq!(m.items()[m.at], Item::DevCoins);
+        m.press(Press::Left);
+        m.press(Press::Left);
+        assert_eq!(m.value(Item::DevCoins), "97999");
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Edit(crate::DevEdit::Coins(97_999))
+        );
+        m.press(Press::Down);
+        m.press(Press::Left);
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Edit(crate::DevEdit::Lives(98))
+        );
+        // Switched off again: the cursor stays on a line that exists.
+        m.at = m
+            .items()
+            .iter()
+            .position(|&i| i == Item::Developer)
+            .unwrap();
+        m.press(Press::Confirm);
+        m.at = 99;
+        assert_eq!(m.press(Press::Back), Outcome::Close { save: false });
     }
 
     #[test]

@@ -57,6 +57,9 @@ show_fps = {show_fps}
 # squares (not the original).
 smooth = {smooth}
 
+# The menu's developer lines (setting the coins and the lives of the game being played).
+developer = {developer}
+
 # The keyboard. Keys by name as SDL names them (Up, X, Return, Left Shift, Keypad 8, ...); several
 # keys for one button separated by commas; nothing after `=` leaves a button without a key.
 # Gamepads need no setting: the d-pad and the left stick are the left pad, the right stick the
@@ -99,6 +102,7 @@ pub struct Settings {
     pub menu: bool,
     pub show_fps: bool,
     pub smooth: bool,
+    pub developer: bool,
     /// Key names and what they do (checked against SDL's names when the window opens).
     pub keys: Vec<(String, Button)>,
 }
@@ -121,6 +125,7 @@ impl Default for Settings {
             menu: true,
             show_fps: false,
             smooth: false,
+            developer: false,
             keys: KEYS
                 .iter()
                 .map(|&(_, b, key)| (key.to_string(), b))
@@ -183,6 +188,7 @@ impl Settings {
                 "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
                 "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
                 "smooth" => flag(v).map(|b| s.smooth = b).ok_or("true or false"),
+                "developer" => flag(v).map(|b| s.developer = b).ok_or("true or false"),
                 _ => match k
                     .strip_prefix("key_")
                     .and_then(|name| KEYS.iter().find(|(n, ..)| *n == name))
@@ -255,6 +261,7 @@ impl Settings {
             .replace("{menu}", b(self.menu))
             .replace("{show_fps}", b(self.show_fps))
             .replace("{smooth}", b(self.smooth))
+            .replace("{developer}", b(self.developer))
             .replace("{keys}", &keys)
     }
 

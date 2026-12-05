@@ -76,6 +76,15 @@ try {
   doc().querySelector('#settings button[value=close]').click();
   const kept = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
   await check(kept.view === 'anaglyph' && kept.smooth === true, `the view and smoothing kept: ${kept.view}, ${kept.smooth}`);
+  // The developer tools: shown with their switch; without a begun file they say so.
+  doc().getElementById('settings-open').click();
+  doc().querySelector('#settings input[name=developer]').checked = true;
+  view.form.dispatchEvent(new Event('input'));
+  await check(!doc().getElementById('dev').hidden, 'the developer tools shown');
+  doc().getElementById('dev-coins-set').click();
+  await check(/no copy is valid|empty/.test(doc().getElementById('dev-state').textContent),
+    `coins without a file: ${doc().getElementById('dev-state').textContent}`);
+  doc().querySelector('#settings button[value=close]').click();
   // Off again: the headless browser draws with a software renderer, too slow for smoothing at
   // full speed (a GPU is not).
   doc().getElementById('settings-open').click();
