@@ -332,6 +332,11 @@ impl Player {
         self.view()
     }
 
+    /// The pixels enlarged by OmniScale rather than as squares.
+    pub fn set_smooth(&mut self, on: bool) {
+        self.renderer.smooth = on;
+    }
+
     pub fn set_depth(&mut self, depth: f32) {
         self.depth = depth;
     }

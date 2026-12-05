@@ -29,8 +29,21 @@ fn render_with(
     view: View,
     circles: &[Circle],
 ) -> Vec<u32> {
+    render_at(device, queue, scene, view, circles, 1, false)
+}
+
+/// The picture at `k` times the eye's size, smoothed or not.
+fn render_at(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    scene: &Scene,
+    view: View,
+    circles: &[Circle],
+    k: u32,
+    smooth: bool,
+) -> Vec<u32> {
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let (w, h) = (EYE_W as u32, EYE_H as u32);
+    let (w, h) = (EYE_W as u32 * k, EYE_H as u32 * k);
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -47,6 +60,7 @@ fn render_with(
     });
     let target_view = texture.create_view(&Default::default());
     let mut r = Renderer::new(device, format);
+    r.smooth = smooth;
     r.prepare(device, queue, scene);
     let mut enc = device.create_command_encoder(&Default::default());
     let target = Target {
@@ -138,4 +152,68 @@ fn placement_keeps_the_proportions() {
     let p = place(1920, 1080, 1, true);
     assert_eq!((p.w, p.h, p.x, p.y), (1536.0, 896.0, 192.0, 92.0));
     assert_eq!(place(768, 224, 2, true).w, 384.0);
+}
+
+#[test]
+fn smoothing_rounds_a_staircase_and_keeps_flat_areas() {
+    let Some((device, queue)) = gpu() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    // A 32 × 32 staircase of dark on light at (100, 50).
+    let (dark, light) = (0xff10_1014u32, 0xff20_20f0u32);
+    let mut atlas = vec![0u32; rc_hw::scene::ATLAS * rc_hw::scene::ATLAS];
+    for y in 0..32 {
+        for x in 0..32 {
+            atlas[y * rc_hw::scene::ATLAS + x] = if x <= y { dark } else { light };
+        }
+    }
+    let scene = Scene {
+        atlas: std::sync::Arc::new(atlas),
+        atlas_rows: 32,
+        quads: vec![rc_hw::scene::Quad {
+            x: 100,
+            y: 50,
+            w: 32,
+            h: 32,
+            eyes: rc_hw::scene::eyes::BOTH,
+            ..Default::default()
+        }],
+        background: 0xff00_0000,
+        atlas_changed: true,
+    };
+    let k = 4;
+    let colours = |px: &[u32]| {
+        let w = EYE_W * k as usize;
+        let mut c = std::collections::HashSet::new();
+        for y in 50 * k as usize..82 * k as usize {
+            for x in 100 * k as usize..132 * k as usize {
+                c.insert(px[y * w + x]);
+            }
+        }
+        c
+    };
+    let plain = render_at(&device, &queue, &scene, View::Left, &[], k, false);
+    let smooth = render_at(&device, &queue, &scene, View::Left, &[], k, true);
+    assert_eq!(colours(&plain).len(), 2);
+    assert!(
+        colours(&smooth).len() > 2,
+        "{} colours",
+        colours(&smooth).len()
+    );
+    let w = EYE_W * k as usize;
+    // Far from the edge each side keeps its colour: the bottom left and the top right corners.
+    assert_eq!(
+        smooth[(81 * k as usize + 2) * w + 100 * k as usize + 1],
+        dark
+    );
+    assert_eq!(
+        smooth[(50 * k as usize + 1) * w + 131 * k as usize + 2],
+        light
+    );
+    // And at 1× nothing changes (a texel is a pixel).
+    let one = render_at(&device, &queue, &scene, View::Left, &[], 1, true);
+    let ref_ = render_at(&device, &queue, &scene, View::Left, &[], 1, false);
+    let differ = one.iter().zip(&ref_).filter(|(a, b)| a != b).count();
+    assert!(differ < 32 * 32 / 8, "{differ} pixels differ at 1x");
 }

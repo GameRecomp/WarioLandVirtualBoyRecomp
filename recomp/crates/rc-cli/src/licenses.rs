@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 const PROJECT: &str = include_str!("../../../../LICENSE");
+const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
 
 /// The licences text for the workspace packages `roots` (and what they depend on).
 pub fn text(roots: &[&str]) -> Result<String, String> {
@@ -141,15 +142,17 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     s.push_str(
         "WarioLandVirtualBoyRecomp: the licences of what this program is made of\n\
          =======================================================================\n\n\
-         The program is WarioLandVirtualBoyRecomp's (MIT, part 1), with the Rust crates and libraries\n\
-         listed in part 2 (SDL3 among them, as sdl3-src). The game itself is not part of it: it\n\
-         comes from your own cartridge dump; the colour pack, if you use it, is fetched from its\n\
-         home and keeps its own licence.\n\n",
+         The program is WarioLandVirtualBoyRecomp's (MIT, part 1), with OmniScale ported from SameBoy\n\
+         (part 2) and the Rust crates and libraries listed in part 3 (SDL3 among them, as sdl3-src).\n\
+         The game itself is not part of it: it comes from your own cartridge dump; the colour pack, if\n\
+         you use it, is fetched from its home and keeps its own licence.\n\n",
     );
     s.push_str("1. WarioLandVirtualBoyRecomp\n----------------------------\n\n");
     s.push_str(PROJECT.trim_end());
+    s.push_str("\n\n2. OmniScale (SameBoy), the smoothing in the renderer\n------------------------------------------------------\n\n");
+    s.push_str(OMNISCALE.trim_end());
     s.push_str(&format!(
-        "\n\n2. Crates and libraries ({})\n----------------------------\n\n",
+        "\n\n3. Crates and libraries ({})\n----------------------------\n\n",
         crates.len()
     ));
     for (name, licence) in &crates {
@@ -157,7 +160,7 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     }
     for (i, (text, users)) in texts.values().enumerate() {
         s.push_str(&format!(
-            "\n2.{} Used by: {}\n{}\n\n{}\n",
+            "\n3.{} Used by: {}\n{}\n\n{}\n",
             i + 1,
             users.iter().cloned().collect::<Vec<_>>().join(", "),
             "-".repeat(60),

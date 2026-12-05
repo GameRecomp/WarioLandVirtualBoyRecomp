@@ -38,6 +38,11 @@ impl Offscreen {
 
     /// The scene drawn at `w × h` in `view` with `camera`, `circles` over it, as `0xAABBGGRR`
     /// pixels.
+    /// The pixels smoothed by OmniScale (`smooth`).
+    pub fn set_smooth(&mut self, on: bool) {
+        self.renderer.smooth = on;
+    }
+
     pub fn render(
         &mut self,
         scene: &Scene,

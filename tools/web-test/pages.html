@@ -71,10 +71,17 @@ try {
   await check(view.value === 'left', `the view at first: ${view.value}`);
   view.value = 'anaglyph';
   doc().querySelector('#settings input[name=show_fps]').checked = true;
+  doc().querySelector('#settings input[name=smooth]').checked = true;
   view.form.dispatchEvent(new Event('input'));
   doc().querySelector('#settings button[value=close]').click();
   const kept = JSON.parse(f.contentWindow.localStorage.getItem('vbwarioland.settings'));
-  await check(kept.view === 'anaglyph', `the view kept: ${kept.view}`);
+  await check(kept.view === 'anaglyph' && kept.smooth === true, `the view and smoothing kept: ${kept.view}, ${kept.smooth}`);
+  // Off again: the headless browser draws with a software renderer, too slow for smoothing at
+  // full speed (a GPU is not).
+  doc().getElementById('settings-open').click();
+  doc().querySelector('#settings input[name=smooth]').checked = false;
+  view.form.dispatchEvent(new Event('input'));
+  doc().querySelector('#settings button[value=close]').click();
   await sleep(1000);
   await check(alerts.length === 0, 'still no error');
   const fps = await until('the frames a second', () => /^\d+ FPS \d+ HZ$/.test(doc().getElementById('fps').textContent)

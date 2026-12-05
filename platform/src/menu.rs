@@ -36,6 +36,7 @@ pub enum Item {
     Scale,
     Fullscreen,
     IntegerScale,
+    Smooth,
     Vsync,
     View,
     Depth,
@@ -49,10 +50,11 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 14] = [
+pub const ITEMS: [Item; 15] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
+    Item::Smooth,
     Item::Vsync,
     Item::View,
     Item::Depth,
@@ -110,6 +112,7 @@ impl Item {
             Item::Scale => "WINDOW SIZE",
             Item::Fullscreen => "FULL SCREEN",
             Item::IntegerScale => "WHOLE PIXELS",
+            Item::Smooth => "SMOOTH PIXELS",
             Item::Vsync => "VSYNC",
             Item::View => "VIEW",
             Item::Depth => "DEPTH (LAYERS)",
@@ -131,6 +134,7 @@ impl Item {
             Item::Scale => format!("{}X", s.scale),
             Item::Fullscreen => b(s.fullscreen),
             Item::IntegerScale => b(s.integer_scale),
+            Item::Smooth => b(s.smooth),
             Item::Vsync => b(s.vsync),
             Item::View => s.view.name().to_uppercase(),
             Item::Depth => format!("{:.1}", s.depth),
@@ -157,6 +161,10 @@ impl Item {
             }
             Item::IntegerScale => {
                 s.integer_scale = !s.integer_scale;
+                Effect::Live
+            }
+            Item::Smooth => {
+                s.smooth = !s.smooth;
                 Effect::Live
             }
             Item::Vsync => {

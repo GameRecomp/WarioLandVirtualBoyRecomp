@@ -146,7 +146,8 @@ struct Pass {
     mono: u32,
     /// 1 in the layers view (it adds `layers_shift`), else 0.
     layers: f32,
-    _pad: u32,
+    /// 1: the texels smoothed by OmniScale (layers.wgsl).
+    smooth: u32,
 }
 
 /// Uniforms of one pass, at an offset dynamic uniform buffers allow everywhere.
@@ -162,6 +163,8 @@ pub struct Renderer {
     instances: wgpu::Buffer,
     count: u32,
     pub integer_scale: bool,
+    /// Pixel art enlarged by OmniScale rather than drawn as squares (not the original).
+    pub smooth: bool,
     overlay: Overlay,
     image: Picture,
 }
@@ -444,7 +447,9 @@ impl Renderer {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: None,
+                        // Premultiplied: smoothed edges blend over what is behind; a whole texel
+                        // (alpha 1) replaces it, as without blending.
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                         write_mask: mask,
                     })],
                 }),
@@ -466,6 +471,7 @@ impl Renderer {
             instances,
             count: 0,
             integer_scale: false,
+            smooth: false,
             overlay: Overlay::new(device, format),
             image: Picture::new(device, format),
         }
@@ -584,7 +590,7 @@ impl Renderer {
                 }),
                 mono: u32::from(mono),
                 layers: if view == View::Layers { 1.0 } else { 0.0 },
-                _pad: 0,
+                smooth: u32::from(self.smooth),
             };
             queue.write_buffer(
                 &self.uniforms,

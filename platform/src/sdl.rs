@@ -184,6 +184,7 @@ impl Window {
         surface.configure(&device, &config);
         let mut renderer = Renderer::new(&device, format);
         renderer.integer_scale = options.integer_scale;
+        renderer.smooth = options.smooth;
         eprintln!(
             "graphics: {} ({:?})",
             adapter.get_info().name,
@@ -588,6 +589,7 @@ impl Window {
         self.fast_forward = s.fast_forward;
         self.show_fps = s.show_fps;
         self.renderer.integer_scale = s.integer_scale;
+        self.renderer.smooth = s.smooth;
         match (&self.touch, s.touch) {
             (None, true) => self.touch = Some(Touch::default()),
             (Some(_), false) => self.touch = None,
@@ -777,6 +779,7 @@ impl Window {
             .shot_renderer
             .get_or_insert_with(|| Renderer::new(&self.device, crate::offscreen::FORMAT));
         r.integer_scale = self.renderer.integer_scale;
+        r.smooth = self.renderer.smooth;
         let camera = Camera {
             tilt: self.tilt.get(),
             depth: self.depth,

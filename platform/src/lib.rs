@@ -70,6 +70,8 @@ pub struct Options {
     pub menu: bool,
     /// The game's frames a second and the display's rate in the top left corner.
     pub show_fps: bool,
+    /// The pixels enlarged by OmniScale rather than as squares.
+    pub smooth: bool,
     /// The settings as read, for the menu to change and save (none: the menu changes nothing on
     /// disk).
     pub settings: Option<settings::Settings>,
@@ -150,6 +152,7 @@ impl Default for Options {
             fast_forward: true,
             menu: true,
             show_fps: false,
+            smooth: false,
             settings: None,
         }
     }

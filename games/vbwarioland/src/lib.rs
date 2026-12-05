@@ -198,6 +198,7 @@ OPTIONS:
     --scale N         window size as a multiple of 384x224 (default 2)
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
+    --smooth          the pixels enlarged smoothly (OmniScale), not as squares
     --view V          left (default: one eye, as the hardware draws it), right, anaglyph,
                       side-by-side, cross-eyed, layers (V switches)
     --depth X         layer movement per pixel of parallax at full tilt (default 1.5)
@@ -275,6 +276,7 @@ fn parse_args() -> Result<Args, String> {
             "--scale" => a.options.scale = num(it.next(), "--scale")? as u32,
             "--fullscreen" => a.options.fullscreen = true,
             "--integer-scale" => a.options.integer_scale = true,
+            "--smooth" => a.options.smooth = true,
             "--depth" => a.options.depth = num(it.next(), "--depth")? as f32,
             "--no-vsync" => a.options.vsync = false,
             "--tilt" => {
@@ -710,6 +712,7 @@ fn render_shot(
         }
         None => Vec::new(),
     };
+    o.set_smooth(options.smooth);
     let px = o.render(scene, options.view, camera, &circles, w, h);
     let png = rc_platform::png::encode_rgba(w as usize, h as usize, &px);
     std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))
