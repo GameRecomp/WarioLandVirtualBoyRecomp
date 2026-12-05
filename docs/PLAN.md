@@ -320,6 +320,11 @@ original's picture unchanged in the middle, the game's state only read.
 - [x] Test over the scripted session (`tests/wide.rs`): the game's frames the same, the screen's part of
       the view the plain picture in every frame and either eye, the level beside it; frame hashes the
       same with and without a wide view; stages across and down looked at from several save points
+- [x] The maintainer's report (the status bar moved with Wario, bars beside the picture now and then):
+      the status bar stays in the view's middle; planes known by their BG map (the game renumbers its
+      worlds); the room's list of layers decides each plane's layer (the look on screen is ambiguous,
+      blank planes agree with dozens); `MX`'s whole halfword; a level narrower than the view in its
+      middle; the view shown with the pictures drawn for it
 - [ ] Objects made earlier for the view (as WarioLand3Recomp's): **(open)** where the game makes them
 - [ ] A whole playthrough looked at in a wide view
 
@@ -550,3 +555,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-05 | **A Windows package is one `.exe`** (as WarioLand3Recomp's, instead of a zip with `data/`): the converter appends the files to the template's program (a directory and a trailer at the end, `rc_convert::bundle`), and the program reads them from its own file before looking beside it. Windows ignores bytes after the last section, so nothing in the PE is rewritten and the converter page does it as well; a signature on the shell would not survive (the shells are not signed). |
 | 2026-12-03 | **The page builds its own templates** (as WarioLand3Recomp's): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page offers what `platforms.json` offers without a release existing, from the same commit; the Pages run fails when a template is missing. |
 | 2026-12-05 | **Wider views from the levels' layout** (the maintainer's request, as WarioLand3Recomp's, without zoom): the BG maps hold only a cell or two ahead of the screen, so the planes beside it are built from the level layers the game builds its columns from, read from ROM and WRAM; which layer a world shows is found by comparing its cells on screen (the game keeps no list of them where it was found). The setting is `aspect`, as `view` names the render mode here. Only the layers reach beyond the screen: the frame buffers, and with them the frame hashes, stay the hardware's. The status bar stays on the screen; screens without a level are black beside the picture, as the Virtual Boy's background. |
+| 2026-12-05 | **The status bar stays in the view's middle** (the maintainer's report: it moved with Wario): at a level's side the screen moves off the view's middle, and the status bar with it; now pictures that do not scroll beside the level's rows are drawn in the view's middle, as the VIP draws (it knows the worlds as they are then). |

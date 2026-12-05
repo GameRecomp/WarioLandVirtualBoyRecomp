@@ -166,22 +166,29 @@ view lies, the renderer and `compose_view` draw it). The view is at most 640 pix
 
 - **The level's planes go on** (`games/vbwarioland/src/wide.rs`): the BG maps hold only 128 pixels more
   than the screen as a ring the game fills a cell or two ahead, so the planes beside the screen come
-  from the level's layout (RESEARCH.md, "Wider views"): each world across the screen is matched with
-  the layer whose cells it shows on screen, and its columns beside the screen are built as the game
-  builds them. The VIP draws such a world across the whole view: the BG map on the screen, the layer's
+  from the level's layout (RESEARCH.md, "Wider views"): the room's list of layers is found (the one
+  naming, for each plane, a layer that agrees with what its world shows on screen) and kept while it
+  fits, and each plane's columns beside the screen are built as the game builds them. The VIP draws such a world across the whole view: the BG map on the screen, the layer's
   cells beside it (`Plane`), with the same tags, so colour packs, smoothing and the eyes' parallax apply
   there as on the screen.
 - **At a level's sides** the view stops there and the screen moves off the middle (the level's widest
-  plane decides); a level narrower than the view keeps the screen in the middle, black beside it.
+  plane decides); a level narrower than the view lies in its middle.
 - **Other worlds and objects** that cross the screen's edge are drawn on into the view while a level
   shows (the enemies the game keeps up to 95 pixels beyond the screen); elsewhere (title, menus, save
   points) they stop at the screen's edge, and the view is black beside the picture, as the Virtual
   Boy's own background.
-- **The status bar** stays where it is on the screen.
+- **The status bar** stays in the view's middle while the screen moves off it: as it draws, the VIP
+  takes backgrounds across the screen that have no plane, do not scroll (their source is where they
+  are shown) and lie beside the level's rows for such pictures, and moves them, and the objects wholly
+  within their rows, to the view's middle.
+- The view a frame shows is the one its pictures were drawn for (the VIP draws a frame ahead of the
+  one shown), so the pictures and the view never disagree by a frame.
 
 Held over a scripted session (`games/vbwarioland/tests/wide.rs`): the game's frames are the same, the
-screen's part of the view is the plain picture in every frame and either eye, and beside the screen the
-level shows in 3060 of 3063 sides.
+screen's part of the view is the plain picture in every frame and either eye (the status bar at its place
+in the view's middle), and beside the screen the level shows in 3060 of 3062 sides. Over 24 stages
+from every save point, up and down, a plane of the level goes without its layer only for a few frames
+as a room starts.
 
 ## Pictures every other frame
 

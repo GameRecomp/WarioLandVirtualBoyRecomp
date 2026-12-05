@@ -200,8 +200,25 @@ screen as WarioLand3Recomp's M6c:
   `0x070059F4`, `0x07009D28`, `0x0700B650`, `0x0700E3A0`, `0x0700FB3C`: found by their shape, the four
   column buffers being the surest part), and four in WRAM at `0x05007F0C` (40 bytes apart) for planes
   whose block map the game copies to WRAM (`0x05002E6E`, `0x0500380E`, `0x05003B56` in the first level:
-  blocks that break). The game keeps no list of the descriptors in use where it was found, so a world's
-  layer is found by comparing its cells on screen with every layer's (wide.rs).
+  blocks that break).
+- **A room's layers are a list in the ROM** (found 2026-12-05 from the routine that fills the ring when a
+  room starts, `0xFFF52030`, and the one that follows the camera, `0xFFF5223A`): each room's code passes
+  a count and a list of descriptor pointers (ROM `0xFFE0xxxx`, or the WRAM slots), the lists' places
+  read from a table at `0x0700410C` (16 bytes apart); the lists lie back to back from about `0x070035E0`.
+  The game keeps one 24-byte entry per plane at `0x05007DA4` in the list's order: the low 4 bits of
+  its first halfword the BG map, its top bits set while in use (the status bar is one too, past the
+  list's layers). The first level's room: `0x022A8`, `0x022D0`, the two WRAM slots, `0x02348` for BG
+  maps 0–4.
+- **The look on screen does not name a layer**: other layers with the same cells where the screen is
+  exist (a room at `0x07574`… is 4096 pixels wide, a layer at `0x07C7C` with the same picture there
+  1024), and a plane blank on screen agrees with dozens. So wide.rs finds the room's list (the list
+  that names, at each plane's place, a layer agreeing with what its world shows), keeps it while it
+  fits, and takes every plane's layer from it, blank ones too; a world's own match only where no list
+  fits.
+- **`MX` holds the whole place**: a level 5632 pixels wide puts the camera at 5248, more than the 13
+  bits the VIP reads (it wraps at 512 anyway): the game writes the place in the whole halfword.
+- **The game renumbers its worlds while it runs**: it puts a world before the planes for a picture
+  between them (a spiked ball), so planes are known by their BG map, not their world.
 - **Levels scroll down too**: a stage below the fifth save point is 16 × 35 blocks of 32 pixels (512 ×
   1120), `MY` up to 758 (the VIP wraps it at 512 as `MX`). The planes' bounds are the layer's size; the
   camera stops at them.
