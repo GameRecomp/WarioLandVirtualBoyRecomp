@@ -332,6 +332,20 @@ impl Colors {
         (p.mask >> i & 1 != 0).then(|| [p.rgb[i * 3], p.rgb[i * 3 + 1], p.rgb[i * 3 + 2]])
     }
 
+    /// The set a tile painted only in contexts takes where none matches (its most common colours)
+    /// when the pack also leaves pixels of it to the mode's colours (a plain fill painted where it
+    /// showed): such a tile's colours there depend on the picture around it. 0 for any other.
+    pub fn fallback_fill(&self, ch: u16) -> u16 {
+        let c = usize::from(ch & 0x7ff);
+        if !self.has_sets.get(c).copied().unwrap_or(false)
+            || self.chars.get(c).is_none_or(|p| p.is_some())
+            || self.auto_chars.get(c).is_none_or(|&p| p == 0)
+        {
+            return 0;
+        }
+        self.elsewhere.get(&self.keys[c]).copied().unwrap_or(0)
+    }
+
     /// The colour of a character's texel the pack leaves to the mode's colours, by its shade.
     pub fn auto(&self, ch: u16, texel: u8, shade: u8) -> Option<[u8; 3]> {
         let pixels = self.auto_chars.get(usize::from(ch & 0x7ff)).copied()?;

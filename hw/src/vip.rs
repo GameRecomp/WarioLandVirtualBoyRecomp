@@ -537,6 +537,59 @@ fn shaded(gains: &[f32; 4], shade: u8, [r, g, b]: [u8; 3]) -> u32 {
     0xff00_0000 | c(b) << 16 | c(g) << 8 | c(r)
 }
 
+/// A plain fill the pack paints only where it showed, and leaves to the mode's colours elsewhere,
+/// takes its most common colours where no context matches (the save points' panels). Within a
+/// picture the pack does not paint (a stage's far background) those are squares of another
+/// colour: there, a fill takes the colours by depth as the pixels around it. Decided per
+/// character and frame, by its edges: of the pixels beside its texels (of other characters) less
+/// than one in nine painted (the panels: about one in three; a far background: none).
+/// `fills`: (quad, atlas offset).
+fn fills_among_unpainted(
+    layers: &Layers,
+    atlas: &mut [u32],
+    gains: &[f32; 4],
+    fills: &[(usize, usize)],
+) {
+    let ch_of = |o: usize| tag::ch(layers.tags[o]).map_or(u16::MAX, |c| c.0);
+    // Per character: pixels beside it painted, unpainted.
+    let mut votes: std::collections::HashMap<u16, (u32, u32)> = Default::default();
+    for &(qi, o) in fills {
+        let q = &layers.quads[qi];
+        let (x, y) = ((o % ATLAS) as i32, (o / ATLAS) as i32);
+        let ch = ch_of(o);
+        let v = votes.entry(ch).or_default();
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (px, py) = (x + dx, y + dy);
+            if !(i32::from(q.u)..i32::from(q.u) + i32::from(q.w)).contains(&px)
+                || !(i32::from(q.v)..i32::from(q.v) + i32::from(q.h)).contains(&py)
+            {
+                continue;
+            }
+            let p = py as usize * ATLAS + px as usize;
+            let t = layers.tags[p];
+            if t & tag::OPAQUE == 0 || ch_of(p) == ch {
+                continue;
+            }
+            if painted(layers.paint_at(p)).is_some() {
+                v.0 += 1;
+            } else {
+                v.1 += 1;
+            }
+        }
+    }
+    for &(qi, o) in fills {
+        if votes
+            .get(&ch_of(o))
+            .is_some_and(|&(painted, unpainted)| painted * 8 < unpainted)
+        {
+            let ramp =
+                &crate::colors::AUTO_WORLDS[crate::colors::auto_world(layers.quads[qi].parallax)];
+            let shade = tag::shade(layers.tags[o]);
+            atlas[o] = shaded(gains, shade, ramp[usize::from(shade)]);
+        }
+    }
+}
+
 /// Colour step 3 (docs/RENDERING.md): a picture the game draws for the right eye alone uses
 /// characters of its own, which the pack may not paint. Such a quad takes its colours from what
 /// the left eye's own pictures show over it: an unpainted texel takes the colour of the frontmost
@@ -2008,10 +2061,13 @@ impl Vip {
         let loaded = colors.is_loaded();
         let mut open: Vec<(usize, usize)> = Vec::new();
         let mut unknown: Vec<(usize, usize)> = Vec::new();
+        // Texels of fills coloured by their fallback set ([`Colors::fallback_fill`]).
+        let mut fills: Vec<(usize, usize)> = Vec::new();
         for (qi, q) in layers.quads.iter().enumerate() {
             let (u, w) = (usize::from(q.u), usize::from(q.w));
             let right = loaded && q.eyes == eyes::RIGHT;
             let sprite = loaded && !right && layers.object[qi];
+            let world = loaded && !layers.object[qi];
             let auto = loaded.then(|| {
                 if layers.object[qi] {
                     &crate::colors::AUTO_OBJECTS[usize::from(layers.palette[qi] & 3)]
@@ -2045,6 +2101,13 @@ impl Vip {
                     {
                         unknown.push((qi, o + k));
                     }
+                    if world && t & tag::OPAQUE != 0 && tag::set(t) != 0 {
+                        if let Some((ch, _)) = tag::ch(t) {
+                            if colors.fallback_fill(ch) == tag::set(t) {
+                                fills.push((qi, o + k));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2053,6 +2116,9 @@ impl Vip {
         }
         if !unknown.is_empty() {
             from_the_sprite(layers, atlas, &gains, &peak, &unknown);
+        }
+        if !fills.is_empty() {
+            fills_among_unpainted(layers, atlas, &gains, &fills);
         }
         out.atlas_rows = rows;
         out.atlas_changed = true;
