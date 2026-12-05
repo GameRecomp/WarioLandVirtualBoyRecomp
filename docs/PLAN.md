@@ -320,7 +320,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - WarioLand3Recomp's features not taken over (2026-12-05), as they are the Color Game Boy's: the wider
   view and everything around it (objects beyond the screen, bars, rooms' sides, RC_VIEWHASH), the
   sprite limit (the VIP has none), the outline font and the translations drawn over the game's text (its
-  glyph table; the translations are out there too), the game's language (this cartridge has one),
+  glyph table; the translations are out there too), the game's language setting (this cartridge has a single language),
   smooth scrolling between frames (our layers come scrolled from the VIP: the scroll inside a world
   is not known to the host) and with it Android's request for 120 Hz, the tile atlas, its CPU
   smoothing and packs of tiles (our layers are whole worlds; smoothing is in the shader instead).
