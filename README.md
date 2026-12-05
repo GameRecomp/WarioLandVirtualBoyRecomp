@@ -7,6 +7,9 @@ browser, from your own cartridge dump: as the Virtual Boy showed it, and if you 
 with its depth as layers that move apart when you tilt your phone, or in colour.** (macOS and iOS are switched
 off for now.)
 
+**→ [Open the converter in your browser](https://gamerecomp.github.io/WarioLandVirtualBoyRecomp/)**: give it
+your own cartridge dump and it builds the game for your system, or lets you play it right there.
+
 WarioLandVirtualBoyRecomp is an unofficial project that rebuilds the game as a native program: no emulator. The
 game's own code is translated ahead of time ("static recompilation") into native code and runs on a small Rust
 replacement for the Virtual Boy's hardware. SDL3 handles the window, input and sound; the picture is drawn
@@ -26,8 +29,9 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 
 ## Playing (once it is ready)
 
-1. Download the converter for your system from the releases, or open the web page: it makes the package
-   for any system, or plays the game right there.
+1. Download the converter for your system from the releases, or open the
+   [converter page](https://gamerecomp.github.io/WarioLandVirtualBoyRecomp/): it makes the package for any
+   system, or plays the game right there.
 2. `recomp convert "Virtual Boy Wario Land (JU) [!].vb" --system linux` (or `windows`, `android`,
    `linux-arm64`, `windows-arm64`) writes the game ready to run (Linux: an AppImage; Android: an APK).
 3. Or play on the browser page: your dump stays in your browser.
