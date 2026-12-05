@@ -240,6 +240,10 @@ fn parse_args() -> Result<Args, String> {
     };
     let mut options = Options::default();
     settings.apply(&mut options);
+    options.teleports = vbwlsave::ROOMS
+        .iter()
+        .map(|&(room, name, _)| (room, name.to_string()))
+        .collect();
     let mut a = Args {
         rom: std::env::var_os("RC_ROM").map(PathBuf::from),
         colorpack: std::env::var_os("RC_COLORPACK").map(PathBuf::from),
@@ -471,6 +475,11 @@ fn run() -> Result<(), String> {
         None
     };
     let music_log = std::env::var_os("RC_MUSIC_LOG").is_some();
+    // RC_WRAM=file@N: WRAM (64 KiB from 0x0500_0000) at frame N, for research.
+    let wram_dump: Option<(String, u64)> = std::env::var("RC_WRAM").ok().and_then(|v| {
+        let (path, n) = v.rsplit_once('@')?;
+        Some((path.to_string(), n.parse().ok()?))
+    });
     let script = Script::from_env()?;
     let mut offscreen = None;
     let trace = |t: &str| std::env::var("RC_TRACE").is_ok_and(|v| v.split(',').any(|x| x == t));
@@ -482,6 +491,16 @@ fn run() -> Result<(), String> {
         // The trace sees what the interpreter runs: run it alone.
         machine.lifted = None;
         machine.trace = Some(Default::default());
+    }
+    // RC_WATCH=ADDR[-END] (hexadecimal CPU addresses in WRAM): every load and store there.
+    if let Ok(v) = std::env::var("RC_WATCH") {
+        let hex = |t: &str| usize::from_str_radix(t.trim().trim_start_matches("0x"), 16).ok();
+        let (a, b) = v.split_once('-').unwrap_or((&v, &v));
+        let (a, b) = (
+            hex(a).ok_or("RC_WATCH: ADDR[-END] in hex")? & 0xffff,
+            hex(b).ok_or("RC_WATCH: ADDR[-END] in hex")? & 0xffff,
+        );
+        machine.wram_watch = Some((a..b + 1, Vec::new()));
     }
     if trace("sram") {
         machine.sram_log = Some(Vec::new());
@@ -508,7 +527,15 @@ fn run() -> Result<(), String> {
     let mut written_at = None;
     let mut layer_stats = LayerStats::default();
     let pokes = pokes_from_env()?;
+    // RC_TELEPORT=ROOM@N: the developer menu's TELEPORT TO at frame N, headless.
+    let teleport_at: Option<(u32, u64)> = std::env::var("RC_TELEPORT").ok().and_then(|v| {
+        let (room, n) = v.split_once('@')?;
+        Some((room.parse().ok()?, n.parse().ok()?))
+    });
     loop {
+        if let Some((room, _)) = teleport_at.filter(|t| t.1 == frame) {
+            dev_edit(&mut machine, rc_platform::DevEdit::Teleport(room));
+        }
         for &(_, addr, value, width) in pokes.iter().filter(|p| p.0 == frame) {
             match width {
                 1 => machine.write8(addr, value as u8),
@@ -548,6 +575,9 @@ fn run() -> Result<(), String> {
                 machine.halted,
                 machine.vip.status()
             );
+        }
+        if let Some((path, _)) = wram_dump.as_ref().filter(|(_, n)| *n == frame) {
+            std::fs::write(path, &machine.wram).map_err(|e| format!("{path}: {e}"))?;
         }
         if let Some(path) = script.render_shot(frame) {
             render_shot(&mut offscreen, &scene, &args.options, path)?;
@@ -629,6 +659,17 @@ fn run() -> Result<(), String> {
             for pc in m.iter().take(40) {
                 eprintln!("  miss {pc:08x}");
             }
+        }
+    }
+    if let Some((_, log)) = &machine.wram_watch {
+        let frame_cycles = 20_000_000 / 50;
+        for &(c, pc, o, v, w) in log {
+            eprintln!(
+                "watch frame {} pc {pc:08x} {} {:08x} = {v:02x}",
+                c / frame_cycles,
+                if w { "write" } else { "read" },
+                0x0500_0000 + o
+            );
         }
     }
     if let Some(log) = &machine.sram_log {
@@ -765,6 +806,13 @@ fn dev_edit(machine: &mut rc_runtime::Machine, e: rc_platform::DevEdit) {
     let edit = match e {
         rc_platform::DevEdit::Coins(c) => vbwlsave::LiveEdit::Coins(c),
         rc_platform::DevEdit::Lives(l) => vbwlsave::LiveEdit::Lives(l),
+        rc_platform::DevEdit::Teleport(room) => {
+            match teleport(machine, room) {
+                Ok(()) => eprintln!("developer: teleported to room {room}"),
+                Err(err) => eprintln!("developer: room {room}: {err}"),
+            }
+            return;
+        }
     };
     match vbwlsave::live_edit(&mut machine.wram, &mut machine.sram, edit) {
         Ok(()) => {
@@ -773,6 +821,30 @@ fn dev_edit(machine: &mut rc_runtime::Machine, e: rc_platform::DevEdit) {
         }
         Err(err) => eprintln!("developer: {e:?}: {err}"),
     }
+}
+
+/// Frames from the reset to the room: the game's start through the title and the file select
+/// (Start every 200 frames), and the room shown.
+pub const TELEPORT_FRAMES: u32 = 1400;
+
+/// The developer menu's TELEPORT TO: the file played resumes in `room` (`vbwlsave::teleport`), the
+/// console starts again and Start is pressed through the precaution screen, the title and the
+/// file select, unpaced, until the room shows. As WarioLand3Recomp's.
+pub fn teleport(machine: &mut rc_runtime::Machine, room: u32) -> Result<(), String> {
+    vbwlsave::teleport(&mut machine.sram, room).map_err(|e| e.to_string())?;
+    machine.sram_dirty = true;
+    machine.reset();
+    let mut discard = Vec::new();
+    for f in 0..TELEPORT_FRAMES {
+        let start = (200..=1200).step_by(200).any(|s| (s..s + 5).contains(&f));
+        let keys = rc_hw::keypad::SIGNATURE | if start { rc_hw::keypad::START } else { 0 };
+        machine.set_keys(keys);
+        machine.run_frame();
+        discard.clear();
+        machine.take_audio(&mut discard);
+        machine.vsu.take_music();
+    }
+    Ok(())
 }
 
 /// The cartridge RAM kept as `<user dir>/<stem>.json` (`vbwlsave::json`, docs/SAVES.md): every

@@ -68,6 +68,9 @@ pub struct Machine {
     pub(crate) exceptions: u64,
     /// `RC_TRACE=sram`: the cartridge RAM's accesses.
     pub sram_log: Option<Vec<SramAccess>>,
+    /// `RC_WATCH`: loads and stores in this WRAM range (offsets), logged as [`SramAccess`] (for
+    /// research; native code reaches WRAM without it, so with the interpreter or lifted code).
+    pub wram_watch: Option<(std::ops::Range<usize>, Vec<SramAccess>)>,
 }
 
 impl Machine {
@@ -109,12 +112,35 @@ impl Machine {
             syncs: 0,
             exceptions: 0,
             sram_log: None,
+            wram_watch: None,
         };
         m.schedule();
         m
     }
 
+    /// Starts the console again (its reset button): the CPU, the hardware and WRAM as at power on.
+    /// The cartridge (its ROM and RAM), the code, the colours and the settings stay.
+    pub fn reset(&mut self) {
+        let mut fresh = Machine::new(std::mem::take(&mut self.rom));
+        fresh.sram = std::mem::take(&mut self.sram);
+        fresh.lifted = self.lifted.take();
+        fresh.skip_idle = self.skip_idle;
+        std::mem::swap(&mut fresh.vip.colors, &mut self.vip.colors);
+        fresh.vsu.music = self.vsu.music.as_ref().map(|_| Default::default());
+        *self = fresh;
+    }
+
     // ---- memory ----
+
+    /// `RC_WATCH`: a load or store at WRAM offset `o`.
+    #[inline]
+    fn watch(&mut self, o: usize, v: u32, write: bool) {
+        if let Some((range, log)) = &mut self.wram_watch {
+            if range.contains(&o) {
+                log.push((self.cpu.cycles, self.cpu.pc, o as u32, v as u8, write));
+            }
+        }
+    }
 
     pub fn read16(&mut self, a: u32) -> u16 {
         let a = a & 0x07ff_fffe;
@@ -123,6 +149,7 @@ impl Machine {
             2 => u16::from(self.misc_read(a)),
             5 => {
                 let o = a as usize & (WRAM_SIZE - 1);
+                self.watch(o, u32::from(self.wram[o]), false);
                 u16::from_le_bytes([self.wram[o], self.wram[o + 1]])
             }
             6 => {
@@ -145,7 +172,11 @@ impl Machine {
         match a >> 24 {
             0 => self.vip.read8(a),
             2 => self.misc_read(a),
-            5 => self.wram[a as usize & (WRAM_SIZE - 1)],
+            5 => {
+                let o = a as usize & (WRAM_SIZE - 1);
+                self.watch(o, u32::from(self.wram[o]), false);
+                self.wram[o]
+            }
             6 => {
                 let o = a as usize & (SRAM_SIZE - 1);
                 if let Some(l) = &mut self.sram_log {
@@ -175,7 +206,11 @@ impl Machine {
                 self.vsu.write8(a, v)
             }
             2 => self.misc_write(a, v),
-            5 => self.wram[a as usize & (WRAM_SIZE - 1)] = v,
+            5 => {
+                let o = a as usize & (WRAM_SIZE - 1);
+                self.watch(o, u32::from(v), true);
+                self.wram[o] = v;
+            }
             6 => {
                 let o = a as usize & (SRAM_SIZE - 1);
                 if let Some(l) = &mut self.sram_log {
