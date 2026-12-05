@@ -8,6 +8,7 @@
 //! tilts). `--demo` shows the renderer's test scene instead.
 
 pub mod rumble;
+pub mod wide;
 
 use rc_manifest::{Catalog, Hit};
 use rc_platform::{Options, View};
@@ -206,6 +207,8 @@ OPTIONS:
     --rumble          rumble when Wario is hurt or something breaks (setting `rumble`)
     --rewind          go back while R, the left trigger or the touch button is held (setting
                       `rewind`)
+    --aspect A        the view's shape: original (384 x 224, the default), 16:9, 21:9 (the level
+                      goes on beside the picture), window (the window's shape); setting `aspect`
     --view V          the render mode: 2d (default: one eye, as the hardware draws it),
                       anaglyph (red/cyan glasses), cardboard (both eyes side by side for a
                       Cardboard viewer), 3d (the layers move apart as the phone tilts: gyro
@@ -302,6 +305,11 @@ fn parse_args() -> Result<Args, String> {
                 let v = it.next().unwrap_or_default();
                 a.options.tilt = rc_platform::TiltSource::from_name(&v)
                     .ok_or(format!("--tilt {v:?}: auto, gyro, mouse or off"))?;
+            }
+            "--aspect" => {
+                let v = it.next().unwrap_or_default();
+                a.options.aspect = rc_platform::Aspect::from_name(&v)
+                    .ok_or(format!("--aspect {v:?}: original, 16:9, 21:9 or window"))?;
             }
             "--view" => {
                 let v = it.next().unwrap_or_default();
@@ -543,6 +551,10 @@ fn run() -> Result<(), String> {
     let record = std::env::var("RC_RECORD").ok();
     let mut record_log = String::new();
     let mut scene = rc_hw::scene::Scene::default();
+    // A wider view (wide.rs): the level beside the screen. The window says the shape it wants
+    // (its setting, its size); headless, `--aspect`.
+    let mut surroundings = wide::Surroundings::new(&machine);
+    let mut aspect = args.options.aspect.ratio(None);
     let mut audio = Vec::new();
     let wav_path = std::env::var("RC_WAV").ok();
     let mut wav = wav_path.as_ref().map(|_| Vec::<i16>::new());
@@ -614,6 +626,8 @@ fn run() -> Result<(), String> {
                 if let Some(h) = &mut history {
                     h.push(&machine);
                 }
+                machine.vip.wide =
+                    surroundings.wide(&machine, aspect.and_then(rc_hw::scene::ViewRect::width_for));
                 machine.run_frame();
             }
         }
@@ -650,8 +664,9 @@ fn run() -> Result<(), String> {
             render_shot(&mut offscreen, &scene, &args.options, path)?;
         }
         if let Some(path) = script.shot(frame) {
-            let px = rc_hw::scene::compose(&scene, rc_hw::scene::Eye::Left);
-            let png = rc_platform::png::encode_rgba(rc_hw::scene::EYE_W, rc_hw::scene::EYE_H, &px);
+            let px = rc_hw::scene::compose_view(&scene, rc_hw::scene::Eye::Left);
+            let w = usize::from(scene.view.w);
+            let png = rc_platform::png::encode_rgba(w, rc_hw::scene::EYE_H, &px);
             std::fs::write(path, png).map_err(|e| format!("{path}: {e}"))?;
         }
         audio.clear();
@@ -691,6 +706,9 @@ fn run() -> Result<(), String> {
         profile[2] += t3.elapsed();
         held = input.keys;
         rewind_held = input.rewind;
+        if !args.headless {
+            aspect = input.aspect;
+        }
         if let Some(e) = input.edit {
             dev_edit(&mut machine, e);
             if matches!(e, rc_platform::DevEdit::Teleport(_)) {
@@ -865,7 +883,9 @@ fn render_shot(
         depth: options.depth,
     };
     let wide = matches!(options.view, View::SideBySide | View::CrossEyed);
-    let (w, h) = (if wide { 1536 } else { 768 }, 448);
+    // Twice the view's size (the screen's, or a wider view's).
+    let one = u32::from(scene.view.w) * 2;
+    let (w, h) = (if wide { one * 2 } else { one }, 448);
     // RC_TOUCH=x,y: the touch buttons over the picture, with a finger at x, y (0..1).
     let circles = match std::env::var("RC_TOUCH").ok().and_then(|v| {
         let (x, y) = v.split_once(',')?;

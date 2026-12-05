@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: '2d', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments', flicker: 'blend', rumble: true, rewind: false };
+const DEFAULTS = { view: '2d', aspect: 'original', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, developer: false, music: 'instruments', flicker: 'blend', rumble: true, rewind: false };
 const settings = { ...DEFAULTS };
 let stored = {};
 try { stored = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch { /* the defaults */ }
@@ -49,6 +49,7 @@ let touchSeen = false;
 function applySettings() {
   if (player) {
     if (!player.set_view(settings.view)) settings.view = player.view();
+    if (!player.set_aspect(settings.aspect)) settings.aspect = 'original';
     player.set_depth(Number(settings.depth));
     player.set_smooth(!!settings.smooth);
     player.set_blend_flicker(settings.flicker === 'blend');

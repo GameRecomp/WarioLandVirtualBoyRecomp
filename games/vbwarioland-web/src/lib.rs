@@ -23,6 +23,10 @@ const MANIFEST: &str = include_str!("../../vbwarioland/game.toml");
 #[path = "../../vbwarioland/src/rumble.rs"]
 mod rumble;
 
+/// The level beside the screen for a wider view, the window's own (games/vbwarioland).
+#[path = "../../vbwarioland/src/wide.rs"]
+mod wide;
+
 fn err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
@@ -164,6 +168,9 @@ pub struct Player {
     /// began.
     history: Option<rc_runtime::rewind::History>,
     rewinding: Option<Vec<u8>>,
+    /// The view's shape (`aspect`), and what the wider view knows of the level.
+    aspect: rc_platform::Aspect,
+    surroundings: wide::Surroundings,
 }
 
 /// A player on `canvas` for the cartridge `rom` (checked against the manifest), with the colour
@@ -248,6 +255,7 @@ pub async fn create(
         let n = raw.len().min(machine.sram.len());
         machine.sram[..n].copy_from_slice(&raw[..n]);
     }
+    let surroundings = wide::Surroundings::new(&machine);
     Ok(Player {
         machine,
         scene: Scene::default(),
@@ -269,6 +277,8 @@ pub async fn create(
         rumble: None,
         history: None,
         rewinding: None,
+        aspect: rc_platform::Aspect::Original,
+        surroundings,
     })
 }
 
@@ -309,6 +319,15 @@ impl Player {
                 if let Some(h) = &mut self.history {
                     h.push(&self.machine);
                 }
+                // The view's shape: the setting's, or the canvas's (each picture's, side by side).
+                let columns = if self.view == View::SideBySide { 2 } else { 1 };
+                let ratio = self
+                    .aspect
+                    .ratio(Some((self.config.width / columns, self.config.height)));
+                self.machine.vip.wide = self.surroundings.wide(
+                    &self.machine,
+                    ratio.and_then(rc_hw::scene::ViewRect::width_for),
+                );
                 self.machine.run_frame();
             }
         }
@@ -408,6 +427,13 @@ impl Player {
     /// The view by name (`layers`, `left`, `right`, `anaglyph`, `side-by-side`, `cross-eyed`).
     pub fn set_view(&mut self, name: &str) -> bool {
         View::from_name(name).map(|v| self.view = v).is_some()
+    }
+
+    /// The view's shape by name (`original`, `16:9`, `21:9`, `window`: the canvas's).
+    pub fn set_aspect(&mut self, name: &str) -> bool {
+        rc_platform::Aspect::from_name(name)
+            .map(|a| self.aspect = a)
+            .is_some()
     }
 
     pub fn view(&self) -> String {
