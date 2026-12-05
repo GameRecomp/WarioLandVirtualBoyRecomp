@@ -38,6 +38,8 @@ pub enum Event {
         timbre: Timbre,
         /// The wave's id ([`wave_id`]), for an instrument map that names the game's waves.
         wave: u32,
+        /// The wave's harmonics 1–8 against the first ([`harmonics_of`]), to match an instrument to.
+        harmonics: [f32; HARMONICS],
     },
     /// The envelope moved.
     Volume {
@@ -58,6 +60,26 @@ pub enum Event {
 pub fn key_of(f: u16) -> f32 {
     let hz = 5_000_000.0 / ((2048.0 - f32::from(f & 0x7ff)) * 32.0);
     69.0 + 12.0 * (hz / 440.0).log2()
+}
+
+/// Harmonics compared between a wave and an instrument.
+pub const HARMONICS: usize = 8;
+
+/// A wave's harmonics 1–8 (magnitudes of its discrete Fourier transform), each against the
+/// first (the fundamental): its timbre as numbers.
+pub fn harmonics_of(wave: &[u8; 32]) -> [f32; HARMONICS] {
+    let mean = wave.iter().map(|&s| f32::from(s)).sum::<f32>() / 32.0;
+    let h = |k: usize| {
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, &s) in wave.iter().enumerate() {
+            let a = std::f32::consts::TAU * (k * i) as f32 / 32.0;
+            re += (f32::from(s) - mean) * a.cos();
+            im += (f32::from(s) - mean) * a.sin();
+        }
+        re.hypot(im)
+    };
+    let h1 = h(1).max(1e-3);
+    std::array::from_fn(|k| h(k + 1) / h1)
 }
 
 /// A wave's id: FNV-1a over its 32 samples (`RC_MUSIC_LOG` prints it in hexadecimal).
@@ -170,6 +192,7 @@ impl Decoder {
                 pan: now.pan,
                 timbre: timbre_of(&now.wave.unwrap_or([0; 32])),
                 wave: wave_id(&now.wave.unwrap_or([0; 32])),
+                harmonics: harmonics_of(&now.wave.unwrap_or([0; 32])),
             },
         ));
         true
@@ -197,6 +220,10 @@ mod tests {
         assert_eq!(timbre_of(&square), Timbre::Hollow);
         assert_eq!(timbre_of(&saw), Timbre::Bright);
         assert_eq!(timbre_of(&sine), Timbre::Soft);
+        // A square: odd harmonics at 1/k, even ones none.
+        let h = harmonics_of(&square);
+        assert!((h[2] - 1.0 / 3.0).abs() < 0.03 && h[1] < 0.01, "{h:?}");
+        assert!(harmonics_of(&sine)[1..].iter().all(|&x| x < 0.05));
     }
 
     #[test]

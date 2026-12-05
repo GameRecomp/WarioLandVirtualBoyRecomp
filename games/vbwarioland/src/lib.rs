@@ -666,6 +666,12 @@ fn run() -> Result<(), String> {
             }
         }
     }
+    // The instrument each wave got, as a map file would name it.
+    if let (true, Some(i)) = (music_log, &instruments) {
+        for (wave, program) in i.chosen() {
+            eprintln!("music: {wave:08x} = {{ program = {program} }}");
+        }
+    }
     if let Some((_, log)) = &machine.wram_watch {
         let frame_cycles = 20_000_000 / 50;
         for &(c, pc, o, v, w) in log {

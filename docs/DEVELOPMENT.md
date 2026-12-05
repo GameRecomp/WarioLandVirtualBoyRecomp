@@ -204,10 +204,13 @@ a bend when its key slides, a new note when the game starts the channel again), 
 chip while their notes sound, and `rc_platform::music` plays them with a SoundFont (`rustysynth`): the
 first `.sf2` in `music/` of the user directory, else the one built in (GeneralUser GS cut to seven
 instruments by WarioLand3Recomp). The instrument comes from the note: a bass below the G under middle C,
-else by the wave's harmonics (soft: flute, hollow: clarinet, bright: a square lead). Channel 5 (sweep and
+else the one whose sound is closest to the wave's: at start each candidate of the SoundFont (flute,
+clarinet, square lead, strings, organ, synth strings) plays an A alone and its harmonics 1–8 are measured,
+and each game wave gets the candidate whose harmonics (against the fundamental, compared as logarithms)
+lie closest to its own (`RC_MUSIC_LOG` lists the choice per wave at the end, in the map file's form). Channel 5 (sweep and
 modulation, the effects) and the noise stay the chip's. To tune it by ear, `music/instruments.toml` in the user directory
-replaces the map (as WarioLand3Recomp's): `bass_below = 55` (a MIDI key), patches `bass`, `soft`, `hollow`,
-`bright` as `{ program = 1-128, volume = 0-127 }` (General MIDI's numbers; what is left out keeps the
+replaces the map (as WarioLand3Recomp's): `bass_below = 55` (a MIDI key), `spectral = true` to keep the
+measured choice (off with a map file), patches `bass`, `soft`, `hollow`, `bright` (by the wave's timbre) as `{ program = 1-128, volume = 0-127 }` (General MIDI's numbers; what is left out keeps the
 default), and `[waves]` with a patch per game wave by its id in hexadecimal, as `RC_MUSIC_LOG` prints it
 (`(wave 39fa8fd2)`); a wrong file is reported and the built-in map plays. The frames are the same either way (the recorded
 session's hashes); the browser's settings have it too.

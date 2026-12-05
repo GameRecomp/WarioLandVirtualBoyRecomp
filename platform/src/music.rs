@@ -8,7 +8,7 @@
 //! instruments the map plays cut out of GeneralUser GS by WarioLand3Recomp;
 //! LICENSES/GeneralUser-GS.txt).
 
-use rc_hw::music::{Event, Timbre, BEND_RANGE, CHANNELS};
+use rc_hw::music::{Event, Timbre, BEND_RANGE, CHANNELS, HARMONICS};
 use std::path::{Path, PathBuf};
 
 /// The folder in the user directory with the player's SoundFont.
@@ -60,6 +60,29 @@ pub struct Map {
     pub bright: Patch,
     /// By the wave's id ([`rc_hw::music::wave_id`], as `RC_MUSIC_LOG` prints it): before all else.
     pub waves: std::collections::HashMap<u32, Patch>,
+    /// Each wave played by the instrument whose harmonics lie closest to its own (measured,
+    /// [`Instruments`]) rather than by `soft`, `hollow` and `bright`; the bass and `waves` still
+    /// first. On without a map file; a map file turns it off unless it says `spectral = true`.
+    pub spectral: bool,
+}
+
+/// The instruments a wave may be matched to (General MIDI numbers, 1-128) and their channel
+/// volume: the melodic ones of the built-in SoundFont.
+pub const CANDIDATES: [(u8, u8); 6] = [
+    (74, 105), // Flute
+    (72, 100), // Clarinet
+    (81, 85),  // Lead 1 (square)
+    (49, 95),  // String Ensemble 1
+    (20, 90),  // Church Organ
+    (51, 90),  // Synth Strings 1
+];
+
+/// How far apart two sets of harmonics are: the logarithms of harmonics 2-8 compared (a little
+/// floor so that silence and near-silence count as alike).
+pub fn distance(a: &[f32; HARMONICS], b: &[f32; HARMONICS]) -> f32 {
+    (1..HARMONICS)
+        .map(|k| ((a[k] + 0.02) / (b[k] + 0.02)).ln().abs())
+        .sum()
 }
 
 impl Default for Map {
@@ -73,6 +96,7 @@ impl Default for Map {
             hollow: patch(72, 100), // Clarinet
             bright: patch(81, 85),  // Lead 1 (square)
             waves: Default::default(),
+            spectral: true,
         }
     }
 }
@@ -99,7 +123,10 @@ impl Map {
     /// default.
     pub fn parse(text: &str) -> Result<Map, String> {
         let v: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
-        let mut m = Map::default();
+        let mut m = Map {
+            spectral: false,
+            ..Map::default()
+        };
         let patch_of = |name: &str, t: &toml::Value, d: Patch| -> Result<Patch, String> {
             let t = t
                 .as_table()
@@ -127,6 +154,7 @@ impl Map {
                         .or(val.as_float().map(|f| f as f32))
                         .ok_or("bass_below: a MIDI key")?;
                 }
+                "spectral" => m.spectral = val.as_bool().ok_or("spectral: true or false")?,
                 "bass" => m.bass = patch_of(k, val, m.bass)?,
                 "soft" => m.soft = patch_of(k, val, m.soft)?,
                 "hollow" => m.hollow = patch_of(k, val, m.hollow)?,
@@ -141,7 +169,7 @@ impl Map {
                 }
                 _ => {
                     return Err(format!(
-                        "{k}: unknown (bass_below, bass, soft, hollow, bright, waves)"
+                        "{k}: unknown (bass_below, bass, soft, hollow, bright, spectral, waves)"
                     ))
                 }
             }
@@ -201,6 +229,9 @@ pub struct Instruments {
     synth: rustysynth::Synthesizer,
     voices: [Voice; CHANNELS],
     pub map: Map,
+    /// The candidates' harmonics as this SoundFont plays them, and the instrument each wave got.
+    profiles: Vec<(Patch, [f32; HARMONICS])>,
+    chosen: std::collections::HashMap<u32, Patch>,
     queue: Vec<(usize, Event)>,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -212,7 +243,9 @@ impl Instruments {
         let font = rustysynth::SoundFont::new(&mut std::io::Cursor::new(sf2))
             .map_err(|e| format!("SoundFont: {e:?}"))?;
         let settings = rustysynth::SynthesizerSettings::new(crate::AUDIO_RATE as i32);
-        let mut synth = rustysynth::Synthesizer::new(&std::sync::Arc::new(font), &settings)
+        let font = std::sync::Arc::new(font);
+        let profiles = profiles(&font, &settings);
+        let mut synth = rustysynth::Synthesizer::new(&font, &settings)
             .map_err(|e| format!("synthesizer: {e:?}"))?;
         // Each channel's pitch bend range (RPN 0).
         for c in 0..CHANNELS as u8 {
@@ -232,6 +265,8 @@ impl Instruments {
             synth,
             voices: Default::default(),
             map: Map::default(),
+            profiles,
+            chosen: Default::default(),
             queue: Vec::new(),
             left: Vec::new(),
             right: Vec::new(),
@@ -253,6 +288,39 @@ impl Instruments {
         Ok(i)
     }
 
+    /// The instrument for a note: a wave's own patch, the bass, then (with `spectral`) the
+    /// candidate closest to the wave's harmonics, else by its timbre.
+    fn patch(&mut self, wave: u32, timbre: Timbre, h: &[f32; HARMONICS], key: f32) -> Patch {
+        let m = &self.map;
+        if m.waves.contains_key(&wave)
+            || key < m.bass_below
+            || !m.spectral
+            || self.profiles.is_empty()
+        {
+            return m.patch(wave, timbre, key);
+        }
+        let profiles = &self.profiles;
+        *self.chosen.entry(wave).or_insert_with(|| {
+            profiles
+                .iter()
+                .min_by(|a, b| distance(h, &a.1).total_cmp(&distance(h, &b.1)))
+                .map(|p| p.0)
+                .unwrap()
+        })
+    }
+
+    /// The instrument each wave played so far got (its id, the General MIDI number 1-128), for a
+    /// map file.
+    pub fn chosen(&self) -> Vec<(u32, u8)> {
+        let mut v: Vec<(u32, u8)> = self
+            .chosen
+            .iter()
+            .map(|(&w, p)| (w, p.program + 1))
+            .collect();
+        v.sort();
+        v
+    }
+
     /// The loudness of an envelope level.
     fn expression(volume: u8) -> u8 {
         controller(f32::from(volume.min(15)) / 15.0)
@@ -268,12 +336,13 @@ impl Instruments {
                 pan: (l, r),
                 timbre,
                 wave,
+                harmonics,
             } => {
+                let p = self.patch(wave, timbre, &harmonics, key);
                 let v = &mut self.voices[usize::from(ch)];
                 if let Some(k) = v.key.take() {
                     out.push([0x80 | ch, k, 0]);
                 }
-                let p = self.map.patch(wave, timbre, key);
                 if v.patch != Some(p) {
                     v.patch = Some(p);
                     out.push([0xc0 | ch, p.program, 0]);
@@ -351,6 +420,57 @@ impl Instruments {
     }
 }
 
+/// Each candidate the SoundFont has, played alone (A at 440 Hz, a synthesizer of its own, so
+/// nothing is heard) and measured: its harmonics 1-8 against the first, over its held part.
+fn profiles(
+    font: &std::sync::Arc<rustysynth::SoundFont>,
+    settings: &rustysynth::SynthesizerSettings,
+) -> Vec<(Patch, [f32; HARMONICS])> {
+    let has = |program: u8| {
+        font.get_presets()
+            .iter()
+            .any(|p| p.get_bank_number() == 0 && p.get_patch_number() == i32::from(program))
+    };
+    let rate = settings.sample_rate as f32;
+    let mut out = Vec::new();
+    for (number, volume) in CANDIDATES {
+        let p = patch(number, volume);
+        if !has(p.program) {
+            continue;
+        }
+        let Ok(mut synth) = rustysynth::Synthesizer::new(font, settings) else {
+            continue;
+        };
+        send(&mut synth, [0xc0, p.program, 0]);
+        send(&mut synth, [0x90, 69, 100]);
+        let n = (rate * 0.35) as usize;
+        let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]);
+        synth.render(&mut l, &mut r);
+        // The held part, past the attack.
+        let held: Vec<f32> = l[n / 3..]
+            .iter()
+            .zip(&r[n / 3..])
+            .map(|(a, b)| a + b)
+            .collect();
+        let magnitude = |hz: f32| {
+            // Goertzel's algorithm at `hz`.
+            let w = std::f32::consts::TAU * hz / rate;
+            let c = 2.0 * w.cos();
+            let (mut s1, mut s2) = (0.0f32, 0.0f32);
+            for &x in &held {
+                let s0 = x + c * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            (s1 * s1 + s2 * s2 - c * s1 * s2).max(0.0).sqrt()
+        };
+        let h1 = magnitude(440.0).max(1e-6);
+        let h = std::array::from_fn(|k| magnitude(440.0 * (k + 1) as f32) / h1);
+        out.push((p, h));
+    }
+    out
+}
+
 /// A sample, its peaks above three quarters of the range bent towards the end of it, not cut.
 fn soft_clip(v: f32) -> i16 {
     const KNEE: f32 = 24_000.0;
@@ -376,6 +496,45 @@ fn send(synth: &mut rustysynth::Synthesizer, [status, a, b]: Message) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waves_get_the_instrument_closest_to_their_harmonics() {
+        let mut ins = Instruments::new(builtin_soundfont()).unwrap();
+        assert_eq!(
+            ins.profiles.len(),
+            CANDIDATES.len(),
+            "every candidate in the SoundFont"
+        );
+        let square: [u8; 32] = std::array::from_fn(|i| if i < 16 { 63 } else { 0 });
+        let sine: [u8; 32] = std::array::from_fn(|i| {
+            (31.5 + 31.5 * (std::f32::consts::TAU * i as f32 / 32.0).sin()).round() as u8
+        });
+        for (wave, id) in [(sine, 1), (square, 2)] {
+            ins.notes(&[(
+                0,
+                Event::On {
+                    ch: 0,
+                    key: 70.0,
+                    volume: 15,
+                    pan: (15, 15),
+                    timbre: rc_hw::music::timbre_of(&wave),
+                    wave: id,
+                    harmonics: rc_hw::music::harmonics_of(&wave),
+                },
+            )]);
+            ins.mix(&mut [0i16; 64]);
+        }
+        let chosen = ins.chosen();
+        eprintln!("chosen {chosen:?}");
+        for (p, h) in &ins.profiles {
+            eprintln!("program {}: {h:.3?}", p.program + 1);
+        }
+        assert_eq!(chosen.len(), 2);
+        assert_ne!(
+            chosen[0].1, chosen[1].1,
+            "a sine and a square: different instruments"
+        );
+    }
 
     #[test]
     fn a_map_file_over_the_built_in_map() {
@@ -425,6 +584,7 @@ mod tests {
                 pan: (15, 15),
                 timbre: Timbre::Soft,
                 wave: 0,
+                harmonics: [0.0; HARMONICS],
             },
         )]);
         let mut played = vec![0i16; 2 * 8000];
@@ -451,6 +611,7 @@ mod tests {
                     pan: (15, 15),
                     timbre: t,
                     wave: 0,
+                    harmonics: [0.0; HARMONICS],
                 },
             )]);
             let mut s = vec![0i16; 2 * 8000];
@@ -484,6 +645,7 @@ mod measure {
                     pan: (15, 15),
                     timbre: t,
                     wave: 0,
+                    harmonics: [0.0; HARMONICS],
                 },
             )]);
             let mut s = vec![0i16; 2 * 20000];
