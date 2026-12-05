@@ -123,6 +123,14 @@ From the public documentation (Planet Virtual Boy's *Sacred Tech Scroll*), imple
 - The game's sound starts with the title, some 16 s in with the scripted presses; the level of the mix
   against other sounds **(open: checked by ear)**.
 
+## The game's rooms (2026-12-05)
+
+The mode the game runs (title, file select, a stage, a save point…) is the word at 0x0500B96C; the room it is
+in, 0x0500B970. A file's first saved word is the room it resumes in, copied into the mode when it is started;
+the save points are rooms 33–63 (odd but 39, 49, 59), each raising the stage reached to its number
+(SAVES.md "Rooms"). `RC_WATCH` (every load and store in a WRAM range, with the instruction) and `RC_WRAM`
+(WRAM at a frame) found it.
+
 ## Open questions (docs/PLAN.md)
 
 1. **Drawing (open).** Does the game draw into the frame buffers with the CPU? Which world modes does it use

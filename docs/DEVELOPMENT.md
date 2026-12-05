@@ -158,6 +158,8 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 | `RC_INPUT=N:keys:frames,...` | hold keys from frame N (`u d l r` left pad, `U D L R` right pad, `a b`, `q w` L and R, `s` start, `e` select) |
 | `RC_SCREENSHOT=a.png@N,...` | the left eye at frame N as PNG, composed from the layers (keep them out of the repository) |
 | `RC_WAV=file.wav` | the sound of the run |
+| `RC_WATCH=ADDR[-END]` | every load and store in that WRAM range, with the instruction's address (`RC_MODE=interp`: native code reaches WRAM itself) |
+| `RC_WRAM=file@N` | WRAM (64 KiB from 0x0500_0000) at frame N, for research |
 | `RC_MUSIC_LOG=1` | with `--instruments`: every note the VSU's decoder reads, by frame and sample |
 | `RC_TRACE=state` | CPU and VIP state every 50 frames |
 | `RC_TRACE=pc` | the most executed addresses at the end |
@@ -210,7 +212,9 @@ Escape, Backspace or B closes without saving, "save and close" writes the file. 
 the colour pack at the next start. It shows 13 lines at a time and scrolls, a bar at its right edge
 showing where. `show_fps` (off) writes the game's frames a second and the display's rate in the top left
 corner, in the menu's letters at the picture's scale (in the browser: its settings). With `developer` the menu shows
-SET COINS and SET LIVES: left and right choose a value, A sets it in the game being played when the menu
+SET COINS, SET LIVES and TELEPORT TO (the first stage or a save point, SAVES.md "Rooms": the file played is
+set to resume there, the console starts again and Start is pressed through to it, unpaced; `RC_TELEPORT=ROOM@N`
+headless). SET COINS and SET LIVES: left and right choose a value, A sets it in the game being played when the menu
 closes (`vbwlsave::live_edit`: in WRAM, where the game keeps it, and in the file played in the save; the
 browser's settings have the same). `RC_MENU=N` opens it at frame N (with `RC_WINDOW_SHOT=a.png@N`: a
 picture of it, then it closes).

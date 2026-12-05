@@ -314,9 +314,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Developer lines in the menu (`developer`, off), as WarioLand3Recomp's developer page: SET COINS and
       SET LIVES in the game being played (WRAM and the file in the save, `vbwlsave::live_edit`; an
       in-game test sees the game keep them and save them), in the window and the browser
-- [ ] Developer: into any level, as WarioLand3Recomp's TELEPORT TO (needs how the game enters a stage
-      from the map: **open**) — a file's `stage` does not decide it (every value gives the same frames when the
-      file is started)
+- [x] Developer: TELEPORT TO, as WarioLand3Recomp's: the first stage or any of the thirteen save points
+      (the file's `room`, found by starting files in every room and `RC_WATCH`, SAVES.md "Rooms"), the
+      console started again (`Machine::reset`) and Start pressed through to it; in the window, the browser
+      and headless (`RC_TELEPORT`), a test for three rooms. Into a stage itself: from its save point, the
+      elevator
 - WarioLand3Recomp's features not taken over (2026-12-05), as they are the Color Game Boy's: the wider
   view and everything around it (objects beyond the screen, bars, rooms' sides, RC_VIEWHASH), the
   sprite limit (the VIP has none), the outline font and the translations drawn over the game's text (its

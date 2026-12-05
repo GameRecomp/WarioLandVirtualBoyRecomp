@@ -53,7 +53,7 @@ Each value is a copy of where the game keeps it in WRAM (in brackets).
 
 | Byte | Size | Key | Contents |
 |---|---|---|---|
-| 0 | 4 | `events` | story and progress flags (0x05002E60): 0x05 when begun, 0x07 after the story, 0x1F by the first level |
+| 0 | 4 | `room` | the room the file resumes in (0x05002E60; called `events` before its meaning was known, still read under that name): 5 when begun, 7 after the story, 31 the first stage's start, 33–63 odd the save points (below) |
 | 4 | 4 | `time` | play time in frames of 1/50 s, counted while a level runs (0x0500B980) |
 | 8 | 4 | `coins` | the coin total, at most 99 999 (0x0500B988): a level's coins (0x050087A8, the HUD's) are counted into it one by one; a game over halves it and sets three lives |
 | 12 | 2 | `lives` | lives (0x050087A4, the HUD's) |
@@ -81,7 +81,7 @@ value stops the game with its name rather than being saved over.
   "version": 1,
   "files": [
     {
-      "events": 31, "time": 1835, "coins": 0, "lives": 2, "mode": 0, "stage": 0,
+      "room": 31, "time": 1835, "coins": 0, "lives": 2, "mode": 0, "stage": 0,
       "b16": 0, "b17": 0, "b18": 0, "b19": 0, "b20": 0, "b21": 0
     },
     null,
@@ -100,4 +100,14 @@ value stops the game with its name rather than being saved over.
   game's stores leave them.
 - `extra`: what the original cannot keep, never seen by the game: the program that wrote the file, when,
   how often the game saved, how long it ran; fields of other programs are kept as they are.
+
+## Rooms
+
+When a file is started the game copies its `room` into its mode (0x0500B96C) and goes there (found
+2026-12-05 by starting files in every room and watching 0x05002E60 with `RC_WATCH`). The save points, the
+elevator with the map between the stages, are rooms 33, 35, 37, 41, 43, 45, 47, 51, 53, 55, 57, 61 and 63;
+each raises the stage reached (`stage`) to its number, 1 to 13, which is why a file's `stage` alone decides
+nothing. Room 31 is the first stage's start. 39, 49 and 59 lead to a summary of the stages **(open: what
+they are)**; even rooms are other modes; 329–341 are rooms of another kind **(open)**. The current room is
+the word at 0x0500B970. The developer menu's TELEPORT TO uses the rooms (`vbwlsave::ROOMS`).
 
