@@ -110,6 +110,7 @@ tools/build-web SITE [TEMPLATES]   # the pages and the modules (wasm-bindgen-cli
 python3 -m http.server -d SITE 8000   # any static server on localhost or https (OPFS, crypto.subtle)
 tools/web-test/run [FRAMES]   # headless Firefox: traces/level1.txt replayed on the code module, hashes against level1-interp.hash
 tools/web-test/convert [SYS]  # headless Firefox: the converter worker's package against recomp convert's
+QEMU=…/qemu-aarch64 tools/test-arm64 [FRAMES]   # ARM64 native code under QEMU: the difftest and the session's hashes
 tools/web-test/pages [SYS]    # headless Firefox: the start page's buttons, a package, the player and its settings
 ```
 

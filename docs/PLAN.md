@@ -284,7 +284,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Native code on iOS: the shell reserves `__TEXT,__rcode` (24 MiB of zeros), the converter writes the
       blob into it (`rc_convert::macho`), the runtime runs it in place (`load_in_place`); the iOS code
       type-checked here
-- [ ] Native code run on ARM64 (Apple, Linux, Android, Windows) and iOS built by CI
+- [x] Native code run on ARM64 Linux, under QEMU's user mode (`tools/test-arm64`, built for
+      aarch64-unknown-linux-musl and linked by `rust-lld`): the difftest's 3000 instructions as the
+      interpreter's, and the recorded session with the converter's `arm64-linux` code, its 3500 frame
+      hashes identical to the interpreter's
+- [ ] Native code on ARM64 hardware (Apple, Android, Windows) and iOS built by CI
 - [x] Templates (`recomp template`) and packages from them: AppImage (SquashFS writer of our own; runs
       here), Android APK (`tools/build-android`: SDL's `SDLActivity` compiled from SDL's source, the shell
       as `libmain.so`; built here, signed, verified by `apksigner`), iOS IPA, macOS universal binary in the

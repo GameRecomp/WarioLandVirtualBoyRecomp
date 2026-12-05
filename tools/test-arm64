@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# The ARM64 native code on an x86-64 machine, under QEMU's user mode: the native-code difftest and
+# the recorded session (traces/level1.txt) with the converter's arm64-linux code, its frame hashes
+# against traces/level1-interp.hash. Built for aarch64-unknown-linux-musl and linked by rust-lld,
+# so no cross toolchain is needed; QEMU is the only tool.
+#
+#   QEMU=path/to/qemu-aarch64 tools/test-arm64 [FRAMES]
+#
+# qemu-aarch64 comes with Debian's qemu-user (`apt-get download qemu-user && dpkg -x qemu-user_*.deb q`
+# needs no installing: q/usr/bin/qemu-aarch64 is static).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+qemu=${QEMU:-qemu-aarch64}
+frames=${1:-3500}
+work=target/arm64-test
+mkdir -p "$work/lib"
+# musl's libc holds dlopen; something still asks the linker for libdl.
+printf '!<arch>\n' > "$work/lib/libdl.a"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C linker-flavor=ld.lld -C link-self-contained=yes -L $PWD/$work/lib"
+export CARGO_TARGET_DIR=target/arm64
+rustup target add aarch64-unknown-linux-musl > /dev/null
+cargo test --release --target aarch64-unknown-linux-musl -p rc-emit-native --test difftest --no-run 2> /dev/null
+difftest=$(find target/arm64/aarch64-unknown-linux-musl/release -name 'difftest-*' -type f -executable | head -1)
+"$qemu" "$difftest" | grep 'test result'
+RC_NO_GENERATED=1 cargo build -q --release --target aarch64-unknown-linux-musl -p vbwarioland --no-default-features
+unset CARGO_TARGET_DIR
+cargo build -q --release -p rc-cli
+rom=$(ls orig/*.vb | head -1)
+target/release/recomp native --target arm64-linux "$rom" -o "$work/code-arm64.bin" > /dev/null
+RC_NATIVE="$work/code-arm64.bin" RC_INPUT=@traces/level1.txt RC_FRAMEHASH="$work/arm64.hash" \
+    "$qemu" target/arm64/aarch64-unknown-linux-musl/release/vbwarioland --headless --frames "$frames" "$rom" 2>&1 \
+    | grep -E 'native code|frames in'
+if head -n "$frames" traces/level1-interp.hash | cmp -s - "$work/arm64.hash"; then
+    echo "test-arm64: $frames frame hashes identical to the interpreter's"
+else
+    echo "test-arm64: frame hashes differ"; exit 1
+fi
