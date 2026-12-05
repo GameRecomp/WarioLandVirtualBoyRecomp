@@ -149,7 +149,7 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 |--------|---------|
 | `ROM` (argument), `RC_ROM` | the dump to run; else the first pinned one in `orig/`, then in `data/` beside the program |
 | `--colorpack FILE`, `RC_COLORPACK` | the colour pack; else the manifest's file name beside the ROM, in `orig/`, `data/` and the user directory |
-| `--color`, `--no-colorpack` | in colour from the colour pack, or the original red (default: the setting `color`, off) |
+| `--palette color\|red\|gray`, `--color`, `--no-colorpack` | the colours: the colour pack's, the original red, black and white (default: the setting `palette`, `color`) |
 | `--headless`, `RC_HEADLESS` | no window (the null backend) |
 | `--frames N`, `RC_FRAMES` | stop after N frames |
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
@@ -185,16 +185,17 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 
 `WarioLandVirtualBoyRecomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user directory, e.g.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
-the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
+the volume, the colours (`palette = color | red | gray`; the old `color = true/false` is read too), what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
 (`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
 
-**Improved by default, every change a setting** (as WarioLand3Recomp's since 2026-12-04): `smooth = true`
-and `music = instruments`; `view = left` (one eye, as the hardware draws it) and `color = false` (the red)
-stay, the views and colour being the player's choice (README.md, "The original, or improved"). Fast forward
+**Improved by default, every change a setting** (as WarioLand3Recomp's since 2026-12-04): `smooth = true`,
+`music = instruments` and `palette = color` (the colour pack wherever it is: every package and the browser
+carry it); `view = 2d` (one eye, as the hardware draws it) stays, the render modes (`anaglyph`, `cardboard`,
+`3d`; the old names `left`, `side-by-side`, `layers` are read too) being the player's choice (README.md, "The original, or improved"). Fast forward
 and the menu are on: neither changes the game. Headless runs without `RC_USER_DIR` use
 `Settings::original()` (everything off), so render shots and recordings stay the original's.
 

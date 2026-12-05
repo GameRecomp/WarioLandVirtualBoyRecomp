@@ -42,16 +42,16 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 ## The original, or improved: every change a setting
 
 Out of the box the game is drawn improved, as WarioLandVirtualBoyRecomp's sister project WarioLand3Recomp
-does: its pixels smoothed, its music played by instruments. The picture is otherwise the Virtual Boy's: one
-eye's picture exactly as the hardware draws it, in its red (the 3D views and colour are yours to choose), and
-the game itself plays as on the console. Everything that is not the original is a setting (in
+does: in the colour pack's colours, its pixels smoothed, its music played by instruments. The picture is
+otherwise the Virtual Boy's: one eye's picture exactly as the hardware draws it (the render modes anaglyph,
+Cardboard and 3D are yours to choose), and the game itself plays as on the console. Everything that is not the original is a setting (in
 `WarioLandVirtualBoyRecomp.cfg` or the menu, F1); switched off, it is the original again:
 
 | Setting | What it changes | Default |
 |---|---|---|
-| `view` | `left` or `right`: one eye, as on the hardware; `anaglyph`, `side-by-side`, `cross-eyed`: both eyes for red/cyan glasses or stereo viewing; `layers`: one picture whose layers move apart as you tilt (a new view) | `left` |
-| `color` | the hand-painted colour pack instead of the red | off |
-| `depth`, `tilt` | how far the layers move, and what tilts them (gyros, the mouse) in the layers view | 1.5, auto |
+| `view` (render mode) | `2d`: one eye, as on the hardware; `anaglyph`: both eyes for red/cyan glasses; `cardboard`: both eyes side by side, for a phone in a Cardboard viewer; `3d`: one picture whose layers move apart as you tilt the phone (gyro parallax) or move the mouse | `2d` |
+| `palette` | `color`: the hand-painted colour pack (red where there is none); `red`: the original; `gray`: black and white | `color` |
+| `depth`, `tilt` | how far the layers move, and what tilts them (gyros, the mouse) in the 3d mode | 1.5, auto |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
 | `menu` | the settings menu over the game | on |
 | `touch` | on-screen buttons on touch screens | on (when touched) |
