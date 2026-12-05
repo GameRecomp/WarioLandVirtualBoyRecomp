@@ -28,7 +28,7 @@ async function store(name, bytes) {
 // ---- settings: as the window's settings file, the original unless chosen otherwise (fast
 // forward is on, as it leaves the game as it is) ----
 const SETTINGS = 'vbwarioland.settings';
-const DEFAULTS = { view: '2d', aspect: 'original', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, font: true, developer: false, music: 'instruments', flicker: 'blend', rumble: true, rewind: false };
+const DEFAULTS = { view: '2d', aspect: 'original', depth: 1.5, palette: 'color', volume: 100, touch: 'auto', fast_forward: true, show_fps: false, smooth: true, font: true, interpolate: true, developer: false, music: 'instruments', flicker: 'blend', rumble: true, rewind: false };
 const settings = { ...DEFAULTS };
 let stored = {};
 try { stored = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); } catch { /* the defaults */ }
@@ -53,6 +53,7 @@ function applySettings() {
     player.set_depth(Number(settings.depth));
     player.set_smooth(!!settings.smooth);
     player.set_font(!!settings.font);
+    player.set_interpolate(!!settings.interpolate);
     player.set_blend_flicker(settings.flicker === 'blend');
     player.set_rewind(!!settings.rewind);
     player.set_gray(settings.palette === 'gray');
@@ -396,6 +397,10 @@ $('go').onclick = async () => {
         ty = ((tilt.pointer.clientY - r.top) / r.height) * 2 - 1;
       }
       size();
+      // Smooth motion: as far as the time has come between the frame before and the last one
+      // (a frame behind); fast forward and the open settings show the frame as it is.
+      const smoothNow = settings.interpolate && !dialog.open && acc > 0;
+      player.set_behind(smoothNow ? 1 - Math.min(acc / 20, 1) : 0);
       player.render(canvas.width, canvas.height, tx, ty);
       fps.shown++;
       if (now - fps.since >= 500) {

@@ -38,6 +38,7 @@ pub enum Item {
     IntegerScale,
     Smooth,
     Font,
+    Interpolate,
     Vsync,
     View,
     Aspect,
@@ -61,12 +62,13 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 25] = [
+pub const ITEMS: [Item; 26] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Smooth,
     Item::Font,
+    Item::Interpolate,
     Item::Vsync,
     Item::View,
     Item::Aspect,
@@ -143,6 +145,7 @@ impl Item {
             Item::IntegerScale => "WHOLE PIXELS",
             Item::Smooth => "SMOOTH PIXELS",
             Item::Font => "ROUND FONT",
+            Item::Interpolate => "SMOOTH MOTION",
             Item::Vsync => "VSYNC",
             Item::View => "VIEW",
             Item::Aspect => "ASPECT",
@@ -175,6 +178,7 @@ impl Item {
             Item::IntegerScale => b(s.integer_scale),
             Item::Smooth => b(s.smooth),
             Item::Font => b(s.font),
+            Item::Interpolate => b(s.interpolate),
             Item::Vsync => b(s.vsync),
             Item::View => s.view.name().to_uppercase(),
             Item::Aspect => s.aspect.name().to_uppercase(),
@@ -217,6 +221,10 @@ impl Item {
             }
             Item::Font => {
                 s.font = !s.font;
+                Effect::Live
+            }
+            Item::Interpolate => {
+                s.interpolate = !s.interpolate;
                 Effect::Live
             }
             Item::Vsync => {

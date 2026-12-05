@@ -50,6 +50,8 @@ pub struct Window {
     aspect: crate::Aspect,
     /// The game's simple text from the outline font (`font`).
     font: bool,
+    /// Motion drawn between the game's frames (`interpolate`).
+    interpolate: bool,
     depth: f32,
     /// The keyboard (from the settings).
     keys: Vec<(SDL_Scancode, Button)>,
@@ -227,6 +229,7 @@ impl Window {
             view: options.view,
             aspect: options.aspect,
             font: options.font,
+            interpolate: options.interpolate,
             depth: options.depth,
             keys: scancodes(&options.keys),
             tilt_source: options.tilt,
@@ -475,6 +478,7 @@ impl Window {
                 .aspect
                 .ratio(Some((self.config.width / columns, self.config.height))),
             font: self.font,
+            interpolate: self.interpolate,
             ..Input::default()
         };
         // SAFETY: SDL's keyboard state array has an entry for every scancode and lives as long
@@ -636,6 +640,7 @@ impl Window {
         self.view = s.view;
         self.aspect = s.aspect;
         self.font = s.font;
+        self.interpolate = s.interpolate;
         self.depth = s.depth;
         self.tilt_source = s.tilt;
         self.volume = s.volume.min(100) as f32 / 100.0;
@@ -1027,6 +1032,7 @@ impl Host for Window {
         // The menu is open: the game waits (this frame is shown under it) until it closes.
         if self.menu.is_some() {
             self.renderer.prepare(&self.device, &self.queue, scene);
+            self.renderer.behind = 0.0;
             let shot_now = self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames);
             if shot_now {
                 self.save_shot(scene);
@@ -1075,9 +1081,18 @@ impl Host for Window {
                 return input;
             }
             if self.quit || input.fast_forward {
+                self.renderer.behind = 0.0;
                 self.present();
                 return input;
             }
+            // Smooth motion: each refresh shows the motion as far as the time has come between
+            // the frame before (when this one began: a frame behind) and this one.
+            self.renderer.behind = if self.interpolate && self.vsync {
+                let into = Instant::now().saturating_duration_since(self.next - frame);
+                1.0 - (into.as_secs_f32() / frame.as_secs_f32()).min(1.0)
+            } else {
+                0.0
+            };
             let shown = self.present();
             let now = Instant::now();
             if now >= self.next {

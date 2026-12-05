@@ -51,6 +51,9 @@ pub struct Input {
     pub aspect: Option<f32>,
     /// The game's simple text drawn from the outline font (`font`).
     pub font: bool,
+    /// Motion drawn between the game's frames (`interpolate`): the game module asks the VIP for
+    /// it.
+    pub interpolate: bool,
 }
 
 /// A change to the running game from the developer menu, made at once and kept in the save.
@@ -99,6 +102,8 @@ pub struct Options {
     pub smooth: bool,
     /// The game's simple text from the outline font (`font`).
     pub font: bool,
+    /// Motion drawn between the game's frames (`interpolate`).
+    pub interpolate: bool,
     /// The colours ([`Palette`]); gray is the renderer's, colour the pack's.
     pub palette: Palette,
     /// The music played by a SoundFont's instruments (`music = instruments`).
@@ -280,6 +285,7 @@ impl Default for Options {
             teleports: Vec::new(),
             smooth: false,
             font: false,
+            interpolate: false,
             palette: Palette::Red,
             instruments: false,
             blend_flicker: false,

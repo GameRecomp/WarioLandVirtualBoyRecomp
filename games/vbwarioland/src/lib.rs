@@ -202,6 +202,8 @@ OPTIONS:
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
     --smooth          the pixels enlarged smoothly (OmniScale), not as squares
+    --interpolate     motion drawn between the game's frames (setting `interpolate`; the window
+                      draws it, screenshots keep the frames)
     --font            the status bar's and the save points' digits from the outline font
                       (setting `font`; the window draws them, screenshots keep the game's)
     --instruments     the music played by a SoundFont's instruments (setting `music`)
@@ -298,6 +300,7 @@ fn parse_args() -> Result<Args, String> {
             "--integer-scale" => a.options.integer_scale = true,
             "--smooth" => a.options.smooth = true,
             "--font" => a.options.font = true,
+            "--interpolate" => a.options.interpolate = true,
             "--instruments" => a.options.instruments = true,
             "--blend-flicker" => a.options.blend_flicker = true,
             "--rumble" => a.options.rumble = true,
@@ -562,6 +565,7 @@ fn run() -> Result<(), String> {
     // The simple text from the outline font: its setting, changed in the menu.
     let glyphs = std::sync::Arc::new(glyph_table());
     let mut font = args.options.font;
+    let mut interpolate = args.options.interpolate;
     let mut audio = Vec::new();
     let wav_path = std::env::var("RC_WAV").ok();
     let mut wav = wav_path.as_ref().map(|_| Vec::<i16>::new());
@@ -637,6 +641,7 @@ fn run() -> Result<(), String> {
                 objects.set(&mut machine, width);
                 machine.vip.wide = surroundings.wide(&machine, width);
                 machine.vip.text = font.then(|| glyphs.clone());
+                machine.vip.motion = interpolate;
                 machine.run_frame();
             }
         }
@@ -718,6 +723,7 @@ fn run() -> Result<(), String> {
         if !args.headless {
             aspect = input.aspect;
             font = input.font;
+            interpolate = input.interpolate;
         }
         if let Some(e) = input.edit {
             dev_edit(&mut machine, e);

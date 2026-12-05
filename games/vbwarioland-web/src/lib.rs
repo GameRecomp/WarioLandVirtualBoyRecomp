@@ -521,6 +521,17 @@ impl Player {
     }
 
     /// The status bar's and the save points' digits from the outline font (`font`).
+    /// Motion drawn between the game's frames (`interpolate`): the VIP keeps where things were.
+    pub fn set_interpolate(&mut self, on: bool) {
+        self.machine.vip.motion = on;
+    }
+
+    /// How far back towards the frame before the next picture shows the motion (0 to 1; the page
+    /// sets it from the time since the last game frame).
+    pub fn set_behind(&mut self, behind: f32) {
+        self.renderer.behind = behind;
+    }
+
     pub fn set_font(&mut self, on: bool) {
         self.machine.vip.text = on.then(|| {
             std::sync::Arc::new(

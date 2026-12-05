@@ -36,8 +36,6 @@ impl Offscreen {
         })
     }
 
-    /// The scene drawn at `w × h` in `view` with `camera`, `circles` over it, as `0xAABBGGRR`
-    /// pixels.
     /// The pixels smoothed by OmniScale (`smooth`).
     pub fn set_smooth(&mut self, on: bool) {
         self.renderer.smooth = on;
@@ -48,6 +46,13 @@ impl Offscreen {
         self.renderer.gray = on;
     }
 
+    /// Smooth motion: how far back towards the frame before (0 to 1; `rc_render::Renderer::behind`).
+    pub fn set_behind(&mut self, behind: f32) {
+        self.renderer.behind = behind;
+    }
+
+    /// The scene drawn at `w × h` in `view` with `camera`, `circles` over it, as `0xAABBGGRR`
+    /// pixels.
     pub fn render(
         &mut self,
         scene: &Scene,
