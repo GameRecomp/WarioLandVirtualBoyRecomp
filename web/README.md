@@ -42,6 +42,11 @@ What the player does:
 - **Tilt**: the mouse or pen held on the picture, or the device's orientation (`DeviceOrientationEvent`, with
   the permission iOS asks for on the Start button; relative to a rest position that follows slowly).
 - **Sound**: an `AudioContext` at the VSU's rate with an `AudioWorklet` fed each frame's samples.
-- **Saves**: when the game writes its cartridge RAM, stored in OPFS a second later.
+- **Saves**: when the game writes its cartridge RAM, the JSON save (`VBWarioLand.json`, as the window's)
+  stored in OPFS a second later. "Save file" exports it, and imports a JSON save or another program's raw
+  `.sav` (checked, made JSON; the game starts again).
+- **The bar**: a sound switch (remembered), full screen, the settings, the save file, the way back; it hides
+  after three seconds without the mouse. The canvas takes the screen's own pixels
+  (`device-pixel-content-box`), so the browser never stretches the picture by a pixel.
 
 Nothing of the game, and no colour pack, is ever part of the site.

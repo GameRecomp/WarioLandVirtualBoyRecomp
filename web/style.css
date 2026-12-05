@@ -23,13 +23,19 @@ code { background: #0005; padding: 1px 4px; border-radius: 4px; }
 body.play { background: #000; overflow: hidden; }
 #game { position: fixed; inset: 0; }
 #screen { width: 100%; height: 100%; display: block; touch-action: none; }
-#bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.5; }
+#bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.5; transition: opacity 0.4s; }
 #bar:hover { opacity: 1; }
+#save-menu { position: fixed; top: 52px; right: 8px; display: flex; flex-direction: column; gap: 6px; opacity: 0.9; }
+#save-menu[hidden] { display: none; }
+#save-menu button { padding: 6px 10px; font-size: 14px; }
+/* The buttons and the line of keys hide after a few seconds without the mouse moving. */
+body.idle #bar, body.idle #message, body.idle #save-menu { opacity: 0; pointer-events: none; }
+body.idle { cursor: none; }
 #bar button { padding: 6px 10px; font-size: 14px; }
 #start { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; }
 #start button { font-size: 1.3rem; padding: 12px 36px; }
 #message { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #c99; font-size: 14px;
-  pointer-events: none; }
+  pointer-events: none; transition: opacity 0.4s; }
 #start[hidden] { display: none; }
 #fps { position: fixed; top: 6px; left: 8px; color: #ff4; font: 600 15px/1 monospace; pointer-events: none; }
 #fps[hidden] { display: none; }

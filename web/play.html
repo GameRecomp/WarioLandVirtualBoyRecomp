@@ -19,10 +19,17 @@
     <div class="menu"><b data-k="8192">Select</b><b data-k="4096">Start</b></div>
   </div>
   <div id="bar">
+    <button id="sound" class="secondary">Sound: on</button>
     <button id="full" class="secondary">Full screen</button>
     <button id="settings-open" class="secondary">Settings</button>
+    <button id="save-file" class="secondary">Save file</button>
     <button id="back" class="secondary">Converter</button>
   </div>
+  <div id="save-menu" hidden>
+    <button id="save-export" class="secondary">Export (VBWarioLand.json)</button>
+    <button id="save-import" class="secondary">Import (.json or .sav)</button>
+  </div>
+  <input id="save-input" type="file" accept=".json,.sav,application/json" hidden>
   <div id="fps" hidden></div>
   <div id="start"><button id="go">Start</button><p id="start-state" class="note"></p></div>
 </div>

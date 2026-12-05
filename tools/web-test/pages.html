@@ -80,6 +80,43 @@ try {
   const fps = await until('the frames a second', () => /^\d+ FPS \d+ HZ$/.test(doc().getElementById('fps').textContent)
     && !doc().getElementById('fps').hidden && doc().getElementById('fps').textContent, 10);
   await check(parseInt(fps, 10) >= 45, `show_fps: ${fps}`);
+  // The sound switch, remembered.
+  doc().getElementById('sound').click();
+  await check(doc().getElementById('sound').textContent === 'Sound: off'
+    && f.contentWindow.localStorage.getItem('vbwarioland.muted') === '1', 'the sound switched off and kept');
+  doc().getElementById('sound').click();
+  // The bar hides after three seconds without the mouse.
+  await until('the bar hidden', () => doc().body.classList.contains('idle'), 6);
+  await check(true, 'the bar hides');
+  // The save exported as JSON (the download caught at the link's click).
+  let exported = null;
+  f.contentWindow.HTMLAnchorElement.prototype.click = function () { exported = { href: this.href, name: this.download }; };
+  doc().getElementById('save-export').click();
+  await until('the export', () => exported, 10);
+  const text = await (await fetch(exported.href)).text();
+  await check(exported.name === 'VBWarioLand.json' && JSON.parse(text).format === 'Virtual Boy Wario Land save',
+    `exported ${exported.name}: ${text.length} bytes`);
+  // A raw .sav imported: checked, made JSON, stored, the game started again.
+  f.contentWindow.confirm = () => true;
+  const raw = new Uint8Array(65536);
+  const dt = new DataTransfer();
+  dt.items.add(new File([raw], 'other.sav'));
+  const input = doc().getElementById('save-input');
+  input.files = dt.files;
+  const reloaded = new Promise((resolve) => { f.onload = resolve; });
+  input.dispatchEvent(new Event('change'));
+  await reloaded;
+  const stored = await (await (await d.getFileHandle('VBWarioLand.json')).getFile()).text();
+  await check(JSON.parse(stored).files.length === 3, 'a raw .sav imported as VBWarioLand.json, the page reloaded');
+  // A wrong file is refused with a message.
+  const alerts2 = [];
+  f.contentWindow.alert = (m) => alerts2.push(m);
+  const dt2 = new DataTransfer();
+  dt2.items.add(new File([new Uint8Array(100)], 'wrong.sav'));
+  doc().getElementById('save-input').files = dt2.files;
+  doc().getElementById('save-input').dispatchEvent(new Event('change'));
+  await until('the refusal', () => alerts2.length, 5);
+  await check(/no Virtual Boy Wario Land save/.test(alerts2[0]), `a wrong file refused: ${alerts2[0]}`);
 } catch (e) { failed = true; await log(`error: ${e}`); }
 await post('result', failed ? 'failed' : 'ok');
 await post('done', 'ok');

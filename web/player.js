@@ -4,7 +4,7 @@
 // drawn at the display's rate with the tilt, the sound, and the settings (remembered by the browser,
 // the original unless chosen otherwise). The module `pkg/vbwarioland_web.js` is the runtime, the
 // hardware and the renderer (tools/build-web).
-import init, { create, identify, code_module } from './pkg/vbwarioland_web.js';
+import init, { create, identify, code_module, import_save } from './pkg/vbwarioland_web.js';
 import { attachCode } from './code.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,6 +73,70 @@ $('full').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
 };
 
+// The module, loading while the page sets up (the save's import waits for it).
+const ready = init();
+
+// ---- the buttons and the line of keys: hidden (with the pointer) after a few seconds without the
+// mouse moving; shown again by moving it, or by a tap outside the touch buttons ----
+const IDLE_MS = 3000;
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), IDLE_MS);
+}
+addEventListener('mousemove', wake);
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || !(e.target instanceof Element && e.target.closest('#touch b'))) wake();
+});
+wake();
+
+// ---- sound: the button turns it off and on (kept in the browser) ----
+const MUTED = 'vbwarioland.muted';
+let muted = localStorage.getItem(MUTED) === '1';
+let audio = null;
+const showSound = () => { $('sound').textContent = `Sound: ${muted ? 'off' : 'on'}`; };
+$('sound').onclick = async () => {
+  muted = !muted;
+  localStorage.setItem(MUTED, muted ? '1' : '0');
+  showSound();
+  if (audio) { if (muted) await audio.ctx.suspend(); else await audio.ctx.resume(); }
+};
+showSound();
+
+// ---- the save as a file: exported as the JSON save; imported from the JSON save or another
+// program's raw cartridge RAM (.sav), which then replaces the browser's and starts the game again ----
+let replaced = false;
+const SAVE = 'VBWarioLand.json';
+$('save-file').onclick = () => { $('save-menu').hidden = !$('save-menu').hidden; };
+$('save-export').onclick = async () => {
+  $('save-menu').hidden = true;
+  const data = player ? player.save_json(Date.now() / 1000) : await load(SAVE);
+  if (!data || !data.length) { alert('There is no save to export yet.'); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = SAVE;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+$('save-import').onclick = () => { $('save-menu').hidden = true; $('save-input').value = ''; $('save-input').click(); };
+$('save-input').onchange = async () => {
+  const f = $('save-input').files[0];
+  if (!f) return;
+  let json;
+  try {
+    await ready;
+    json = import_save(new Uint8Array(await f.arrayBuffer()), Date.now() / 1000);
+  } catch (e) {
+    alert(`"${f.name}" is no Virtual Boy Wario Land save (${e}).`);
+    return;
+  }
+  if (!confirm(`Replace the save in this browser with "${f.name}"? The game starts again.`)) return;
+  replaced = true; // the running game keeps no more over it
+  await store(SAVE, json);
+  location.reload();
+};
+
 // ---- tilt: the pointer held on the picture, or the device's orientation ----
 const tilt = { x: 0, y: 0, pointer: null, base: null };
 function onOrientation(e) {
@@ -112,7 +176,7 @@ async function sound(rate) {
 }
 
 // ---- the files ----
-const wasm = await init();
+const wasm = await ready;
 const rom = await load('rom.vb');
 if (!rom || !identify(rom)) {
   // Nothing stored yet: the start page picks the dump.
@@ -131,17 +195,36 @@ $('go').onclick = async () => {
     addEventListener('deviceorientation', onOrientation);
     const colors = settings.color ? await load('colorpack.vbcp') : null;
     const canvas = $('screen');
+    // The canvas in the screen's own pixels, as the browser lays it out: from the CSS size times
+    // the pixel ratio (a fraction at 125 % or 150 %) it may be a pixel off, and the browser then
+    // stretches the picture, doubling a row here and there.
+    let devicePixels = null;
+    try {
+      new ResizeObserver((entries) => {
+        const b = entries[0].devicePixelContentBoxSize;
+        if (b && b[0]) devicePixels = [b[0].inlineSize, b[0].blockSize];
+      }).observe(canvas, { box: 'device-pixel-content-box' });
+    } catch { /* older browsers: the estimate below */ }
     const size = () => {
-      canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
-      canvas.height = Math.round(canvas.clientHeight * devicePixelRatio);
+      const [w, h] = devicePixels
+        || [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     };
-    size(); addEventListener('resize', size);
+    size();
     $('start').hidden = true;
-    player = await create(canvas, rom, colors, await load('save.sav'));
+    // The JSON save, else the raw cartridge RAM an older page kept (read, never written again).
+    const save = (await load(SAVE)) || (await load('save.sav'));
+    try {
+      player = await create(canvas, rom, colors, save);
+    } catch (e) {
+      throw new Error(String(e).includes('VBWarioLand.json')
+        ? `${e}. Export it (Save file), mend it, and import it again.` : e);
+    }
     // The game's code as WebAssembly (else the interpreter runs).
     try { await attachCode(wasm, player, code_module(rom)); } catch (e) { console.warn('code module:', e); }
     applySettings();
-    const audio = await sound(player.audio_rate());
+    audio = await sound(player.audio_rate());
+    if (audio && muted) await audio.ctx.suspend();
     let fast = false;
     addEventListener('keydown', (e) => {
       if (e.code === 'F1') { toggleSettings(); e.preventDefault(); return; }
@@ -210,14 +293,14 @@ $('go').onclick = async () => {
       player.frame(k);
       fps.frames++;
       const a = player.audio();
-      if (audio && withSound && a.length) {
+      if (audio && withSound && !muted && a.length) {
         const v = settings.volume / 100 / 32768;
         const f = new Float32Array(a.length);
         for (let j = 0; j < a.length; j++) f[j] = a[j] * v;
         audio.node.port.postMessage(f, [f.buffer]);
       }
-      const s = player.save();
-      if (s) { saveAt = performance.now() + 1000; pendingSave = s; }
+      const s = player.save(Date.now() / 1000);
+      if (s && !replaced) { saveAt = performance.now() + 1000; pendingSave = s; }
     };
     const loop = (now) => {
       const dt = Math.min(now - last, 100); last = now;
@@ -236,13 +319,14 @@ $('go').onclick = async () => {
           while (acc >= 20) { acc -= 20; run(k, true); }
         }
       }
-      if (pendingSave && now >= saveAt) { store('save.sav', pendingSave); pendingSave = null; }
+      if (pendingSave && now >= saveAt && !replaced) { store(SAVE, pendingSave); pendingSave = null; }
       let tx = tilt.x, ty = tilt.y;
       if (tilt.pointer) {
         const r = canvas.getBoundingClientRect();
         tx = ((tilt.pointer.clientX - r.left) / r.width) * 2 - 1;
         ty = ((tilt.pointer.clientY - r.top) / r.height) * 2 - 1;
       }
+      size();
       player.render(canvas.width, canvas.height, tx, ty);
       fps.shown++;
       if (now - fps.since >= 500) {
@@ -252,8 +336,8 @@ $('go').onclick = async () => {
       }
       requestAnimationFrame(loop);
     };
-    addEventListener('pointerdown', () => audio && audio.ctx.resume(), { once: true });
-    if (audio) audio.ctx.resume();
+    addEventListener('pointerdown', () => audio && !muted && audio.ctx.resume(), { once: true });
+    if (audio && !muted) audio.ctx.resume();
     requestAnimationFrame(loop);
   } catch (e) {
     console.error(e); alert(`Could not start: ${e.message || e}`);
