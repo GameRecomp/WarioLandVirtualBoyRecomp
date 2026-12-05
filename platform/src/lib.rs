@@ -53,6 +53,9 @@ pub enum DevEdit {
     Coins(u32),
     /// The lives (0–99).
     Lives(u16),
+    /// Into a room the game offers ([`Options::teleports`]): the game module starts the console
+    /// again there.
+    Teleport(u32),
 }
 
 /// How the window starts.
@@ -83,6 +86,8 @@ pub struct Options {
     pub menu: bool,
     /// The game's frames a second and the display's rate in the top left corner.
     pub show_fps: bool,
+    /// The places the developer menu's TELEPORT TO offers (the game's: a number and a name).
+    pub teleports: Vec<(u32, String)>,
     /// The pixels enlarged by OmniScale rather than as squares.
     pub smooth: bool,
     /// The music played by a SoundFont's instruments (`music = instruments`).
@@ -167,6 +172,7 @@ impl Default for Options {
             fast_forward: true,
             menu: true,
             show_fps: false,
+            teleports: Vec::new(),
             smooth: false,
             instruments: false,
             settings: None,

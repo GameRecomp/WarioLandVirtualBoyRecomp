@@ -30,7 +30,7 @@ KEY=VALUE (FILE.KEY, or KEY for file 1; each edit goes into all eight copies, su
   lives=N           0-99
   time=H:MM:SS      play time (or a number of frames, 1/50 s)
   stage=N           the stage reached (the number on the file's door)
-  events=0xN        the story and progress flags (32 bits)
+  room=N            the room the file resumes in (31 the first stage, 33..63 odd the save points)
   mode=0|1          the switch that changes the gargoyle and the enemies (meaning open)
   b16..b21=N        the bytes not named yet
   byte.D=N          record byte D (0-31) of the file
@@ -255,7 +255,7 @@ fn diff(a: &Save, b: &Save) {
                     if u != v {
                         let show = |w: u32| match f.key {
                             "time" => clock(w),
-                            "events" => format!("0x{w:08x}"),
+                            "room" => format!("{w}"),
                             _ => w.to_string(),
                         };
                         println!("file {n} {}: {} -> {}", f.key, show(u), show(v));

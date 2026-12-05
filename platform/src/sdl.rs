@@ -74,6 +74,7 @@ pub struct Window {
     show_fps: bool,
     /// The developer menu's change, for the next frame's input.
     edit: Option<crate::DevEdit>,
+    teleports: Vec<(u32, String)>,
     fps_frames: u32,
     fps_since: Instant,
     fps: f32,
@@ -230,6 +231,7 @@ impl Window {
             next: Instant::now(),
             show_fps: options.show_fps,
             edit: None,
+            teleports: options.teleports.clone(),
             fps_frames: 0,
             fps_since: Instant::now(),
             fps: 0.0,
@@ -325,7 +327,7 @@ impl Window {
                     let menu_key = sc == SDL_SCANCODE_F1
                         || (cfg!(target_os = "android") && sc == SDL_SCANCODE_AC_BACK);
                     if menu_key && self.menu_enabled {
-                        self.menu = Some(Menu::new(self.settings.clone()));
+                        self.menu = Some(self.new_menu());
                     } else if cfg!(target_os = "android") {
                         // Always the whole screen there.
                     } else if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
@@ -366,7 +368,7 @@ impl Window {
                             && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)
                             && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK)
                         {
-                            self.menu = Some(Menu::new(self.settings.clone()));
+                            self.menu = Some(self.new_menu());
                         }
                     }
                 } else if ty == SDL_EVENT_GAMEPAD_ADDED {
@@ -431,7 +433,7 @@ impl Window {
         if toggle && open {
             self.menu_press(Press::Back);
         } else if toggle && self.menu_enabled {
-            self.menu = Some(Menu::new(self.settings.clone()));
+            self.menu = Some(self.new_menu());
         }
         for p in presses {
             self.menu_press(p);
@@ -580,8 +582,14 @@ impl Window {
                 }
                 self.menu = None;
             }
-            // The game module makes it with the next frame's input; the menu stays.
-            Outcome::Edit(e) => self.edit = Some(e),
+            // The game module makes it with the next frame's input; the menu stays, but for a
+            // teleport, which starts the game again elsewhere.
+            Outcome::Edit(e) => {
+                self.edit = Some(e);
+                if matches!(e, crate::DevEdit::Teleport(_)) {
+                    self.menu = None;
+                }
+            }
         }
     }
 
@@ -626,6 +634,13 @@ impl Window {
                 }
             }
         }
+    }
+
+    /// The settings menu as it opens: the settings as read, the game's places to go.
+    fn new_menu(&self) -> Menu {
+        let mut m = Menu::new(self.settings.clone());
+        m.targets = self.teleports.clone();
+        m
     }
 
     /// The picture over the game, at its place and scale: the menu while it is open, else the
@@ -891,7 +906,7 @@ impl Host for Window {
         self.frames += 1;
         self.count_fps();
         if self.menu_at == Some(self.frames) && self.menu_enabled {
-            self.menu = Some(Menu::new(self.settings.clone()));
+            self.menu = Some(self.new_menu());
         }
         // The menu is open: the game waits (this frame is shown under it) until it closes.
         if self.menu.is_some() {

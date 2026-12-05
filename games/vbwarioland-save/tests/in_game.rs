@@ -25,7 +25,7 @@ fn the_game_loads_an_edited_file() {
     let mut save = Save::blank();
     let mut r = Record::new_file();
     let values = [
-        ("events", 0x1f),
+        ("room", 0x1f),
         ("coins", 12_345),
         ("lives", 7),
         ("stage", 3),
@@ -79,7 +79,7 @@ fn check(m: &Machine, r: &Record) {
     assert_eq!(w32(field("coins").unwrap().wram), 12_345);
     assert_eq!(w16(field("lives").unwrap().wram), 7);
     assert_eq!(w8(field("stage").unwrap().wram), 3);
-    assert_eq!(w32(field("events").unwrap().wram) & 0x1f, 0x1f);
+    assert_eq!(w32(field("room").unwrap().wram), 0x1f);
     // The game has written file 1 back since, valid, with the same values and a later time.
     let back = Save::parse(&m.sram).unwrap();
     let got = back

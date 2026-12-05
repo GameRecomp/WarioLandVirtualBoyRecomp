@@ -86,6 +86,11 @@ try {
   doc().getElementById('dev-coins-set').click();
   await check(/no copy is valid|empty/.test(doc().getElementById('dev-state').textContent),
     `coins without a file: ${doc().getElementById('dev-state').textContent}`);
+  // Teleport: to save point 5, the game starts again there.
+  doc().getElementById('dev-room').value = '43';
+  doc().getElementById('dev-teleport').click();
+  await check(doc().getElementById('dev-state').textContent === 'In Save point 5.',
+    `teleport: ${doc().getElementById('dev-state').textContent}`);
   doc().querySelector('#settings button[value=close]').click();
   // Off again: the headless browser draws with a software renderer, too slow for smoothing at
   // full speed (a GPU is not).

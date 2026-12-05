@@ -51,11 +51,12 @@ pub enum Item {
     /// The developer lines (shown with `developer`): a value chosen, set by confirming.
     DevCoins,
     DevLives,
+    DevTeleport,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 19] = [
+pub const ITEMS: [Item; 20] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -73,6 +74,7 @@ pub const ITEMS: [Item; 19] = [
     Item::Developer,
     Item::DevCoins,
     Item::DevLives,
+    Item::DevTeleport,
     Item::Save,
     Item::Close,
 ];
@@ -108,6 +110,9 @@ pub struct Menu {
     /// The developer lines' values, set by confirming them.
     pub coins: u32,
     pub lives: u16,
+    /// TELEPORT TO's places (the game's) and the one chosen.
+    pub targets: Vec<(u32, String)>,
+    pub target: usize,
     /// The first line shown: the menu scrolls when it has more lines than fit.
     pub top: usize,
     pub settings: Settings,
@@ -140,6 +145,7 @@ impl Item {
             Item::Developer => "DEVELOPER",
             Item::DevCoins => "  SET COINS (A)",
             Item::DevLives => "  SET LIVES (A)",
+            Item::DevTeleport => "  TELEPORT TO (A)",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
         }
@@ -165,7 +171,7 @@ impl Item {
             Item::ShowFps => b(s.show_fps),
             Item::Developer => b(s.developer),
             // The menu's own values (Menu::value).
-            Item::DevCoins | Item::DevLives => String::new(),
+            Item::DevCoins | Item::DevLives | Item::DevTeleport => String::new(),
             Item::Save | Item::Close => String::new(),
         }
     }
@@ -233,7 +239,7 @@ impl Item {
                 s.developer = !s.developer;
                 Effect::Live
             }
-            Item::DevCoins | Item::DevLives => return None,
+            Item::DevCoins | Item::DevLives | Item::DevTeleport => return None,
             Item::Save | Item::Close => return None,
         })
     }
@@ -245,6 +251,8 @@ impl Menu {
             at: 0,
             coins: 99_999,
             lives: 99,
+            targets: Vec::new(),
+            target: 0,
             top: 0,
             settings,
             restart: false,
@@ -255,7 +263,11 @@ impl Menu {
     pub fn items(&self) -> Vec<Item> {
         ITEMS
             .into_iter()
-            .filter(|i| self.settings.developer || !matches!(i, Item::DevCoins | Item::DevLives))
+            .filter(|i| match i {
+                Item::DevCoins | Item::DevLives => self.settings.developer,
+                Item::DevTeleport => self.settings.developer && !self.targets.is_empty(),
+                _ => true,
+            })
             .collect()
     }
 
@@ -264,6 +276,10 @@ impl Menu {
         match item {
             Item::DevCoins => self.coins.to_string(),
             Item::DevLives => self.lives.to_string(),
+            Item::DevTeleport => self
+                .targets
+                .get(self.target)
+                .map_or(String::new(), |t| t.1.clone()),
             _ => item.value(&self.settings),
         }
     }
@@ -284,6 +300,21 @@ impl Menu {
                 let step: i32 = if p == Press::Left { -1 } else { 1 };
                 self.lives = (i32::from(self.lives) + step).clamp(0, 99) as u16;
                 return Outcome::Stay;
+            }
+            (Item::DevTeleport, Press::Left | Press::Right) => {
+                let n = self.targets.len().max(1);
+                self.target = if p == Press::Left {
+                    (self.target + n - 1) % n
+                } else {
+                    (self.target + 1) % n
+                };
+                return Outcome::Stay;
+            }
+            (Item::DevTeleport, Press::Confirm) => {
+                return match self.targets.get(self.target) {
+                    Some(t) => Outcome::Edit(crate::DevEdit::Teleport(t.0)),
+                    None => Outcome::Stay,
+                };
             }
             (Item::DevCoins, Press::Confirm) => {
                 return Outcome::Edit(crate::DevEdit::Coins(self.coins))
@@ -538,6 +569,20 @@ mod tests {
         assert_eq!(
             m.press(Press::Confirm),
             Outcome::Edit(crate::DevEdit::Lives(98))
+        );
+        // TELEPORT TO: only with places to go.
+        assert!(!m.items().contains(&Item::DevTeleport));
+        m.targets = vec![(31, "START".into()), (33, "SAVE POINT 1".into())];
+        m.at = m
+            .items()
+            .iter()
+            .position(|&i| i == Item::DevTeleport)
+            .unwrap();
+        m.press(Press::Right);
+        assert_eq!(m.value(Item::DevTeleport), "SAVE POINT 1");
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Edit(crate::DevEdit::Teleport(33))
         );
         // Switched off again: the cursor stays on a line that exists.
         m.at = m

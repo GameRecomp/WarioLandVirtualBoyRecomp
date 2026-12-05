@@ -353,6 +353,28 @@ impl Player {
         Ok(())
     }
 
+    /// The developer settings' TELEPORT TO: the file played resumes in `room` (one of
+    /// [`teleports`]), the console starts again and Start is pressed through to the room, at once
+    /// (as the window's, `vbwarioland::teleport`).
+    pub fn teleport(&mut self, room: u32) -> Result<(), JsValue> {
+        vbwlsave::teleport(&mut self.machine.sram, room).map_err(err)?;
+        self.machine.sram_dirty = true;
+        self.machine.reset();
+        let mut discard = Vec::new();
+        for f in 0..1400u32 {
+            let start = (200..=1200).step_by(200).any(|s| (s..s + 5).contains(&f));
+            let keys = rc_hw::keypad::SIGNATURE | if start { rc_hw::keypad::START } else { 0 };
+            self.machine.set_keys(keys);
+            self.machine.run_frame();
+            discard.clear();
+            self.machine.take_audio(&mut discard);
+            self.machine.vsu.take_music();
+        }
+        self.machine.scene(&mut self.scene);
+        self.fresh = true;
+        Ok(())
+    }
+
     /// The music by a SoundFont's instruments (the one built in) or by the chip, from the next
     /// notes on.
     pub fn set_instruments(&mut self, on: bool) -> Result<(), JsValue> {
@@ -400,6 +422,16 @@ impl Player {
         e.program = Some(concat!("vbwarioland-web ", env!("CARGO_PKG_VERSION")).into());
         vbwlsave::json::to_json(&save, e).into_bytes()
     }
+}
+
+/// The places TELEPORT TO offers, as JSON: `[[room, "name"], ...]`.
+#[wasm_bindgen]
+pub fn teleports() -> String {
+    let items: Vec<String> = vbwlsave::ROOMS
+        .iter()
+        .map(|(room, name, _)| format!("[{room},\"{name}\"]"))
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 /// A save file the player gives (the JSON save, or 64 KiB of raw cartridge RAM from another

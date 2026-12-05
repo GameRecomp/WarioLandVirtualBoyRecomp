@@ -55,13 +55,13 @@ pub struct Field {
 /// Every value a file holds, in record order.
 pub const FIELDS: [Field; 13] = [
     Field {
-        key: "events",
+        key: "room",
         at: 0,
         len: 4,
         wram: 0x0500_2e60,
         max: u32::MAX,
-        what:
-            "story and progress flags, one per bit (a begun file has 0x05, 0x1f by the first level)",
+        what: "the room the file resumes in (5 a begun file, 31 the first stage's start, 33-63 \
+               odd the save points: see `rooms`)",
     },
     Field {
         key: "time",
@@ -162,9 +162,58 @@ pub const FIELDS: [Field; 13] = [
     },
 ];
 
-/// The field named `key`.
+/// The field named `key` (`events`, its name before its meaning was known, for `room`).
 pub fn field(key: &str) -> Option<&'static Field> {
+    let key = if key == "events" { "room" } else { key };
     FIELDS.iter().find(|f| f.key == key)
+}
+
+/// The rooms a file can resume in that the developer menu offers: the first stage's start and
+/// the thirteen save points (the elevator between the stages), with the stage reached the game
+/// sets at each (found 2026-12-05 by starting files in every room, docs/SAVES.md).
+pub const ROOMS: [(u32, &str, u8); 14] = [
+    (31, "START", 0),
+    (33, "SAVE POINT 1", 1),
+    (35, "SAVE POINT 2", 2),
+    (37, "SAVE POINT 3", 3),
+    (41, "SAVE POINT 4", 4),
+    (43, "SAVE POINT 5", 5),
+    (45, "SAVE POINT 6", 6),
+    (47, "SAVE POINT 7", 7),
+    (51, "SAVE POINT 8", 8),
+    (53, "SAVE POINT 9", 9),
+    (55, "SAVE POINT 10", 10),
+    (57, "SAVE POINT 11", 11),
+    (61, "SAVE POINT 12", 12),
+    (63, "SAVE POINT 13", 13),
+];
+
+/// Makes the file played last (file 1 when none is begun) resume in `room` with the stage
+/// reached at least the room's, as the editor would: the game goes there when the file is
+/// started.
+pub fn teleport(sram: &mut [u8], room: u32) -> Result<(), Error> {
+    let stage = ROOMS
+        .iter()
+        .find(|r| r.0 == room)
+        .map(|r| r.2)
+        .ok_or_else(|| Error::Value(format!("room {room}: not one of `ROOMS`")))?;
+    let mut save = Save::parse(sram)?;
+    let mut n = usize::from(save.last_file()) + 1;
+    let mut r = match save.record(n) {
+        Ok(r) => r,
+        Err(_) => {
+            n = 1;
+            save.record(1).unwrap_or_else(|_| Record::new_file())
+        }
+    };
+    r.set(field("room").unwrap(), room)?;
+    let s = field("stage").unwrap();
+    let reached = r.get(s).max(u32::from(stage));
+    r.set(s, reached)?;
+    save.put(n, &r)?;
+    save.set_header(Some(n), None)?;
+    sram.copy_from_slice(&save.bytes);
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,7 +505,7 @@ pub fn describe(r: &Record) -> String {
     for f in &FIELDS {
         let v = r.get(f);
         let shown = match f.key {
-            "events" => format!("0x{v:08x}"),
+            "room" => format!("{v}"),
             "time" => format!("{} ({v} frames)", clock(v)),
             "marker" => format!("0x{v:04x}"),
             _ => v.to_string(),

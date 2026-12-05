@@ -4,7 +4,7 @@
 // drawn at the display's rate with the tilt, the sound, and the settings (remembered by the browser,
 // the original unless chosen otherwise). The module `pkg/vbwarioland_web.js` is the runtime, the
 // hardware and the renderer (tools/build-web).
-import init, { create, identify, code_module, import_save } from './pkg/vbwarioland_web.js';
+import init, { create, identify, code_module, import_save, teleports } from './pkg/vbwarioland_web.js';
 import { attachCode } from './code.js';
 
 const $ = (id) => document.getElementById(id);
@@ -190,6 +190,18 @@ async function sound(rate) {
 
 // ---- the files ----
 const wasm = await ready;
+for (const [room, name] of JSON.parse(teleports())) {
+  const o = document.createElement('option');
+  o.value = room; o.textContent = name.toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  $('dev-room').append(o);
+}
+$('dev-teleport').onclick = () => {
+  if (!player) { $('dev-state').textContent = 'Start the game first.'; return; }
+  try {
+    player.teleport(Number($('dev-room').value));
+    $('dev-state').textContent = `In ${$('dev-room').selectedOptions[0].textContent}.`;
+  } catch (e) { $('dev-state').textContent = String(e); }
+};
 const rom = await load('rom.vb');
 if (!rom || !identify(rom)) {
   // Nothing stored yet: the start page picks the dump.

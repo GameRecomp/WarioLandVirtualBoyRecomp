@@ -43,8 +43,9 @@ pub struct File {
 /// One file, as the game keeps it while it runs (docs/SAVES.md, "A file's record").
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Entry {
-    /// Story and progress flags, one per bit (0x05 when begun, 0x1f by the first level).
-    pub events: u32,
+    /// The room the file resumes in (31: the first stage's start, 33–63 odd: the save points).
+    #[serde(alias = "events")]
+    pub room: u32,
     /// Play time in frames of 1/50 s, counted while a level runs.
     pub time: u32,
     /// The coin total, 0–99 999.
@@ -125,7 +126,7 @@ impl Entry {
         let g = |k: &str| r.get(field(k).unwrap());
         let unused = &r.0[crate::USED..];
         Entry {
-            events: g("events"),
+            room: g("room"),
             time: g("time"),
             coins: g("coins"),
             lives: g("lives") as u16,
@@ -145,7 +146,7 @@ impl Entry {
     fn to_record(&self, n: usize) -> Result<Record, Error> {
         let mut r = Record::new_file();
         let values: [(&str, u32); 13] = [
-            ("events", self.events),
+            ("room", self.room),
             ("time", self.time),
             ("coins", self.coins),
             ("lives", u32::from(self.lives)),
