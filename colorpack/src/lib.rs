@@ -15,7 +15,7 @@
 //! | tile count `n` | `u32` |
 //! | `n` tile records, by key ascending | [`TILE_RECORD`] each: key `u32`, painted mask `u64`, 64 × RGB |
 //! | layer colours: count `u32`, then key `u32`, world `u32`, mask `u64`, 64 × RGB each | measured |
-//! | a section of (key `u32`, 8 × 8 bitmap `u64`) records, count first | kept, meaning **(open)** |
+//! | auto pixels: count `u32`, then key `u32`, 8 × 8 bitmap `u64` each: the pixels painted magenta, which keep the mode's colours | measured |
 //! | palette colours: count `u32`, then key `u32`, palette `u32` (0–3), mask `u64`, 64 × RGB each | measured |
 //! | map cell colours: count `u32`, then place `u32` (bits 12–15 the BG map, 0–11 the cell; the upper half **(open)**), key `u32`, mask `u64`, 8 bytes (zero), 64 × RGB each | measured |
 //! | the reference brightness `u32` | measured (63 in the pinned pack), its scale **(open)** |
@@ -73,6 +73,9 @@ pub struct Contexts<'a> {
     pub layers: Vec<ContextColors<'a>>,
     pub palettes: Vec<ContextColors<'a>>,
     pub cells: Vec<ContextColors<'a>>,
+    /// Per key, the pixels the paintings left to the mode's own colours (painted magenta, the
+    /// public description's "auto colors"): never among the tile's painted pixels.
+    pub auto: Vec<(u32, u64)>,
     pub reference_brightness: Option<u32>,
     /// `VBGOCTX1`: per character (a sprite), its markers, the keys of tiles only it has.
     pub markers: Vec<Vec<u32>>,
@@ -112,7 +115,10 @@ fn contexts(rest: &[u8]) -> Option<Contexts<'_>> {
             colors: colors(r, u32_at(r, 0), 8, 16),
         });
     }
-    records(&mut p, 12)?;
+    for r in records(&mut p, 12)? {
+        c.auto
+            .push((u32_at(r, 0), u64::from_le_bytes(r[4..12].try_into().ok()?)));
+    }
     for r in records(&mut p, 208)? {
         let palette = u32_at(r, 4);
         if palette > 3 {
@@ -355,6 +361,23 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_auto_pixels() {
+        let mut b = Vec::new();
+        let u = |b: &mut Vec<u8>, v: u32| b.extend_from_slice(&v.to_le_bytes());
+        // No layer colours, one tile's auto pixels, no palette or map cell colours, brightness.
+        u(&mut b, 0);
+        u(&mut b, 1);
+        u(&mut b, 0xabcd);
+        b.extend_from_slice(&0xff00u64.to_le_bytes());
+        for v in [0, 0, 63] {
+            u(&mut b, v);
+        }
+        let c = contexts(&b).unwrap();
+        assert_eq!(c.auto, [(0xabcd, 0xff00)]);
+        assert_eq!(c.reference_brightness, Some(63));
+    }
+
+    #[test]
     fn tile_key_is_fnv1a() {
         // FNV-1a's offset basis for no bytes; a blank character.
         assert_eq!(tile_key(&[0; 16]), {
@@ -377,6 +400,11 @@ mod tests {
         assert_eq!(p.len(), 6348);
         assert_eq!(p.contexts.markers.len(), 128);
         assert_eq!(p.contexts.shared.len(), 266);
+        assert_eq!(p.contexts.auto.len(), 67);
+        // Never a painted pixel.
+        for &(key, pixels) in &p.contexts.auto {
+            assert_eq!(p.tile(key).map_or(0, |t| t.painted) & pixels, 0);
+        }
         assert_eq!(
             p.rom,
             Some(RomId {

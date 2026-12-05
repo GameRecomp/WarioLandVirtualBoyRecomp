@@ -264,7 +264,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       draws (map cell, then palette, then layer, then the tile) and kept as a set number in the pixel tags
 - [x] Step 2, per-character contexts (`VBGOCTX1`, measured): a shared sprite tile coloured as the sprite
       whose markers are drawn nearby (step 4)
-- [ ] Step 2, the rest: the unknown section of key and bitmap records, the reference brightness **(open)**
+- [x] The section of key and bitmap records: the pixels painted magenta, left to the mode's colours
+      (the blocks); they take a teal per shade measured on VBoyColor's README picture (`AUTO`)
+- [ ] Step 2, the rest: the reference brightness **(open)**
 - [x] Colours taken when the VIP draws, not when the frame is shown (streamed poses flickered red); unpainted
       sprite pixels take their shade's colour from the sprite around them (step 5)
 - [x] Tiles painted only in contexts take their most common colours where no context matches (the save

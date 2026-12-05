@@ -146,6 +146,10 @@ How it applies, in steps:
    pixels away; else it stays red. On the recorded session's level: from 18–84 red sprite pixels a frame,
    changing with Wario's steps, to 0–6.
 
+Pixels a pack leaves to the mode's own colours (painted magenta, the public description's "auto
+colors": the level's blocks, whose outlines alone are painted) take a colour by their shade, a teal
+measured on VBoyColor's README picture (`colors::AUTO`), after the context's and the tile's colours.
+
 A tile the pack paints only in contexts (no colours of its own) takes, where none of its contexts
 matches, the colours most of its contexts have: the save points' screen is the same at every save point,
 but the game puts it into other BG map cells than at the one the pack's captures saw, so its panels were red.

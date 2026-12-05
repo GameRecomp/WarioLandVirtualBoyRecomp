@@ -37,7 +37,8 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
   (2026-12-03) up to `VBGOCTX1`, each section a `u32` count and records:
   1. 179 **layer** records of 208 bytes: key, world (`u32`, 17–31 here), mask, 64 colours (174 keys are
      tiles of the pack);
-  2. 67 records of 12 bytes: key and an 8 × 8 bitmap (`u64`) **(open: meaning)**;
+  2. 67 records of 12 bytes: key and an 8 × 8 bitmap (`u64`): the **auto pixels**, those painted
+     magenta, which the public description says keep the mode's colours (measured 2026-12-05);
   3. 35 **palette** records of 208 bytes: key, palette (`u32`, 0–3), mask, 64 colours (all keys tiles);
   4. 1089 **map cell** records of 216 bytes: a place (`u32`: bits 12–15 the BG map, 0–11 the cell, as the
      VIP addresses them; the upper half 0, 2 or 3 **(open)**), key, mask, 8 bytes always zero, 64 colours
@@ -65,6 +66,13 @@ last 16 bytes. The rest was measured on the pinned pack (2026-12-02), without VB
   a few pixels in column 0 (rows 0–3); seen 2026-12-05. What they are for **(open)**.
 - **Pictures every other frame**: the intro's beam of light (objects, both eyes) and a hurt Wario
   (his right eye's objects) are shown every other frame.
+- **Auto pixels are the blocks** (2026-12-05): no bitmap of section 2 shares a pixel with its tile's
+  painted mask (54 of its 67 keys are tiles of the pack, 13 bitmaps are whole tiles), and the keys are
+  the characters of the level's blocks (world 23, characters `0x700`–`0x773` in the first level): the
+  pack paints their outlines and leaves the rest to the mode, so they stayed red. VBoyColor's README
+  shows them in teal ("the blocks in teal", its Auto mode); measured on its picture (the original and
+  the coloured frame side by side), each of the three reds there is one colour: 135 → `(17, 58, 80)`,
+  205 → `(44, 133, 156)`, 254 → `(160, 217, 219)`.
 - **Step 2 applied** (the public description's order, most specific first: map cell, palette, layer, the
   tile): pixels still red on the title 1336 → 75, on the file select 768 → 0, in the level 8 → 2.
 

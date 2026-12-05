@@ -89,7 +89,8 @@ fn refresh_chars(colors: &mut Colors, written: &mut [bool], vram: &[u8]) {
     }
 }
 
-/// The colour a tag's texel is painted with: its context set's, else its character's.
+/// The colour a tag's texel is painted with: its context set's, else its character's, else the
+/// mode's colour for its shade where the pack asks for it.
 fn paint(colors: &Colors, t: u32) -> Option<[u8; 3]> {
     let (ch, texel) = tag::ch(t)?;
     match tag::set(t) {
@@ -97,6 +98,7 @@ fn paint(colors: &Colors, t: u32) -> Option<[u8; 3]> {
         s => colors.set_color(s, texel),
     }
     .or_else(|| colors.color(ch, texel))
+    .or_else(|| colors.auto(ch, texel, tag::shade(t)))
 }
 
 /// A texel's colour as the pack had it when the VIP drew it ([`Layers::snapshot`]): painted and the

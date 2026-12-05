@@ -4,7 +4,8 @@
 //! contexts, a place in a BG map, a palette, a world (step 2), which the VIP picks while it draws
 //! and records in its pixel tags as a set number ([`Colors::context`]); and a sprite tile several
 //! characters share, coloured as the character whose markers are drawn nearby (step 4,
-//! [`Colors::shared`]).
+//! [`Colors::shared`]); and the pixels a pack leaves to the mode's own colours, which take
+//! [`AUTO`] by their shade ([`Colors::auto`]).
 
 use std::collections::HashMap;
 
@@ -47,7 +48,17 @@ pub struct Colors {
     with_shared: std::collections::HashSet<u32>,
     is_shared: Vec<bool>,
     marks: Vec<Vec<u16>>,
+    /// Per key the pixels left to the mode's colours (painted magenta), and per character its
+    /// key's.
+    auto: HashMap<u32, u64>,
+    auto_chars: Vec<u64>,
 }
+
+/// The colours of the pixels a pack leaves to the mode's own (painted magenta: "auto colors"),
+/// by shade at full brightness. VBoyColor's own are in its code, which we do not read; these
+/// are measured on its README's picture of Wario Land, where such pixels are the blocks
+/// (teal): each of the original's three reds there became one colour.
+pub const AUTO: [[u8; 3]; 4] = [[0, 0, 0], [17, 58, 80], [44, 133, 156], [160, 217, 219]];
 
 /// Context colour sets at most (a set number fits 11 bits of a pixel tag).
 pub const MAX_SETS: usize = 2047;
@@ -160,6 +171,7 @@ impl Colors {
             c.with_shared.insert(e.colors.key);
             c.by_character.insert((e.colors.key, e.context as u16), id);
         }
+        c.auto = ctx.auto.iter().copied().collect();
         c
     }
 
@@ -238,6 +250,10 @@ impl Colors {
             self.is_shared[ch] = self.with_shared.contains(&key);
             self.marks[ch] = self.markers.get(&key).cloned().unwrap_or_default();
             *slot = self.pack.get(&key).cloned();
+            if self.auto_chars.len() < 2048 {
+                self.auto_chars.resize(2048, 0);
+            }
+            self.auto_chars[ch] = self.auto.get(&key).copied().unwrap_or(0);
             self.borrowed[ch * 64..ch * 64 + 64].fill(0);
         }
     }
@@ -286,6 +302,12 @@ impl Colors {
         (p.mask >> i & 1 != 0).then(|| [p.rgb[i * 3], p.rgb[i * 3 + 1], p.rgb[i * 3 + 2]])
     }
 
+    /// The colour of a character's texel the pack leaves to the mode's colours, by its shade.
+    pub fn auto(&self, ch: u16, texel: u8, shade: u8) -> Option<[u8; 3]> {
+        let pixels = self.auto_chars.get(usize::from(ch & 0x7ff)).copied()?;
+        (pixels >> (texel & 63) & 1 != 0).then(|| AUTO[usize::from(shade & 3)])
+    }
+
     /// A pack-less set where character `ch` paints every texel `rgb` (tests).
     #[cfg(test)]
     pub fn painting(ch: usize, rgb: [u8; 3]) -> Colors {
@@ -302,5 +324,30 @@ impl Colors {
             rgb: Box::new([rgb; 64].concat().try_into().unwrap()),
         });
         c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_pixels_take_the_colour_of_their_shade() {
+        let mut c = Colors {
+            chars: vec![None; 2048],
+            borrowed: vec![0; 2048 * 64],
+            keys: vec![0; 2048],
+            ..Colors::default()
+        };
+        let bytes = [0x5a; 16];
+        c.auto.insert(rc_colorpack::tile_key(&bytes), 1 << 9);
+        c.set_char(3, &bytes);
+        assert_eq!(c.auto(3, 9, 2), Some(AUTO[2]));
+        assert_eq!(c.auto(3, 9, 3), Some(AUTO[3]));
+        assert_eq!(c.auto(3, 8, 2), None);
+        assert_eq!(c.auto(4, 9, 2), None);
+        // Other bytes, other key: no longer auto.
+        c.set_char(3, &[0; 16]);
+        assert_eq!(c.auto(3, 9, 2), None);
     }
 }
