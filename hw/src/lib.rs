@@ -6,6 +6,7 @@
 //! link port (no partner) are the rest. The runtime owns them and catches them up by CPU cycles.
 
 pub mod colors;
+pub mod music;
 pub mod pad;
 pub mod scene;
 pub mod timer;

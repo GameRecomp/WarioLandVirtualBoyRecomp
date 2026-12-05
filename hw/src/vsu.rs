@@ -63,6 +63,9 @@ pub struct Vsu {
     out: Vec<i16>,
     /// The high-pass filter's state per side: last input and output.
     filter: [(f32, f32); 2],
+    /// `music = instruments`: the notes read from the wave channels, which are muted while an
+    /// instrument plays them (none: the chip alone, as the original).
+    pub music: Option<crate::music::Decoder>,
 }
 
 impl Default for Vsu {
@@ -74,6 +77,7 @@ impl Default for Vsu {
             pending: 0,
             out: Vec::new(),
             filter: [(0.0, 0.0); 2],
+            music: None,
         }
     }
 }
@@ -117,6 +121,12 @@ impl Vsu {
         let c = &mut self.channels[n];
         match reg {
             0 => {
+                if let Some(m) = &mut self.music {
+                    if n < crate::music::CHANNELS && v & 0x80 != 0 {
+                        m.restarted[n] = true;
+                    }
+                }
+                let c = &mut self.channels[n];
                 c.on = v & 0x80 != 0;
                 c.auto = v & 0x20 != 0;
                 c.interval = v & 31;
@@ -184,9 +194,22 @@ impl Vsu {
 
     fn sample(&mut self) {
         let mut mix = [0u32; 2];
+        let at = self.out.len() / 2;
         for n in 0..6 {
             self.clock(n);
             let c = &self.channels[n];
+            if let (Some(m), true) = (&mut self.music, n < crate::music::CHANNELS) {
+                let now = crate::music::Now {
+                    sounding: c.on && c.env_level > 0 && (c.left | c.right) > 0,
+                    freq: c.freq,
+                    volume: c.env_level,
+                    pan: (c.left, c.right),
+                    wave: self.waves.get(usize::from(c.wave)).copied(),
+                };
+                if m.sample(n, at, now) {
+                    continue;
+                }
+            }
             if !c.on {
                 continue;
             }
@@ -293,6 +316,12 @@ impl Vsu {
     /// The samples made since the last call (interleaved stereo at [`RATE`]).
     pub fn take(&mut self, into: &mut Vec<i16>) {
         into.append(&mut self.out);
+    }
+
+    /// The notes read since the last [`Vsu::take`], each at its sample among the ones it hands
+    /// on (take them together).
+    pub fn take_music(&mut self) -> Vec<(usize, crate::music::Event)> {
+        self.music.as_mut().map(|m| m.take()).unwrap_or_default()
     }
 }
 
