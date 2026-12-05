@@ -42,12 +42,54 @@ fn keys(frame: u64) -> u16 {
     k
 }
 
-/// The screen's part of a view's picture.
-fn screen_of(view: &[u32], rect: ViewRect) -> Vec<u32> {
-    let (w, x0) = (usize::from(rect.w), (-i32::from(rect.x)) as usize);
-    (0..EYE_H)
-        .flat_map(|y| view[y * w + x0..y * w + x0 + EYE_W].iter().copied())
-        .collect()
+/// The rows of the worlds that show the BG maps `maps` (the pictures that stay in the view's
+/// middle: the status bar).
+fn rows_of(m: &rc_runtime::Machine, maps: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let v = &m.vip.vram;
+    let hw = |a: usize| u16::from_le_bytes([v[a], v[a + 1]]);
+    let mut out = Vec::new();
+    for w in (0..32usize).rev() {
+        let a = 0x3_d800 + w * 32;
+        let head = hw(a);
+        if head & 0x40 != 0 {
+            break;
+        }
+        if head & 0xc000 != 0 && maps.contains(&((head & 15) as u8)) {
+            let gy = hw(a + 6) as i16 as usize;
+            out.push(gy..gy + hw(a + 16) as i16 as usize + 1);
+        }
+    }
+    out
+}
+
+/// How the screen's part of a view's picture differs from the plain picture: pixels that
+/// differ outside the rows of pictures that stay in the view's middle, and in them (where those
+/// pictures are found `shift` pixels from the screen's place; objects crossing their edge are
+/// not moved).
+fn differences(
+    view: &[u32],
+    rect: ViewRect,
+    plain: &[u32],
+    fixed: &[std::ops::Range<usize>],
+    shift: i32,
+) -> (usize, usize) {
+    let (w, x0) = (usize::from(rect.w), -i32::from(rect.x));
+    let (mut outside, mut inside) = (0, 0);
+    for y in 0..EYE_H {
+        let moved = fixed.iter().any(|r| r.contains(&y));
+        let x = (x0 + if moved { shift } else { 0 }) as usize;
+        let n = view[y * w + x..y * w + x + EYE_W]
+            .iter()
+            .zip(&plain[y * EYE_W..(y + 1) * EYE_W])
+            .filter(|(a, b)| a != b)
+            .count();
+        if moved {
+            inside += n;
+        } else {
+            outside += n;
+        }
+    }
+    (outside, inside)
 }
 
 #[test]
@@ -64,7 +106,8 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
         rc_hw::scene::Scene::default(),
         rc_hw::scene::Scene::default(),
     );
-    let (mut level, mut off_middle) = (0, 0);
+    let (mut level, mut off_middle, mut with_bar) = (0, 0, 0);
+    let mut previous = rc_hw::vip::Wide::default();
     // Sides of the view beside the screen while the picture shows something, and those that show
     // something too (a side may be empty level: at its start, a cave's dark).
     let (mut sides, mut sides_drawn) = (0, 0);
@@ -74,6 +117,7 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
         plain.run_frame();
         wide.vip.wide = surroundings.wide(&wide, width);
         let shown = wide.vip.wide.clone();
+        let before = std::mem::replace(&mut previous, shown.clone());
         wide.run_frame();
         assert_eq!(
             plain.frame_hash(),
@@ -82,17 +126,43 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
         );
         plain.scene(&mut a);
         wide.scene(&mut b);
-        assert_eq!(b.view, shown.view);
+        // The frame shown was drawn a frame before, for the view set then.
+        assert!(b.view == shown.view || b.view == before.view);
         assert_eq!(usize::from(b.view.w), 522);
+        let drawn_for = if b.view == shown.view {
+            &shown
+        } else {
+            &before
+        };
+        // The status bar (BG map 9) stays in the view's middle in a level.
+        let fixed = if drawn_for.level {
+            rows_of(&wide, &[9])
+        } else {
+            Vec::new()
+        };
         for eye in [Eye::Left, Eye::Right] {
-            let got = screen_of(&compose_view(&b, eye), b.view);
+            let (outside, inside) = differences(
+                &compose_view(&b, eye),
+                b.view,
+                &compose(&a, eye),
+                &fixed,
+                drawn_for.fixed_shift(),
+            );
+            assert_eq!(outside, 0, "frame {frame} {eye:?}: the screen's part");
+            let rows: usize = fixed.iter().map(|r| r.len()).sum();
             assert!(
-                got == compose(&a, eye),
-                "frame {frame} {eye:?}: the screen's part"
+                inside * 100 <= rows * EYE_W,
+                "frame {frame} {eye:?}: the status bar, {inside} pixels"
             );
         }
         if shown.level {
             level += 1;
+            with_bar += usize::from(!fixed.is_empty());
+            // The screen moves within the view only as the camera does (no jumps).
+            assert!(
+                (i32::from(shown.view.x) - i32::from(before.view.x)).abs() <= 16 || !before.level,
+                "frame {frame}: the view jumped"
+            );
             // Something of the level beside the screen, on either side unless at its sides.
             let px = compose_view(&b, Eye::Left);
             let w = usize::from(b.view.w);
@@ -118,6 +188,8 @@ fn the_view_keeps_the_picture_and_shows_the_level() {
     eprintln!("{level} frames with the level beside the screen, {off_middle} off the middle");
     assert!(level > 1000, "{level} frames with the level");
     assert!(off_middle > 0, "the view stops at the level's side");
+    eprintln!("{with_bar} of them with the status bar, in the view's middle");
+    assert!(with_bar > 1000, "{with_bar} frames with the status bar");
     eprintln!("{sides_drawn} of {sides} sides beside the screen show something");
     assert!(
         sides_drawn * 20 >= sides * 19,

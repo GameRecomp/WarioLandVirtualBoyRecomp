@@ -109,7 +109,6 @@ fn read32(m: &Machine, a: u32) -> Option<u32> {
 /// A world's place as the VIP reads it (its attributes in VRAM).
 #[derive(Debug, Clone, Copy)]
 struct World {
-    index: u8,
     map: u8,
     gx: i32,
     gp: i32,
@@ -136,13 +135,14 @@ impl World {
             }
             let field = |i: usize| hw(a + i * 2);
             let world = World {
-                index: w as u8,
                 map: (head & 15) as u8,
                 gx: sext(field(1), 10),
                 gp: sext(field(2), 10),
-                mx: sext(field(4), 13),
+                // The game keeps the whole place in the halfword (levels wider than the 13 bits
+                // the VIP reads, which it wraps at 512 anyway).
+                mx: i32::from(field(4) as i16),
                 mp: sext(field(5), 15),
-                my: sext(field(6), 13),
+                my: i32::from(field(6) as i16),
                 width: sext(field(7), 13) + 1,
                 height: sext(field(8), 16) + 1,
             };
@@ -170,13 +170,15 @@ impl World {
         self.my.div_euclid(8)..(self.my + self.height + 7).div_euclid(8)
     }
 
-    /// Whether `layer` holds what the world's BG map shows on screen.
-    fn shows(&self, m: &Machine, layer: &Layer) -> bool {
+    /// Whether `layer` holds what the world's BG map shows on screen: none when it does not;
+    /// true when cells drawn agree (a wrong layer would have to agree in every cell of the
+    /// screen), false when only blank ones do (they agree with any layer blank there).
+    fn agrees(&self, m: &Machine, layer: &Layer) -> Option<bool> {
         let vram = &m.vip.vram;
         let base = 0x2_0000 + usize::from(self.map) * 0x2000;
         let rows = self.rows();
         let (mut same, mut drawn, mut differ, mut total) = (0, 0, 0, 0);
-        for col in self.screen_columns().step_by(2) {
+        for col in self.screen_columns() {
             for row in rows.clone() {
                 let Some(want) = layer.cell(m, col, row) else {
                     continue;
@@ -191,27 +193,41 @@ impl World {
                     differ += 1;
                     // Some cells may change while the game works (a block breaking): a few.
                     if differ > 4 + total / 32 {
-                        return false;
+                        return None;
                     }
                 }
             }
         }
-        same >= 32 && drawn >= 8 && differ <= same / 32
+        (same >= 32 && differ <= same / 32).then_some(drawn >= 1)
     }
 }
 
-/// What the wider view knows of the level: the layers there are, and which one each world showed.
+/// What the wider view knows of the level: the layers there are, and which one each BG map showed
+/// (by map: a plane keeps its map while the game puts other worlds before it, which renumbers the
+/// worlds).
 #[derive(Debug, Clone, Default)]
 pub struct Surroundings {
     /// Every layer in the ROM, found by its descriptor's shape once.
     rom_layers: Vec<Layer>,
-    /// Per world, the layer it showed last.
-    seen: [Option<u32>; 32],
-    /// Per world, the frame from which to look for its layer again after none was found (a
+    /// Per descriptor (the ROM's and the four in WRAM), the words in the ROM that name it: the
+    /// rooms' lists of layers.
+    lists: std::collections::HashMap<u32, Vec<u32>>,
+    /// The room's list of layers (where it starts in the ROM), while it fits.
+    room: Option<u32>,
+    /// The frame from which to look for a room's list again after none was found.
+    room_retry: u32,
+    /// Per BG map, the layer it showed last (rooms without a list).
+    seen: [Option<u32>; 16],
+    /// Per BG map, the frame from which to look for its layer again after none was found (a
     /// status bar, a screen without a level: looked for every [`RETRY`] frames).
-    retry: [u32; 32],
+    retry: [u32; 16],
     frame: u32,
 }
+
+/// Where the game keeps the room's planes, in the order of the room's list of layers: 24 bytes
+/// each, the BG map in the low 4 bits of the first halfword, its top bits set while in use.
+const PLANES: u32 = 0x0500_7da4;
+const PLANE_SIZE: u32 = 24;
 
 /// Frames between two searches for the layer of a world that showed none.
 const RETRY: u32 = 8;
@@ -219,14 +235,34 @@ const RETRY: u32 = 8;
 impl Surroundings {
     /// Finds the level layers in the ROM (745 in the dump).
     pub fn new(m: &Machine) -> Surroundings {
-        let rom_layers = (0..m.rom.len() as u32 - LAYER_SIZE)
+        let rom_layers: Vec<Layer> = (0..m.rom.len() as u32 - LAYER_SIZE)
             .step_by(4)
             .filter_map(|o| Layer::read(m, 0x0700_0000 + o))
             .collect();
+        let mask = m.rom.len() as u32 - 1;
+        let mut lists: std::collections::HashMap<u32, Vec<u32>> = rom_layers
+            .iter()
+            .map(|l: &Layer| l.at)
+            .chain((0..4).map(|k| WRAM_LAYERS + k * LAYER_SIZE))
+            .map(|at| (at, Vec::new()))
+            .collect();
+        for o in (0..m.rom.len() as u32 - 3).step_by(4) {
+            let v = read32(m, 0x0700_0000 + o).unwrap_or(0);
+            let at = match v >> 24 {
+                0x07 | 0xff => 0x0700_0000 | (v & mask),
+                _ => v,
+            };
+            if let Some(words) = lists.get_mut(&at) {
+                words.push(0x0700_0000 + o);
+            }
+        }
         Surroundings {
             rom_layers,
-            seen: [None; 32],
-            retry: [0; 32],
+            lists,
+            room: None,
+            room_retry: 0,
+            seen: [None; 16],
+            retry: [0; 16],
             frame: 0,
         }
     }
@@ -236,8 +272,10 @@ impl Surroundings {
     /// beside the screen of every world that shows a level layer.
     pub fn wide(&mut self, m: &Machine, width: Option<u16>) -> Wide {
         let Some(width) = width.filter(|&w| usize::from(w) > EYE_W) else {
-            self.seen = [None; 32];
-            self.retry = [0; 32];
+            self.seen = [None; 16];
+            self.retry = [0; 16];
+            self.room = None;
+            self.room_retry = 0;
             return Wide::default();
         };
         self.frame = self.frame.wrapping_add(1);
@@ -247,10 +285,20 @@ impl Surroundings {
         // pixels.
         let mut sides: Option<(i32, i32, i32)> = None;
         let worlds = World::planes(m);
-        for world in &worlds {
-            let Some(layer) = self.layer_of(m, world) else {
+        // The room's list of layers names each plane's (the game keeps its planes in the list's
+        // order, each with its BG map); without one, each world's own match.
+        let found = match self.room_layers(m, &worlds) {
+            Some(found) => found,
+            None => worlds.iter().map(|x| self.layer_of(m, x)).collect(),
+        };
+        for (world, layer) in worlds.iter().zip(found) {
+            let Some(layer) = layer else {
                 continue;
             };
+            // One plane a map (worlds that show the same map show the same plane).
+            if planes.iter().any(|p: &Plane| p.map == world.map) {
+                continue;
+            }
             // The columns the view can show, either eye, with room for the world to scroll a
             // little before the VIP draws.
             let reach = world.mp.abs() + world.gp.abs() + 32;
@@ -277,7 +325,6 @@ impl Surroundings {
                 })
                 .collect();
             planes.push(Plane {
-                world: world.index,
                 map: world.map,
                 col0: first,
                 cells,
@@ -287,22 +334,22 @@ impl Surroundings {
                 sides = Some((left, left + layer.width(), layer.width()));
             }
         }
-        // A world gone forgets its layer, and is looked at as soon as it is back.
-        for index in 0..32 {
-            if !worlds.iter().any(|x| usize::from(x.index) == index) {
-                self.seen[index] = None;
-                self.retry[index] = 0;
+        // A map no world shows forgets its layer, and is looked at as soon as it is back.
+        for map in 0..16 {
+            if !worlds.iter().any(|x| usize::from(x.map) == map) {
+                self.seen[map] = None;
+                self.retry[map] = 0;
             }
         }
         // The screen in the middle; at a level's side the view stops there and the screen moves
-        // off the middle, unless the level is narrower than the view.
+        // off the middle; a level narrower than the view in its middle.
         let middle = -(w - EYE_W as i32) / 2;
         let x = match sides {
-            Some((left, right, _)) if right - left >= w => {
-                middle.clamp(left, right - w).clamp(-(w - EYE_W as i32), 0)
-            }
-            _ => middle,
-        };
+            Some((left, right, _)) if right - left >= w => middle.clamp(left, right - w),
+            Some((left, right, _)) => left - (w - (right - left)) / 2,
+            None => middle,
+        }
+        .clamp(-(w - EYE_W as i32), 0);
         Wide {
             view: ViewRect {
                 x: x as i16,
@@ -313,12 +360,118 @@ impl Surroundings {
         }
     }
 
-    /// The layer world `world` shows: the one it showed before while the screen agrees, else the
-    /// first that does, of the WRAM's and the ROM's.
+    /// A descriptor as the lists name it: the ROM's (any mirror) as `0x0700_0000` up, WRAM's as
+    /// they are; none for anything else.
+    fn descriptor(&self, m: &Machine, v: u32) -> Option<u32> {
+        let at = match v >> 24 {
+            0x07 | 0xff => 0x0700_0000 | (v & (m.rom.len() as u32 - 1)),
+            0x05 => v,
+            _ => return None,
+        };
+        self.lists.contains_key(&at).then_some(at)
+    }
+
+    /// The index of the room's plane shown in BG map `map`, as the game keeps its planes.
+    fn plane_of(m: &Machine, map: u8) -> Option<u32> {
+        (0..16)
+            .map_while(|k| read16(m, PLANES + k * PLANE_SIZE).filter(|h| h & 0xc000 != 0))
+            .position(|h| h & 15 == u16::from(map & 15))
+            .map(|k| k as u32)
+    }
+
+    /// Each world's layer from the room's list of layers: the list the game set the room up
+    /// with, found among the ROM's by the layers that agree with a world's drawn cells, and kept
+    /// while it fits ([`Surroundings::fit`]). None without such a list.
+    fn room_layers(&mut self, m: &Machine, worlds: &[World]) -> Option<Vec<Option<Layer>>> {
+        let planes: Vec<Option<u32>> = worlds.iter().map(|x| Self::plane_of(m, x.map)).collect();
+        if let Some(start) = self.room {
+            if let Some((found, ..)) = self.fit(m, start, worlds, &planes) {
+                return Some(found);
+            }
+            self.room = None;
+        }
+        if self.frame < self.room_retry {
+            return None;
+        }
+        // The lists that name, at a world's plane, a layer agreeing with its drawn cells; the
+        // one that fits best.
+        let mut best: Option<(u32, usize, usize)> = None;
+        for (world, &k) in worlds.iter().zip(&planes) {
+            let Some(k) = k else { continue };
+            let wram = (0..4).filter_map(|i| Layer::read(m, WRAM_LAYERS + i * LAYER_SIZE));
+            let shown: Vec<Layer> = wram
+                .chain(self.rom_layers.iter().copied())
+                .filter(|l| world.agrees(m, l) == Some(true))
+                .collect();
+            for layer in shown {
+                for &word in self.lists.get(&layer.at).into_iter().flatten() {
+                    let Some(start) = word.checked_sub(4 * k) else {
+                        continue;
+                    };
+                    if let Some((_, drawn, differ)) = self.fit(m, start, worlds, &planes) {
+                        if best
+                            .is_none_or(|b| (drawn, usize::MAX - differ) > (b.1, usize::MAX - b.2))
+                        {
+                            best = Some((start, drawn, differ));
+                        }
+                    }
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        match best {
+            Some((start, ..)) => {
+                self.room = Some(start);
+                self.fit(m, start, worlds, &planes).map(|f| f.0)
+            }
+            None => {
+                self.room_retry = self.frame.wrapping_add(RETRY);
+                None
+            }
+        }
+    }
+
+    /// How the list of layers at `start` fits the worlds (their planes `planes`): each world's
+    /// layer if it agrees with what the world shows (a world whose entry does not, or names no
+    /// layer, is no plane of the list: a status bar, a picture), the worlds whose drawn cells
+    /// agree and those that disagree. None unless more agree with drawn cells than disagree.
+    fn fit(
+        &self,
+        m: &Machine,
+        start: u32,
+        worlds: &[World],
+        planes: &[Option<u32>],
+    ) -> Option<(Vec<Option<Layer>>, usize, usize)> {
+        let (mut drawn, mut differ) = (0, 0);
+        let found = worlds
+            .iter()
+            .zip(planes)
+            .map(|(world, k)| {
+                let at = read32(m, start + 4 * (*k)?).and_then(|v| self.descriptor(m, v))?;
+                let layer = Layer::read(m, at)?;
+                match world.agrees(m, &layer) {
+                    Some(d) => {
+                        drawn += usize::from(d);
+                        Some(layer)
+                    }
+                    None => {
+                        differ += 1;
+                        None
+                    }
+                }
+            })
+            .collect();
+        (drawn > 0 && drawn > differ).then_some((found, drawn, differ))
+    }
+
+    /// The layer world `world` shows: the one its BG map showed before while the screen agrees,
+    /// else the first that does, of the WRAM's and the ROM's.
     fn layer_of(&mut self, m: &Machine, world: &World) -> Option<Layer> {
-        let i = usize::from(world.index);
+        let i = usize::from(world.map & 15);
         if let Some(layer) = self.seen[i].and_then(|at| Layer::read(m, at)) {
-            if world.shows(m, &layer) {
+            if world.agrees(m, &layer) == Some(true) {
                 return Some(layer);
             }
         }
@@ -328,7 +481,7 @@ impl Surroundings {
         let wram = (0..4).filter_map(|k| Layer::read(m, WRAM_LAYERS + k * LAYER_SIZE));
         let found = wram
             .chain(self.rom_layers.iter().copied())
-            .find(|layer| world.shows(m, layer));
+            .find(|layer| world.agrees(m, layer) == Some(true));
         self.seen[i] = found.map(|l| l.at);
         if found.is_none() {
             self.retry[i] = self.frame.wrapping_add(RETRY);

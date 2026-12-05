@@ -37,18 +37,28 @@ const DRAW_EMPTY: u32 = 54_688 + 308;
 pub struct Wide {
     /// The view ([`ViewRect::SCREEN`]: none).
     pub view: ViewRect,
-    /// Worlds whose plane goes on beside the screen, drawn across the whole view.
+    /// Planes that go on beside the screen, by the BG map their worlds show (the game may put
+    /// other worlds before them while it runs, which renumbers the worlds), drawn across the
+    /// whole view.
     pub planes: Vec<Plane>,
     /// A level shows: the other worlds and the objects that cross the screen's edge are drawn on
     /// into the view (else they stop at the screen's edge, where screens keep things unseen).
     pub level: bool,
 }
 
-/// One world's plane beside the screen, as a game module builds it (from the level's map).
+impl Wide {
+    /// How far pictures that stay in the view's middle (a status bar: [`Vip`] finds them as it
+    /// draws) move from the screen's place.
+    pub fn fixed_shift(&self) -> i32 {
+        let v = self.view;
+        i32::from(v.x) + (i32::from(v.w) - EYE_W as i32) / 2
+    }
+}
+
+/// One plane beside the screen, as a game module builds it (from the level's map).
 #[derive(Debug, Clone)]
 pub struct Plane {
-    pub world: u8,
-    /// The BG map the world shows it in (it applies only while the world shows that map).
+    /// The BG map its worlds show it in.
     pub map: u8,
     /// The first column of `cells`, in 8-pixel columns of the world's plane (as `MX` counts).
     pub col0: i32,
@@ -60,11 +70,14 @@ impl Plane {
     /// No cell: transparent (beyond the level).
     pub const NONE: u16 = 0xffff;
 
-    /// The cell at source pixel (sx, sy), and its place as the BG map would hold it.
+    /// The cell at source pixel (sx, sy), and its place as the BG map would hold it. The VIP's
+    /// `MX` has 13 bits, a game's place more: columns are matched modulo 1024 (8192 pixels).
     fn cell(&self, sx: i32, sy: i32) -> Option<(u16, u16)> {
         let col = sx.div_euclid(8);
         let row = (sy.div_euclid(8)).rem_euclid(64) as usize;
-        let c = self.cells.get(usize::try_from(col - self.col0).ok()?)?[row];
+        let c = self
+            .cells
+            .get((col - self.col0).rem_euclid(1024) as usize)?[row];
         let place =
             u16::from(self.map & 15) << 12 | (row * 64 + col.rem_euclid(64) as usize) as u16;
         (c != Plane::NONE).then_some((c, place))
@@ -169,6 +182,8 @@ pub struct Layers {
     /// the game streams characters (a sprite's poses), so by the time the frame is shown a
     /// character may hold other bytes than the ones drawn.
     paints: Vec<u32>,
+    /// The view the layers were drawn for ([`Wide`]): shown with them, a frame after it was set.
+    view: ViewRect,
 }
 
 impl Layers {
@@ -642,6 +657,9 @@ pub struct Vip {
     pub draw_time: std::time::Duration,
     /// A view wider than the screen, set by the host before each frame (not the original).
     pub wide: Wide,
+    /// In a wider view, the pictures that stay in its middle in the frame being drawn: BG map
+    /// and rows ([`Vip::fixed_pictures`]).
+    fixed: Vec<(u8, i32, i32)>,
 }
 
 crate::state_of! {
@@ -734,6 +752,7 @@ impl Default for Vip {
             flicker: flicker::Flicker::default(),
             draw_time: std::time::Duration::ZERO,
             wide: Wide::default(),
+            fixed: Vec::new(),
         }
     }
 }
@@ -1261,6 +1280,7 @@ impl Vip {
         layers.clear();
         let mut img = std::mem::take(&mut self.world_img);
         self.collect_marks();
+        self.fixed = self.fixed_pictures();
         let mut group = 3usize;
         for w in (0..32usize).rev() {
             let a = 0x3_d800 + w * 32;
@@ -1295,6 +1315,7 @@ impl Vip {
         }
         layers.snapshot(&self.colors);
         layers.drawn = true;
+        layers.view = self.wide.view;
         self.layers[buf] = layers;
         self.cpu_wrote[buf] = false;
         let kept = &mut self.drawn_fb[buf];
@@ -1345,7 +1366,7 @@ impl Vip {
             .wide
             .planes
             .iter()
-            .find(|p| usize::from(p.world) == w && u16::from(p.map) == head & 15)
+            .find(|p| u16::from(p.map) == head & 15)
             .filter(|_| mode < 2 && self.wide.view.is_wide());
         // Each eye's picture, then one quad for both when they are the same.
         let mut quads: Vec<(Quad, usize, usize, usize)> = Vec::new(); // quad, start in img, w, h
@@ -1448,6 +1469,12 @@ impl Vip {
             };
             quads.push((q, start, iw, ih));
         }
+        if mode < 2 && self.fixed.iter().any(|f| u16::from(f.0) == head & 15) {
+            let dx = self.wide.fixed_shift() as i16;
+            for q in &mut quads {
+                q.0.x += dx;
+            }
+        }
         if quads.len() == 2 {
             let (a, b) = (&quads[0], &quads[1]);
             if a.0.x == b.0.x
@@ -1525,8 +1552,53 @@ impl Vip {
             .map(|(_, s)| s)
     }
 
+    /// In a wider view of a level, the pictures that stay in the view's middle while the screen
+    /// moves off it at the level's sides (a status bar): backgrounds across the screen without a
+    /// plane that do not scroll (their source is where they are shown) and lie beside the rows of
+    /// the worlds that have one.
+    fn fixed_pictures(&self) -> Vec<(u8, i32, i32)> {
+        if !self.wide.level || !self.wide.view.is_wide() {
+            return Vec::new();
+        }
+        let mut level_rows = Vec::new();
+        let mut candidates = Vec::new();
+        for w in (0..32usize).rev() {
+            let a = 0x3_d800 + w * 32;
+            let head = self.hw(a);
+            if head & 0x40 != 0 {
+                break;
+            }
+            if head & 0xc000 == 0 || (head >> 12) & 3 >= 2 {
+                continue;
+            }
+            let field = |i: usize| self.hw(a + i * 2);
+            let (gx, gy, mx, my) = (
+                sext(field(1), 10),
+                sext(field(3), 16),
+                sext(field(4), 13),
+                sext(field(6), 13),
+            );
+            let (width, rows) = (sext(field(7), 13) + 1, (gy, gy + sext(field(8), 16) + 1));
+            let map = (head & 15) as u8;
+            if self.wide.planes.iter().any(|p| p.map == map) {
+                level_rows.push(rows);
+            } else if gx <= 0 && gx + width >= EYE_W as i32 && mx == gx && my == gy {
+                candidates.push((map, rows.0, rows.1));
+            }
+        }
+        if level_rows.is_empty() {
+            return Vec::new();
+        }
+        candidates
+            .retain(|&(_, top, bottom)| level_rows.iter().all(|&(t, b)| b <= top || bottom <= t));
+        candidates
+    }
+
     fn draw_objects(&self, group: usize, world: u8, fb: &mut [Vec<u8>; 2], layers: &mut Layers) {
         let mut tile = [0u32; 64];
+        // Objects wholly within the rows of pictures that stay in the view's middle move with them.
+        let fixed_rows: Vec<(i32, i32)> = self.fixed.iter().map(|f| (f.1, f.2)).collect();
+        let fixed_dx = self.wide.fixed_shift() as i16;
         for i in self.objects(group) {
             let a = 0x3_e000 + i * 8;
             let jx = sext(self.hw(a), 10);
@@ -1602,8 +1674,9 @@ impl Vip {
                 } else {
                     eyes::RIGHT
                 };
+                let fixed = fixed_rows.iter().any(|&(a, b)| a <= jy && jy + 8 <= b);
                 let q = Quad {
-                    x: jx as i16,
+                    x: jx as i16 + if fixed { fixed_dx } else { 0 },
                     y: jy as i16,
                     parallax: jp as i16,
                     eyes: mask,
@@ -1685,6 +1758,10 @@ impl Vip {
             fallback = self.frame_buffer_layers(buf);
             &fallback
         };
+        // The view the pictures were drawn for (the frame buffers: the one asked for now).
+        if layers.drawn && std::ptr::eq(layers, &self.layers[buf]) {
+            out.view = layers.view;
+        }
         // Colours by frame buffer value, red unless a colour pack paints the texel.
         let levels = [0, 1, 2, 3].map(|v| self.level(v));
         for (p, l) in self.peak.iter_mut().zip(levels) {
