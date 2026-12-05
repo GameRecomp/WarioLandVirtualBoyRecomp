@@ -205,6 +205,13 @@ fn differ(a: Tx, b: Tx) -> bool {
     return e.x > 0.018 || e.y > 0.002 || e.z > 0.005;
 }
 
+/// The bits set in `x`: `countOneBits` by hand, as WebGL2's GLSL ES 3.00 has no `bitCount`.
+fn ones(x: u32) -> u32 {
+    var v = x - ((x >> 1u) & 0x55555555u);
+    v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u);
+    return (((v + (v >> 4u)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24u;
+}
+
 fn pm(pattern: u32, m: u32, r: u32) -> bool {
     return (pattern & m) == r;
 }
@@ -348,7 +355,7 @@ fn omniscale(uv: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, size: f32) -> vec4<f32
         c = mix(mix(w4, w3, 0.5 - px), mix(w1, w0, 0.5 - px), 0.5 - py);
     } else {
         // The diagonal, decided by sixteen texels.
-        var wide = countOneBits(pattern);
+        var wide = ones(pattern);
         if differ(tx(t + vec2<i32>(-2 * o.x, -2 * o.y)), n4) { wide += 1u; }
         if differ(tx(t + vec2<i32>(-o.x, -2 * o.y)), n4) { wide += 1u; }
         if differ(tx(t + vec2<i32>(0, -2 * o.y)), n4) { wide += 1u; }
