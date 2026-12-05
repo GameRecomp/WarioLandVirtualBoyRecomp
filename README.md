@@ -55,6 +55,7 @@ picture exactly as the hardware draws it, in its red. Everything that is not the
 | `touch` | on-screen buttons on touch screens | on (when touched) |
 | `show_fps` | the game's frames a second and the display's rate in the top left corner | off |
 | `smooth` | the pixels enlarged smoothly (OmniScale: edges and curves through them) rather than as squares | off |
+| `music` | `instruments`: a SoundFont's instruments play the music's notes (one is built in; your own `.sf2` in `music/` of the user directory takes its place) | `chip` |
 | `developer` | the menu's developer lines: set the coins and the lives of the game being played | off |
 
 What the runtime does to run faster (lifted and native code, skipped waiting loops) gives the original's

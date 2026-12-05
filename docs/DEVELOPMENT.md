@@ -158,6 +158,7 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 | `RC_INPUT=N:keys:frames,...` | hold keys from frame N (`u d l r` left pad, `U D L R` right pad, `a b`, `q w` L and R, `s` start, `e` select) |
 | `RC_SCREENSHOT=a.png@N,...` | the left eye at frame N as PNG, composed from the layers (keep them out of the repository) |
 | `RC_WAV=file.wav` | the sound of the run |
+| `RC_MUSIC_LOG=1` | with `--instruments`: every note the VSU's decoder reads, by frame and sample |
 | `RC_TRACE=state` | CPU and VIP state every 50 frames |
 | `RC_TRACE=pc` | the most executed addresses at the end |
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (interpreter only; default `traces/run-<pid>.txt`) |
@@ -183,7 +184,7 @@ and the same next save: `cargo test --release -p vbwarioland-save`.
 `~/.local/share/GameRecomp/WarioLandVirtualBoyRecomp/` on Linux) holds the view, the depth, the window,
 the volume, colour on or off, what tilts the layers (`tilt = auto | gyro | mouse | off`), vsync, the touch
 buttons (`touch`), fast forward (`fast_forward`), the menu (`menu`), the frames a second on screen
-(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`) and the keyboard (`key_a = X`, several
+(`show_fps`), smoothing (`smooth`, OmniScale, docs/RENDERING.md), the developer lines (`developer`), the music (`music = chip | instruments`, below) and the keyboard (`key_a = X`, several
 keys separated by commas, by SDL's key names; a name SDL does not know is reported when the window opens);
 it is written with explanations on the first start. The command line wins over it. Headless runs ignore
 it unless `RC_USER_DIR` is set.
@@ -191,6 +192,16 @@ it unless `RC_USER_DIR` is set.
 **The original by default**: `view = left` (one eye, as the hardware draws it) and `color = false` (the
 red); everything that is not the original is a setting (README.md, "As the original, unless you choose
 otherwise"). Fast forward and the menu are on by default: neither changes the game.
+
+**Music by instruments** (`music = instruments`, `--instruments`; off: the chip, as the original): the
+VSU's decoder (`rc_hw::music`) reads notes from the four plain wave channels (a note when a channel sounds,
+a bend when its key slides, a new note when the game starts the channel again), mutes those channels on the
+chip while their notes sound, and `rc_platform::music` plays them with a SoundFont (`rustysynth`): the
+first `.sf2` in `music/` of the user directory, else the one built in (GeneralUser GS cut to seven
+instruments by WarioLand3Recomp). The instrument comes from the note: a bass below the G under middle C,
+else by the wave's harmonics (soft: flute, hollow: clarinet, bright: a square lead). Channel 5 (sweep and
+modulation, the effects) and the noise stay the chip's. The frames are the same either way (the recorded
+session's hashes); the browser's settings have it too.
 
 **The menu** (F1, Back and Start on a gamepad, Start and Select on the touch buttons or their menu button
 in the top right corner, Android's back button; `menu = false` turns it off) shows the settings over the
