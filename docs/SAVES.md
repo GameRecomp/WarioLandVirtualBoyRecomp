@@ -88,7 +88,7 @@ value stops the game with its name rather than being saved over.
     null
   ],
   "header": { "last_file": 1, "valid": 1, "brightness": 3 },
-  "extra": { "program": "vbwarioland 0.1.0", "written": "2026-12-05T02:06:33Z", "writes": 1, "play_seconds": 0 }
+  "extra": { "program": "vbwarioland 1.0.0", "written": "2026-12-05T02:06:33Z", "writes": 1, "play_seconds": 0 }
 }
 ```
 
