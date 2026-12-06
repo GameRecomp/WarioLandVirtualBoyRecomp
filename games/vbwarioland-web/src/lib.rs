@@ -451,7 +451,17 @@ impl Player {
 
     /// The view by name (`layers`, `left`, `right`, `anaglyph`, `side-by-side`, `cross-eyed`).
     pub fn set_view(&mut self, name: &str) -> bool {
-        View::from_name(name).map(|v| self.view = v).is_some()
+        let Some(v) = View::from_name(name) else {
+            return false;
+        };
+        self.view = v;
+        // One eye's view needs one eye's layers (the 3d view the right eye's too).
+        self.machine.vip.eyes_shown = match v {
+            View::Left => rc_hw::scene::eyes::LEFT,
+            View::Right => rc_hw::scene::eyes::RIGHT,
+            _ => rc_hw::scene::eyes::BOTH,
+        };
+        true
     }
 
     /// The view's shape by name (`original`, `16:9`, `21:9`, `window`: the canvas's).

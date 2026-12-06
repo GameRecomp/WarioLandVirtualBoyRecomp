@@ -355,6 +355,23 @@ mod sdl2d {
         pictures: u32,
     }
 
+    /// Vsync, adaptive where the driver offers it: a picture late for the display is shown at
+    /// once instead of waiting for the next refresh (a frame of 25 ms took 33 then).
+    ///
+    /// # Safety
+    ///
+    /// `renderer` is alive.
+    unsafe fn set_vsync(renderer: *mut SDL_Renderer, on: bool) {
+        // SAFETY: as the caller promises.
+        unsafe {
+            if !on {
+                SDL_SetRenderVSync(renderer, 0);
+            } else if !SDL_SetRenderVSync(renderer, SDL_RENDERER_VSYNC_ADAPTIVE) {
+                SDL_SetRenderVSync(renderer, 1);
+            }
+        }
+    }
+
     /// Where an eye's picture goes and how its quads move: the picture's rectangle, the screen
     /// pixel's size, the eye's mask, the shift a parallax unit causes (x, y), the layers view.
     struct Pass {
@@ -374,7 +391,7 @@ mod sdl2d {
             }
             // SAFETY: the renderer just made; the texture is checked below.
             let atlas = unsafe {
-                SDL_SetRenderVSync(renderer, i32::from(options.vsync));
+                set_vsync(renderer, options.vsync);
                 let name = SDL_GetRendererName(renderer);
                 if !name.is_null() {
                     eprintln!(
@@ -440,7 +457,7 @@ mod sdl2d {
 
         pub fn set_vsync(&mut self, on: bool) {
             // SAFETY: the renderer is alive.
-            unsafe { SDL_SetRenderVSync(self.renderer, i32::from(on)) };
+            unsafe { set_vsync(self.renderer, on) };
         }
 
         pub fn resize(&mut self, _window: *mut SDL_Window) {}

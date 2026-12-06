@@ -64,6 +64,8 @@ pub struct Input {
     /// Motion drawn between the game's frames (`interpolate`): the game module asks the VIP for
     /// it.
     pub interpolate: bool,
+    /// The eyes the view shows (`rc_hw::scene::eyes`; 0: both): the VIP draws only those.
+    pub eyes: u8,
 }
 
 /// A change to the running game from the developer menu, made at once and kept in the save.

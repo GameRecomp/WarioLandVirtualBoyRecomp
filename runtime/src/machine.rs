@@ -201,6 +201,7 @@ impl Machine {
         fresh.vip.text = self.vip.text.take();
         fresh.vip.motion = self.vip.motion;
         fresh.vip.stray_stores = std::mem::take(&mut self.vip.stray_stores);
+        fresh.vip.eyes_shown = self.vip.eyes_shown;
         fresh.irq_peek = self.irq_peek.take().map(|mut p| {
             p.seen.clear();
             p

@@ -895,6 +895,10 @@ pub struct Vip {
     /// colour pack they are not laid over the layers as the CPU's drawing (not the original: in
     /// red they show as on the hardware).
     pub stray_stores: Vec<u32>,
+    /// The eyes the display shows ([`eyes`]): the layers (and the frame buffers) of an eye it
+    /// does not show are not drawn (a view of one eye needs half the work). Both by default, as
+    /// the hardware draws them (their frame buffers, the frame hashes).
+    pub eyes_shown: u8,
     /// The places of the frame drawn before: worlds (by world and eye), objects (by index).
     before_worlds: Vec<Option<Place>>,
     before_objects: Vec<Option<ObjectPlace>>,
@@ -995,6 +999,7 @@ impl Default for Vip {
             chr_keys: Vec::new(),
             motion: false,
             stray_stores: Vec::new(),
+            eyes_shown: eyes::BOTH,
             before_worlds: vec![None; 64],
             before_objects: vec![None; 1024],
         }
@@ -1642,7 +1647,8 @@ impl Vip {
             } else {
                 head & 0x4000 != 0
             };
-            if !on {
+            // (An eye the display does not show: no picture for it, nor its frame buffer.)
+            if !on || self.eyes_shown & side.mask() == 0 {
                 continue;
             }
             let s = side.sign();
@@ -2152,7 +2158,7 @@ impl Vip {
             let reach = 8 + jp.abs();
             let onscreen =
                 (v0 - reach..v1 + reach).contains(&jx) && (-8..EYE_H as i32).contains(&jy);
-            if onscreen {
+            if onscreen && (u8::from(lon) | u8::from(ron) << 1) & self.eyes_shown != 0 {
                 let mask = if lon && ron {
                     eyes::BOTH
                 } else if lon {

@@ -418,6 +418,13 @@ impl Window {
             })),
             font: self.font,
             interpolate: self.interpolate,
+            // One eye's view needs one eye's layers; the 3d view the right eye's too (the depth
+            // of pictures the game draws per eye).
+            eyes: match self.view {
+                View::Left => rc_hw::scene::eyes::LEFT,
+                View::Right => rc_hw::scene::eyes::RIGHT,
+                _ => rc_hw::scene::eyes::BOTH,
+            },
             ..Input::default()
         };
         // SAFETY: SDL's keyboard state array has an entry for every scancode and lives as long

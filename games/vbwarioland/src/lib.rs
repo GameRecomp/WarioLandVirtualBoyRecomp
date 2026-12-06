@@ -552,6 +552,13 @@ fn run() -> Result<(), String> {
     machine.skip_idle = std::env::var_os("RC_NO_IDLE_SKIP").is_none();
     machine.vip.blend_flicker = args.options.blend_flicker;
     machine.vip.stray_stores = quirks::STRAY_STORES.to_vec();
+    // RC_EYES=left|right: draw that eye's layers only, as the window does for a view of one eye
+    // (measuring; headless runs draw both, the frame hashes' reference).
+    match std::env::var("RC_EYES").as_deref() {
+        Ok("left") => machine.vip.eyes_shown = rc_hw::scene::eyes::LEFT,
+        Ok("right") => machine.vip.eyes_shown = rc_hw::scene::eyes::RIGHT,
+        _ => {}
+    }
     if let Some(bytes) = &colorpack {
         let pack = rc_colorpack::Pack::parse(bytes)?;
         machine.vip.colors = rc_hw::colors::Colors::from_pack(&pack);
@@ -808,6 +815,9 @@ fn run() -> Result<(), String> {
             aspect = input.aspect;
             font = input.font;
             interpolate = input.interpolate;
+            if input.eyes != 0 {
+                machine.vip.eyes_shown = input.eyes;
+            }
         }
         if let Some(e) = input.edit {
             dev_edit(&mut machine, e);
