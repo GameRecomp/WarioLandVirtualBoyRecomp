@@ -345,3 +345,14 @@ picture pixel for pixel the same. The 3d view keeps both (the depth of the pictu
 eye comes from the right eye's); headless runs draw both, as the hardware (the frame hashes' reference;
 `RC_EYES=left` measures one). On the Switch the window's vsync is adaptive: a picture late for the
 display shows at once rather than at the next refresh.
+
+## The colours' cost
+
+The colours of a frame's quads are worked out texel by texel (`Vip::scene`): a painted texel at full
+brightness is its code's bytes, a fill's fallback set is looked up once a frame per character, and colour
+step 5 (an object's unpainted texels from the sprite around it) keeps its answers from frame to frame
+by what its search saw (the painted pixels around the object, the texels asked for, the shades' peaks;
+compared whole, so an answer is only reused for the very same question). The recorded session's level,
+one eye: 0.54 → 0.32 ms a frame, every picture of the session pixel for pixel the same. The Switch's
+window uploads only what changed since its last upload, in blocks of 128 columns (a sprite's new pose:
+its few texels, not the atlas's width).
