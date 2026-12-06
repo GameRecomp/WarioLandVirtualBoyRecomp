@@ -498,40 +498,67 @@ mod sdl2d {
                     p
                 }
             };
-            let mut y = 0;
-            while y < rows {
-                let differs = |y: usize| {
-                    let o = y * ATLAS;
-                    self.scene.atlas[o..o + width]
-                        .iter()
-                        .zip(&self.uploaded[o..o + width])
-                        .any(|(&a, &b)| pixel(a) != b)
-                };
-                if !differs(y) {
-                    y += 1;
-                    continue;
+            // Only what changed since the last upload, in blocks of columns: of each run of rows
+            // that differ in a block, the columns that differ (a sprite's pose: its 8 × 8, not
+            // the atlas's width).
+            const BLOCK: usize = 128;
+            let uploaded = &mut self.uploaded;
+            let atlas = &self.scene.atlas;
+            // The first and last column of row `y` in `x0..x1` that differ, if any.
+            let differs = |uploaded: &[u32], y: usize, x0: usize, x1: usize| {
+                let o = y * ATLAS;
+                let (a, b) = (&atlas[o + x0..o + x1], &uploaded[o + x0..o + x1]);
+                if !gray && a == b {
+                    return None;
                 }
-                let first = y;
-                while y < rows && differs(y) {
+                let lo = a.iter().zip(b).position(|(&a, &b)| pixel(a) != b)?;
+                let hi = a.iter().zip(b).rposition(|(&a, &b)| pixel(a) != b)?;
+                Some((x0 + lo, x0 + hi + 1))
+            };
+            let mut px: Vec<u32> = Vec::new();
+            for bx in (0..width).step_by(BLOCK) {
+                let bx1 = (bx + BLOCK).min(width);
+                let mut y = 0;
+                while y < rows {
+                    let Some((mut lo, mut hi)) = differs(uploaded, y, bx, bx1) else {
+                        y += 1;
+                        continue;
+                    };
+                    let first = y;
                     y += 1;
-                }
-                let mut px = Vec::with_capacity((y - first) * width);
-                for r in first..y {
-                    let o = r * ATLAS;
-                    for (k, &a) in self.scene.atlas[o..o + width].iter().enumerate() {
-                        px.push(pixel(a));
-                        self.uploaded[o + k] = pixel(a);
+                    while y < rows {
+                        let Some((l, h)) = differs(uploaded, y, bx, bx1) else {
+                            break;
+                        };
+                        (lo, hi) = (lo.min(l), hi.max(h));
+                        y += 1;
                     }
-                }
-                let rect = SDL_Rect {
-                    x: 0,
-                    y: first as i32,
-                    w: width as i32,
-                    h: (y - first) as i32,
-                };
-                // SAFETY: `y - first` rows of `width` ABGR8888 pixels into that rectangle.
-                unsafe {
-                    SDL_UpdateTexture(self.atlas, &rect, px.as_ptr().cast(), (width * 4) as i32);
+                    px.clear();
+                    for r in first..y {
+                        let o = r * ATLAS;
+                        for (&a, u) in atlas[o + lo..o + hi]
+                            .iter()
+                            .zip(&mut uploaded[o + lo..o + hi])
+                        {
+                            *u = pixel(a);
+                            px.push(*u);
+                        }
+                    }
+                    let rect = SDL_Rect {
+                        x: lo as i32,
+                        y: first as i32,
+                        w: (hi - lo) as i32,
+                        h: (y - first) as i32,
+                    };
+                    // SAFETY: `y - first` rows of `hi - lo` ABGR8888 pixels into that rectangle.
+                    unsafe {
+                        SDL_UpdateTexture(
+                            self.atlas,
+                            &rect,
+                            px.as_ptr().cast(),
+                            ((hi - lo) * 4) as i32,
+                        );
+                    }
                 }
             }
         }
