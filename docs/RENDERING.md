@@ -356,3 +356,16 @@ compared whole, so an answer is only reused for the very same question). The rec
 one eye: 0.54 → 0.32 ms a frame, every picture of the session pixel for pixel the same. The Switch's
 window uploads only what changed since its last upload, in blocks of 128 columns (a sprite's new pose:
 its few texels, not the atlas's width).
+
+## On several cores
+
+The layers' pictures, their colours and the pack's colours of their texels (the snapshot) are work
+that the frames' other parts do not wait on in between: `rc_hw::parallel` spreads it over a pool of
+threads started once (rayon's; three at most, `threads` in the settings, `RC_THREADS`), and puts the
+results together in order, so the picture is the same with any number of threads (the recorded
+session's pictures with one and with three, compared). The worlds are rendered each on a thread and
+placed in their order (the frame buffers are drawn back to front); the snapshot and the colours go
+by pieces of 16 atlas rows of a shelf, the texels left to colour steps 3 to 5 sorted back into the
+quads' order. On the Switch the pool's threads are pinned to cores 0 to 2 (`svcSetThreadCoreMask`:
+libnx starts every thread on the program's core). The browser's page has one thread: there it all
+runs in order.

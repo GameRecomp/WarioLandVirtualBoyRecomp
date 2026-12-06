@@ -122,6 +122,7 @@ explanations on the first start, in your user directory:
 | `scale`, `fullscreen`, `integer_scale`, `vsync` (WINDOW SIZE, FULL SCREEN, WHOLE PIXELS, VSYNC) | the window | `2`, off, off, on |
 | `touch` (TOUCH BUTTONS) | the on-screen buttons, shown once you touch the screen | on |
 | `fast_forward`, `show_fps`, `menu` (FAST FORWARD, SHOW FPS) | the fast forward key, the frame rate in a corner, the menu itself | on, off, on |
+| `threads` | threads that draw the layers and their colours: 0 one per core (three at most), 1 one | 0 |
 | `developer` (DEVELOPER) | the menu's developer lines: set the coins and the lives, teleport to the start or any save point | off |
 
 **Your own music**: a General MIDI SoundFont (`.sf2`) in `music/` of the user directory takes the built-in
