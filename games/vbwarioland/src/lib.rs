@@ -319,6 +319,9 @@ fn parse_args() -> Result<Args, String> {
     };
     let mut options = Options::default();
     settings.apply(&mut options);
+    if settings.threads != 0 {
+        rc_hw::parallel::set_threads(settings.threads as usize);
+    }
     options.teleports = vbwlsave::ROOMS
         .iter()
         .map(|&(room, name, _)| (room, name.to_string()))

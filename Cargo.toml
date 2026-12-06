@@ -58,6 +58,9 @@ pollster = "0.4"
 sdl3-sys = "0.7"
 # Text drawn again from an outline font (TrueType/OpenType outlines rasterized, pure Rust).
 ab_glyph = "0.2"
+# Threads kept for the VIP's pictures and their colours (rc_hw::parallel): a pool started once,
+# its threads pinned where a platform asks (the Switch).
+rayon = "1"
 
 # The recompiler crates forbid unsafe code; the runtime and the platform layer, which need it
 # (the memory map, executable memory, SDL, the surface's window handles), set their own lints.

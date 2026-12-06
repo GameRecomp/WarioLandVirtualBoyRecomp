@@ -8,6 +8,7 @@
 pub mod colors;
 pub mod music;
 pub mod pad;
+pub mod parallel;
 pub mod scene;
 pub mod text;
 pub mod timer;

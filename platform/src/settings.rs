@@ -68,8 +68,13 @@ rumble = {rumble}
 # The settings menu over the game (F1, or Back and Start on a gamepad).
 menu = {menu}
 
-# The game's frames a second and the display's rate in the top left corner.
+# The game's frames a second and the display's rate in the top left corner (and where the frames'
+# time goes, into the log).
 show_fps = {show_fps}
+
+# Threads that draw the layers and their colours: 0 as many as the machine has cores (three at most),
+# 1 one (at the next start).
+threads = {threads}
 
 # The pixels enlarged smoothly (OmniScale: edges and curves drawn through them); false: as squares,
 # the original.
@@ -138,6 +143,8 @@ pub struct Settings {
     pub fast_forward: bool,
     pub menu: bool,
     pub show_fps: bool,
+    /// Threads for the layers and their colours (0: one per core).
+    pub threads: u32,
     pub smooth: bool,
     /// The game's simple text from the outline font.
     pub font: bool,
@@ -197,6 +204,7 @@ impl Default for Settings {
             fast_forward: true,
             menu: true,
             show_fps: false,
+            threads: 0,
             // The Nintendo Switch draws the layers with SDL's renderer: the pixels as they are
             // (smoothing is bilinear there), the game's own digits (no outline font there), no
             // motion between frames (it costs a margin around every picture, drawn, coloured and
@@ -282,6 +290,12 @@ impl Settings {
                 "rumble" => flag(v).map(|b| s.rumble = b).ok_or("true or false"),
                 "menu" => flag(v).map(|b| s.menu = b).ok_or("true or false"),
                 "show_fps" => flag(v).map(|b| s.show_fps = b).ok_or("true or false"),
+                "threads" => v
+                    .parse()
+                    .ok()
+                    .filter(|n: &u32| *n <= 16)
+                    .map(|n| s.threads = n)
+                    .ok_or("0 to 16"),
                 "smooth" => flag(v).map(|b| s.smooth = b).ok_or("true or false"),
                 "font" => flag(v).map(|b| s.font = b).ok_or("true or false"),
                 "interpolate" => flag(v).map(|b| s.interpolate = b).ok_or("true or false"),
@@ -374,6 +388,7 @@ impl Settings {
             .replace("{rumble}", b(self.rumble))
             .replace("{menu}", b(self.menu))
             .replace("{show_fps}", b(self.show_fps))
+            .replace("{threads}", &self.threads.to_string())
             .replace("{smooth}", b(self.smooth))
             .replace("{font}", b(self.font))
             .replace("{interpolate}", b(self.interpolate))

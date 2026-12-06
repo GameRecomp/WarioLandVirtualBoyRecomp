@@ -17,6 +17,22 @@ unsafe extern "C" {
     fn romfsMountSelf(name: *const c_char) -> u32;
     /// newlib.
     fn dup2(old: c_int, new: c_int) -> c_int;
+    /// The kernel: the cores a thread may run on and the one it prefers.
+    fn svcSetThreadCoreMask(handle: u32, preferred_core: i32, affinity_mask: u32) -> u32;
+}
+
+/// The running thread's pseudo-handle.
+const CUR_THREAD_HANDLE: u32 = 0xffff_8000;
+
+/// A thread of [`rc_hw::parallel`]'s pool on a core of its own (0, 1, 2: homebrew's cores): libnx
+/// starts every thread on the program's core (0), where they would only take turns.
+fn pin(worker: usize) {
+    let core = (worker % 3) as i32;
+    // SAFETY: a system call on the running thread's pseudo-handle, about nothing but its cores.
+    let r = unsafe { svcSetThreadCoreMask(CUR_THREAD_HANDLE, core, 1 << core) };
+    if r != 0 {
+        eprintln!("switch: a thread of the pool stays on its core (result {r:#x})");
+    }
 }
 
 /// std's random numbers (the keys of `HashMap`): the kernel's.
@@ -67,6 +83,7 @@ pub fn start() {
             dup2(fd, 2);
         }
     }
+    rc_hw::parallel::set_pin(pin);
     // SAFETY: a NUL-terminated name; libnx keeps the mount until the program ends.
     let r = unsafe { romfsMountSelf(c"romfs".as_ptr()) };
     if r != 0 {

@@ -17,6 +17,7 @@
 //! frame is shown, so brightness changes and colour packs apply to what is on display.
 
 use crate::colors::{Borrowed, Colors};
+use crate::parallel;
 use crate::scene::{eyes, Quad, Scene, ViewRect, ATLAS, EYE_H, EYE_W};
 use std::sync::Arc;
 
@@ -323,6 +324,24 @@ struct ObjectPlace {
     step: [i32; 2],
 }
 
+/// A world rendered ([`Vip::render_world`]), to be placed ([`Vip::place_world`]).
+struct Rendered {
+    w: usize,
+    head: u16,
+    ovr: u16,
+    /// Letters are looked for in it (a normal world without a plane).
+    text: bool,
+    my: i32,
+    gy: i32,
+    /// The eyes' pictures one after the other; per picture its quad, start, width and height.
+    img: Vec<u32>,
+    quads: Vec<(Quad, usize, usize, usize)>,
+    /// Per picture: its window on screen and its corner (cx0, cx1, cy0, cy1, ix0, iy0).
+    windows: Vec<[i32; 6]>,
+    sources: Vec<i32>,
+    places: Vec<Place>,
+}
+
 /// Texels of picture drawn around a world's window for smooth motion: as far as content may move
 /// in a frame and still be drawn between (farther is a jump).
 const PAD: i32 = 8;
@@ -403,20 +422,29 @@ impl Layers {
     /// The pack's colours of every texel of the quads, as the characters are now.
     fn snapshot(&mut self, colors: &Colors) {
         self.paints.resize(self.tags.len(), 0);
-        for q in &self.quads {
-            let [u, v, w, h] = padded(q);
-            for y in v..v + h {
-                let o = y * ATLAS + u;
-                for (dst, &t) in self.paints[o..o + w].iter_mut().zip(&self.tags[o..o + w]) {
-                    *dst = match paint(colors, t) {
-                        Some([r, g, b]) => {
-                            PAINTED | u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)
-                        }
-                        _ => 0,
-                    };
+        let rows = self.rows.min(self.paints.len() / ATLAS);
+        let (quads, tags) = (&self.quads, &self.tags);
+        // A band of the atlas's rows to a thread.
+        let jobs = split_bands(quads, &mut self.paints[..rows * ATLAS]);
+        crate::parallel::map(jobs, |(qs, band, paints, base)| {
+            for q in &quads[qs] {
+                let [u, v, w, h] = padded(q);
+                for y in v.max(band.start)..(v + h).min(band.end) {
+                    let o = y * ATLAS + u;
+                    for (dst, &t) in paints[o - base..o - base + w]
+                        .iter_mut()
+                        .zip(&tags[o..o + w])
+                    {
+                        *dst = match paint(colors, t) {
+                            Some([r, g, b]) => {
+                                PAINTED | u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)
+                            }
+                            _ => 0,
+                        };
+                    }
                 }
             }
-        }
+        });
     }
 
     fn paint_at(&self, o: usize) -> u32 {
@@ -874,6 +902,59 @@ impl SpriteCache {
     const MOST: usize = 512;
 }
 
+/// Rows of the atlas per piece of work in [`split_bands`].
+const BAND: usize = 16;
+
+/// Work for threads of their own: the quads in runs that share no row of the atlas with another
+/// (the shelves they lie on), each run's rows cut in pieces of [`BAND`] rows; per piece its quads,
+/// its rows, those rows of `rows` (the atlas or a picture of the same layout) and the offset
+/// they start at. One piece if the quads do not lie so.
+#[allow(clippy::type_complexity)]
+fn split_bands<'a, T>(
+    quads: &[Quad],
+    rows: &'a mut [T],
+) -> Vec<(
+    std::ops::Range<usize>,
+    std::ops::Range<usize>,
+    &'a mut [T],
+    usize,
+)> {
+    let mut runs: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> = Vec::new();
+    for (i, q) in quads.iter().enumerate() {
+        let [_, v, _, h] = padded(q);
+        match runs.last_mut() {
+            Some((qs, r)) if v < r.end => {
+                qs.end = i + 1;
+                r.start = r.start.min(v);
+                r.end = r.end.max(v + h);
+            }
+            _ => runs.push((i..i + 1, v..v + h)),
+        }
+    }
+    let total = rows.len() / ATLAS;
+    let ordered = runs.windows(2).all(|p| p[0].1.end <= p[1].1.start)
+        && runs.last().is_none_or(|r| r.1.end <= total);
+    if !ordered {
+        return vec![(0..quads.len(), 0..total, rows, 0)];
+    }
+    let mut out = Vec::new();
+    let mut rest = rows;
+    let mut at = 0;
+    for (qs, r) in runs {
+        let (_, tail) = std::mem::take(&mut rest).split_at_mut((r.start - at) * ATLAS);
+        rest = tail;
+        at = r.start;
+        while at < r.end {
+            let end = (at + BAND).min(r.end);
+            let (piece, tail) = std::mem::take(&mut rest).split_at_mut((end - at) * ATLAS);
+            out.push((qs.clone(), at..end, piece, at * ATLAS));
+            rest = tail;
+            at = end;
+        }
+    }
+    out
+}
+
 fn sext(v: u16, bits: u32) -> i32 {
     let s = 32 - bits;
     ((u32::from(v) << s) as i32) >> s
@@ -922,7 +1003,8 @@ pub struct Vip {
     chr_written: Vec<bool>,
     /// The brightest level each shade was shown at (colour packs are painted at full brightness).
     peak: [u32; 4],
-    world_img: Vec<u32>,
+    /// Each world's picture buffer, kept from frame to frame.
+    world_imgs: Vec<Vec<u32>>,
     /// The markers drawn in the frame being drawn (colour step 4).
     marks: Vec<Mark>,
     /// Colour step 5's answers, from frame to frame.
@@ -1046,7 +1128,7 @@ impl Default for Vip {
             colors: Colors::default(),
             chr_written: vec![true; 2048],
             peak: [1; 4],
-            world_img: Vec::new(),
+            world_imgs: vec![Vec::new(); 32],
             marks: Vec::new(),
             sprite_cache: SpriteCache::default(),
             blend_flicker: false,
@@ -1586,7 +1668,6 @@ impl Vip {
         ];
         let mut layers = std::mem::take(&mut self.layers[buf]);
         layers.clear();
-        let mut img = std::mem::take(&mut self.world_img);
         self.collect_marks();
         self.fixed = self.fixed_pictures();
         if self.text.is_some() {
@@ -1598,24 +1679,40 @@ impl Vip {
             }));
             self.chr_keys = keys;
         }
-        let mut group = 3usize;
+        // The worlds shown, back to front; the backgrounds' pictures rendered in parallel, then
+        // each world placed in order (the frame buffers are drawn back to front).
+        let mut shown: Vec<(usize, u16)> = Vec::new();
         for w in (0..32usize).rev() {
-            let a = 0x3_d800 + w * 32;
-            let head = self.hw(a);
+            let head = self.hw(0x3_d800 + w * 32);
             if head & 0x40 != 0 {
                 break;
             }
-            if head & 0xc000 == 0 {
-                continue;
+            if head & 0xc000 != 0 {
+                shown.push((w, head));
             }
+        }
+        let backgrounds: Vec<(usize, u16)> = shown
+            .iter()
+            .copied()
+            .filter(|&(_, head)| (head >> 12) & 3 != 3)
+            .collect();
+        // Each world's picture in its buffer, kept from frame to frame.
+        let jobs: Vec<(usize, u16, Vec<u32>)> = backgrounds
+            .iter()
+            .map(|&(w, head)| (w, head, std::mem::take(&mut self.world_imgs[w])))
+            .collect();
+        let mut rendered =
+            parallel::map(jobs, |(w, head, img)| self.render_world(w, head, img)).into_iter();
+        let mut group = 3usize;
+        for &(w, head) in &shown {
             if (head >> 12) & 3 == 3 {
                 self.draw_objects(group, w as u8, &mut fb, &mut layers);
                 group = (group + 3) & 3;
-                continue;
+            } else if let Some(r) = rendered.next().flatten() {
+                let w = r.w;
+                self.world_imgs[w] = self.place_world(r, &mut fb, &mut layers);
             }
-            self.draw_world(w, head, &mut fb, &mut layers, &mut img);
         }
-        self.world_img = img;
         self.track_motion(&mut layers);
         // The frame buffers, column by column, 8 rows to a halfword.
         for (e, pic) in fb.iter().enumerate() {
@@ -1644,14 +1741,9 @@ impl Vip {
         }
     }
 
-    fn draw_world(
-        &self,
-        w: usize,
-        head: u16,
-        fb: &mut [Vec<u8>; 2],
-        layers: &mut Layers,
-        img: &mut Vec<u32>,
-    ) {
+    /// World `w`'s pictures, one per eye that shows it (only reading VRAM: worlds are rendered in
+    /// parallel, [`Vip::place_world`] puts them into the frame buffers and the layers in order).
+    fn render_world(&self, w: usize, head: u16, mut img: Vec<u32>) -> Option<Rendered> {
         let a = 0x3_d800 + w * 32;
         let field = |i: usize| self.hw(a + i * 2);
         let mode = (head >> 12) & 3;
@@ -1673,7 +1765,7 @@ impl Vip {
             height = 8;
         }
         if width <= 0 || height <= 0 {
-            return;
+            return None;
         }
         // A wider view: the view's edges, and the plane beside the screen if a game module gave one.
         let (v0, v1) = (
@@ -1700,6 +1792,8 @@ impl Vip {
         // Smooth motion: a margin of picture around the window for its content to scroll into.
         let pad = if self.motion && mode < 2 { PAD } else { 0 };
         img.clear();
+        // Per quad: its window on screen and its image's corner (cx0, cx1, cy0, cy1, ix0, iy0).
+        let mut windows: Vec<[i32; 6]> = Vec::new();
         for side in [Side::Left, Side::Right] {
             let on = if side == Side::Left {
                 head & 0x8000 != 0
@@ -1729,7 +1823,6 @@ impl Vip {
             let (iw, ih) = ((ix1 - ix0) as usize, (iy1 - iy0) as usize);
             let start = img.len();
             img.resize(start + iw * ih, 0);
-            let pic = &mut fb[if side == Side::Left { 0 } else { 1 }];
             for y in iy0..iy1 {
                 let j = y - gy;
                 let row = start + (y - iy0) as usize * iw;
@@ -1781,15 +1874,6 @@ impl Vip {
                         }
                     }
                 }
-                // The frame buffer: the window on the screen only.
-                if (cy0..cy1).contains(&y) {
-                    for x in cx0.max(0)..cx1.min(EYE_W as i32) {
-                        let t = img[row + (x - ix0) as usize];
-                        if t & tag::OPAQUE != 0 {
-                            pic[y as usize * EYE_W + x as usize] = tag::shade(t);
-                        }
-                    }
-                }
             }
             // The quad sits where the picture's content is from the middle: content parallax
             // GP − MP for backgrounds (the source moves by MP), GP for affine worlds.
@@ -1812,11 +1896,56 @@ impl Vip {
                 ..Quad::default()
             };
             quads.push((q, start, iw, ih));
+            windows.push([cx0, cx1, cy0, cy1, ix0, iy0]);
         }
         if mode < 2 && self.fixed.iter().any(|f| u16::from(f.0) == head & 15) {
             let dx = self.wide.fixed_shift() as i16;
             for q in &mut quads {
                 q.0.x += dx;
+            }
+        }
+        Some(Rendered {
+            w,
+            head,
+            ovr,
+            text: mode == 0 && plane.is_none(),
+            my,
+            gy,
+            img,
+            quads,
+            windows,
+            sources,
+            places,
+        })
+    }
+
+    /// A rendered world into the frame buffers (its windows on the screen) and the layers: one
+    /// quad for both eyes when their pictures are the same.
+    /// Gives the picture's buffer back, for the next frame.
+    fn place_world(&self, r: Rendered, fb: &mut [Vec<u8>; 2], layers: &mut Layers) -> Vec<u32> {
+        let Rendered {
+            w,
+            head,
+            ovr,
+            text,
+            my,
+            gy,
+            img,
+            quads,
+            windows,
+            sources,
+            places,
+        } = r;
+        for ((q, start, iw, _), &[cx0, cx1, cy0, cy1, ix0, iy0]) in quads.iter().zip(&windows) {
+            let pic = &mut fb[usize::from(q.eyes == eyes::RIGHT)];
+            for y in cy0..cy1 {
+                let row = start + (y - iy0) as usize * iw;
+                for x in cx0.max(0)..cx1.min(EYE_W as i32) {
+                    let t = img[row + (x - ix0) as usize];
+                    if t & tag::OPAQUE != 0 {
+                        pic[y as usize * EYE_W + x as usize] = tag::shade(t);
+                    }
+                }
             }
         }
         if quads.len() == 2 {
@@ -1833,11 +1962,11 @@ impl Vip {
                 layers.add(&img[a.1..a.1 + a.2 * a.3], a.2, a.3, q);
                 if layers.quads.len() > n {
                     layers.track.push((n, Track::World(w * 2, places[0])));
-                    if mode == 0 && plane.is_none() {
+                    if text {
                         self.find_text(head, ovr, layers, n, sources[0], my + (q.y as i32 - gy));
                     }
                 }
-                return;
+                return img;
             }
         }
         for (((q, start, iw, ih), sx), place) in quads.into_iter().zip(sources).zip(places) {
@@ -1846,11 +1975,12 @@ impl Vip {
             if layers.quads.len() > n {
                 let side = usize::from(q.eyes == eyes::RIGHT);
                 layers.track.push((n, Track::World(w * 2 + side, place)));
-                if mode == 0 && plane.is_none() {
+                if text {
                     self.find_text(head, ovr, layers, n, sx, my + (q.y as i32 - gy));
                 }
             }
         }
+        img
     }
 
     /// Smooth motion: each quad of the frame just drawn told where it was in the frame before
@@ -2344,97 +2474,115 @@ impl Vip {
         let colors = &self.colors;
         // Gains of 1 (full brightness, most frames): the pack's colour is the code's bytes.
         let unit = gains.map(|g| g == 1.0);
-        // Only the quads' pictures (nothing else of the atlas is ever sampled). In right-only
-        // quads an unpainted texel takes the colour it borrowed from the left eye before, or
-        // waits for step 3 (`open`: quad, atlas offset).
         let loaded = colors.is_loaded();
-        let mut open: Vec<(usize, usize)> = Vec::new();
-        let mut unknown: Vec<(usize, usize)> = Vec::new();
-        // Texels of fills coloured by their fallback set ([`Colors::fallback_fill`]), that set
-        // looked up once a frame per character (`u16::MAX`: not yet).
-        let mut fills: Vec<(usize, usize)> = Vec::new();
-        let mut fill_sets = [u16::MAX; 0x800];
-        static NONE: [u32; ATLAS] = [0; ATLAS];
-        for (qi, q) in layers.quads.iter().enumerate() {
-            // The picture with its margin (smooth motion scrolls the content into it).
-            let [u, v, w, h] = padded(q);
-            let inside = |o: usize| {
-                (usize::from(q.u)..usize::from(q.u) + usize::from(q.w)).contains(&(o % ATLAS))
-                    && (usize::from(q.v)..usize::from(q.v) + usize::from(q.h))
-                        .contains(&(o / ATLAS))
-            };
-            let right = loaded && q.eyes == eyes::RIGHT;
-            let sprite = loaded && !right && layers.object[qi];
-            let world = loaded && !layers.object[qi];
-            // A texel's colour: the pack's, else (with a pack) its quad's colours for what the
-            // pack does not paint (`auto`), else the original's red.
-            let auto = loaded.then(|| {
-                if layers.object[qi] {
-                    &crate::colors::AUTO_OBJECTS[usize::from(layers.palette[qi] & 3)]
-                } else {
-                    &crate::colors::AUTO_WORLDS[crate::colors::auto_world(q.parallax)]
-                }
-            });
-            for y in v..v + h {
-                let o = y * ATLAS + u;
-                let codes = layers.paints.get(o..o + w).unwrap_or(&NONE[..w]);
-                for (k, ((dst, &t), &code)) in atlas[o..o + w]
-                    .iter_mut()
-                    .zip(&layers.tags[o..o + w])
-                    .zip(codes)
-                    .enumerate()
-                {
-                    if t & tag::OPAQUE == 0 {
-                        *dst = 0;
-                        continue;
-                    }
-                    let shade = tag::shade(t);
-                    let sv = usize::from(shade);
-                    let is_char = t & tag::CHAR != 0;
-                    if code & PAINTED != 0 {
-                        *dst = if unit[sv] {
-                            0xff00_0000 | (code & 0x00ff_ffff)
-                        } else {
-                            shaded(
-                                &gains,
-                                shade,
-                                [code as u8, (code >> 8) as u8, (code >> 16) as u8],
-                            )
-                        };
+        // Only the quads' pictures (nothing else of the atlas is ever sampled), a band of the
+        // atlas's rows to a thread. In right-only quads an unpainted texel takes the colour it
+        // borrowed from the left eye before, or waits for step 3 (`open`: quad, atlas offset).
+        // Unpainted texels of objects wait for step 5 (`unknown`), texels of fills coloured by
+        // their fallback set for [`fills_among_unpainted`] (`fills`); each in the quads' order.
+        let color_band = |quads: std::ops::Range<usize>,
+                          band: std::ops::Range<usize>,
+                          atlas: &mut [u32],
+                          base: usize| {
+            let (mut open, mut unknown, mut fills) = (Vec::new(), Vec::new(), Vec::new());
+            // A character's fallback fill set, looked up once (`u16::MAX`: not yet).
+            let mut fill_sets = [u16::MAX; 0x800];
+            static NONE: [u32; ATLAS] = [0; ATLAS];
+            for qi in quads {
+                let q = &layers.quads[qi];
+                // The picture with its margin (smooth motion scrolls the content into it).
+                let [u, v, w, h] = padded(q);
+                let inside = |o: usize| {
+                    (usize::from(q.u)..usize::from(q.u) + usize::from(q.w)).contains(&(o % ATLAS))
+                        && (usize::from(q.v)..usize::from(q.v) + usize::from(q.h))
+                            .contains(&(o / ATLAS))
+                };
+                let right = loaded && q.eyes == eyes::RIGHT;
+                let sprite = loaded && !right && layers.object[qi];
+                let world = loaded && !layers.object[qi];
+                // A texel's colour: the pack's, else (with a pack) its quad's colours for what
+                // the pack does not paint (`auto`), else the original's red.
+                let auto = loaded.then(|| {
+                    if layers.object[qi] {
+                        &crate::colors::AUTO_OBJECTS[usize::from(layers.palette[qi] & 3)]
                     } else {
-                        *dst = match auto {
-                            Some(ramp) if is_char => shaded(&gains, shade, ramp[sv]),
-                            _ => red[sv],
-                        };
-                        if is_char && right {
-                            let (ch, texel) = (((t >> 2) & 0x7ff) as u16, ((t >> 13) & 63) as u8);
-                            match colors.borrowed(ch, texel) {
-                                Borrowed::Color(rgb) => *dst = shaded(&gains, shade, rgb),
-                                Borrowed::Nothing => {}
-                                // (The margin around a window: looked up only.)
-                                Borrowed::Unknown if inside(o + k) => open.push((qi, o + k)),
-                                Borrowed::Unknown => {}
-                            }
-                        }
-                        if is_char && sprite {
-                            unknown.push((qi, o + k));
-                        }
+                        &crate::colors::AUTO_WORLDS[crate::colors::auto_world(q.parallax)]
                     }
-                    if world && is_char {
-                        let set = tag::set(t);
-                        if set != 0 {
-                            let ch = ((t >> 2) & 0x7ff) as usize;
-                            if fill_sets[ch] == u16::MAX {
-                                fill_sets[ch] = colors.fallback_fill(ch as u16);
+                });
+                for y in v.max(band.start)..(v + h).min(band.end) {
+                    let o = y * ATLAS + u;
+                    let codes = layers.paints.get(o..o + w).unwrap_or(&NONE[..w]);
+                    for (k, ((dst, &t), &code)) in atlas[o - base..o - base + w]
+                        .iter_mut()
+                        .zip(&layers.tags[o..o + w])
+                        .zip(codes)
+                        .enumerate()
+                    {
+                        if t & tag::OPAQUE == 0 {
+                            *dst = 0;
+                            continue;
+                        }
+                        let shade = tag::shade(t);
+                        let sv = usize::from(shade);
+                        let is_char = t & tag::CHAR != 0;
+                        if code & PAINTED != 0 {
+                            *dst = if unit[sv] {
+                                0xff00_0000 | (code & 0x00ff_ffff)
+                            } else {
+                                let rgb = [code as u8, (code >> 8) as u8, (code >> 16) as u8];
+                                shaded(&gains, shade, rgb)
+                            };
+                        } else {
+                            *dst = match auto {
+                                Some(ramp) if is_char => shaded(&gains, shade, ramp[sv]),
+                                _ => red[sv],
+                            };
+                            if is_char && right {
+                                let ch = ((t >> 2) & 0x7ff) as u16;
+                                match colors.borrowed(ch, ((t >> 13) & 63) as u8) {
+                                    Borrowed::Color(rgb) => *dst = shaded(&gains, shade, rgb),
+                                    Borrowed::Nothing => {}
+                                    // (The margin around a window: looked up only.)
+                                    Borrowed::Unknown if inside(o + k) => open.push((qi, o + k)),
+                                    Borrowed::Unknown => {}
+                                }
                             }
-                            if fill_sets[ch] == set {
-                                fills.push((qi, o + k));
+                            if is_char && sprite {
+                                unknown.push((qi, o + k));
+                            }
+                        }
+                        if world && is_char {
+                            let set = tag::set(t);
+                            if set != 0 {
+                                let ch = ((t >> 2) & 0x7ff) as usize;
+                                if fill_sets[ch] == u16::MAX {
+                                    fill_sets[ch] = colors.fallback_fill(ch as u16);
+                                }
+                                if fill_sets[ch] == set {
+                                    fills.push((qi, o + k));
+                                }
                             }
                         }
                     }
                 }
             }
+            (open, unknown, fills)
+        };
+        let mut open: Vec<(usize, usize)> = Vec::new();
+        let mut unknown: Vec<(usize, usize)> = Vec::new();
+        let mut fills: Vec<(usize, usize)> = Vec::new();
+        let jobs = split_bands(&layers.quads, &mut atlas[..rows.min(ATLAS) * ATLAS]);
+        for (o, u, f) in crate::parallel::map(jobs, |(quads, band, atlas, base)| {
+            color_band(quads, band, atlas, base)
+        }) {
+            open.extend(o);
+            unknown.extend(u);
+            fills.extend(f);
         }
+        // In the quads' order, row after row, as one thread finds them.
+        open.sort_unstable();
+        unknown.sort_unstable();
+        fills.sort_unstable();
         if !open.is_empty() {
             right_from_left(layers, atlas, &mut self.colors, &gains, &open);
         }
