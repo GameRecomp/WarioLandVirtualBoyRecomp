@@ -275,7 +275,14 @@ fn unpainted_sprite_pixels_take_their_shades_colour_from_the_sprite() {
     let mut atlas = vec![0u32; ATLAS * 8];
     let gains = [0.0, 1.0, 0.5, 1.0];
     let peak = [0, 100, 200, 300];
-    from_the_sprite(&layers, &mut atlas, &gains, &peak, &unknown);
+    let mut cache = SpriteCache::default();
+    from_the_sprite(&layers, &mut atlas, &gains, &peak, &unknown, &mut cache);
+    // Asked again (the frame after): the same answer, from what the search saw last time.
+    let first = atlas.clone();
+    atlas.fill(0);
+    from_the_sprite(&layers, &mut atlas, &gains, &peak, &unknown, &mut cache);
+    assert_eq!(atlas, first);
+    assert!(!cache.entries.is_empty());
     let want = shaded(&gains, 2, [200, 100, 50]);
     assert!(texels(1).iter().all(|&(_, o)| atlas[o] == want));
     // No shade 1 painted around: the nearest painted colour, half as bright (shade 1's level to

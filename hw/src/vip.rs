@@ -735,6 +735,7 @@ fn from_the_sprite(
     gains: &[f32; 4],
     peak: &[u32; 4],
     unknown: &[(usize, usize)],
+    cache: &mut SpriteCache,
 ) {
     // Offsets around a texel, nearest first.
     static AROUND_OFFSETS: std::sync::OnceLock<Vec<(i32, i32)>> = std::sync::OnceLock::new();
@@ -753,13 +754,19 @@ fn from_the_sprite(
         .filter_map(|(q, &o)| o.then_some(q))
         .collect();
     let side = (8 + 2 * AROUND) as usize;
-    let mut near = vec![(0u32, 0u32); side * side];
+    cache.frame = cache.frame.wrapping_add(1);
+    // What the search sees, and its answer: the key (the painted pixels around, the texels
+    // asked for, the shades' peaks), per texel its colour before shading.
+    let mut key: Vec<u32> = Vec::with_capacity(side * side + 64 + 4);
+    let mut found_all: Vec<Option<[u8; 3]>> = Vec::new();
     for group in unknown.chunk_by(|a, b| a.0 == b.0) {
         let q = &layers.quads[group[0].0];
         let (x0, y0) = (i32::from(q.x) - AROUND, i32::from(q.y) - AROUND);
-        // The painted pixels of the objects around the quad, the frontmost on top; and which
-        // shades they have.
-        near.fill((0, 0));
+        // The painted pixels of the objects around the quad, the frontmost on top (a cell: the
+        // pack's colour code with the shade in bits 26–27 and bit 31, or 0); and which shades
+        // they have.
+        key.clear();
+        key.resize(side * side, 0);
         let mut shades = 0u8;
         for p in objects.iter().filter(|p| p.eyes & q.eyes != 0) {
             let (px, py) = (i32::from(p.x), i32::from(p.y));
@@ -775,7 +782,8 @@ fn from_the_sprite(
                     let o = (usize::from(p.v) + y as usize) * ATLAS + usize::from(p.u) + x as usize;
                     let (t, code) = (layers.tags[o], layers.paint_at(o));
                     if t & tag::OPAQUE != 0 && code & PAINTED != 0 {
-                        near[gy as usize * side + gx as usize] = (t, code);
+                        key[gy as usize * side + gx as usize] =
+                            1 << 31 | u32::from(tag::shade(t)) << 26 | code;
                         shades |= 1 << tag::shade(t);
                     }
                 }
@@ -784,38 +792,86 @@ fn from_the_sprite(
         if shades == 0 {
             continue;
         }
+        let texel = |o: usize| {
+            let (row, col) = (o / ATLAS - usize::from(q.v), o % ATLAS - usize::from(q.u));
+            (row as i32, col as i32, tag::shade(layers.tags[o]))
+        };
         for &(_, o) in group {
-            let shade = tag::shade(layers.tags[o]);
-            let (row, col) = (
-                (o / ATLAS - usize::from(q.v)) as i32,
-                (o % ATLAS - usize::from(q.u)) as i32,
-            );
-            // The nearest painted pixel of the same shade; else, where the sprite has none of
-            // it nearby (a part the pack did not paint, of a shade the rest lacks), the nearest
-            // painted pixel's colour made as bright as this shade is to its own.
-            let near_at = |dx: i32, dy: i32| {
-                let (gx, gy) = (col + AROUND + dx, row + AROUND + dy);
-                ((0..side as i32).contains(&gx) && (0..side as i32).contains(&gy))
-                    .then(|| near[gy as usize * side + gx as usize])
-                    .filter(|&(t, _)| t != 0)
-            };
-            let same = shades & 1 << shade != 0;
-            let found = around.iter().find_map(|&(dx, dy)| {
-                let (t, code) = near_at(dx, dy)?;
-                if same {
-                    return (tag::shade(t) == shade).then(|| painted(code)).flatten();
+            let (row, col, shade) = texel(o);
+            key.push((row as u32) << 16 | (col as u32) << 2 | u32::from(shade));
+        }
+        key.extend_from_slice(peak);
+        // The same pixels around the same texels give the same answer (a sprite standing,
+        // walking, scrolled: its parts keep their places among each other).
+        let hash = key.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &k| {
+            (h ^ u64::from(k)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        let hit = cache.entries.get_mut(&hash).filter(|e| e.0 == key);
+        let found: &[Option<[u8; 3]>] = if let Some(e) = hit {
+            e.2 = cache.frame;
+            &e.1
+        } else {
+            found_all.clear();
+            let near = &key[..side * side];
+            for &(_, o) in group {
+                let (row, col, shade) = texel(o);
+                // The nearest painted pixel of the same shade; else, where the sprite has none
+                // of it nearby (a part the pack did not paint, of a shade the rest lacks), the
+                // nearest painted pixel's colour made as bright as this shade is to its own.
+                let near_at = |dx: i32, dy: i32| {
+                    let (gx, gy) = (col + AROUND + dx, row + AROUND + dy);
+                    ((0..side as i32).contains(&gx) && (0..side as i32).contains(&gy))
+                        .then(|| near[gy as usize * side + gx as usize])
+                        .filter(|&c| c != 0)
+                };
+                let same = shades & 1 << shade != 0;
+                found_all.push(around.iter().find_map(|&(dx, dy)| {
+                    let c = near_at(dx, dy)?;
+                    let (s, rgb) = ((c >> 26 & 3) as u8, painted(c & 0x01ff_ffff)?);
+                    if same {
+                        return (s == shade).then_some(rgb);
+                    }
+                    let [r, g, b] = rgb;
+                    let from = peak[usize::from(s)].max(1) as f32;
+                    let k = peak[usize::from(shade)] as f32 / from;
+                    let c = |x: u8| (f32::from(x) * k).min(255.0) as u8;
+                    Some([c(r), c(g), c(b)])
+                }));
+            }
+            if cache.entries.len() >= SpriteCache::MOST {
+                // The answers not asked for lately go.
+                let frame = cache.frame;
+                cache.entries.retain(|_, e| frame.wrapping_sub(e.2) < 50);
+                if cache.entries.len() >= SpriteCache::MOST {
+                    cache.entries.clear();
                 }
-                let [r, g, b] = painted(code)?;
-                let from = peak[usize::from(tag::shade(t))].max(1) as f32;
-                let k = peak[usize::from(shade)] as f32 / from;
-                let c = |x: u8| (f32::from(x) * k).min(255.0) as u8;
-                Some([c(r), c(g), c(b)])
-            });
-            if let Some(rgb) = found {
-                atlas[o] = shaded(gains, shade, rgb);
+            }
+            let e = cache
+                .entries
+                .entry(hash)
+                .or_insert_with(|| (Vec::new(), Vec::new(), 0));
+            *e = (key.clone(), found_all.clone(), cache.frame);
+            &e.1
+        };
+        for (&(_, o), &rgb) in group.iter().zip(found) {
+            if let Some(rgb) = rgb {
+                atlas[o] = shaded(gains, tag::shade(layers.tags[o]), rgb);
             }
         }
     }
+}
+
+/// Step 5's answers kept from frame to frame, by what the search saw ([`from_the_sprite`]).
+#[derive(Default)]
+struct SpriteCache {
+    /// By the key's hash: the key, the colours found, the frame last asked for.
+    #[allow(clippy::type_complexity)]
+    entries: std::collections::HashMap<u64, (Vec<u32>, Vec<Option<[u8; 3]>>, u32)>,
+    frame: u32,
+}
+
+impl SpriteCache {
+    const MOST: usize = 512;
 }
 
 fn sext(v: u16, bits: u32) -> i32 {
@@ -869,6 +925,8 @@ pub struct Vip {
     world_img: Vec<u32>,
     /// The markers drawn in the frame being drawn (colour step 4).
     marks: Vec<Mark>,
+    /// Colour step 5's answers, from frame to frame.
+    sprite_cache: SpriteCache,
     /// Pictures shown every other frame drawn half transparent in every frame (`flicker = blend`;
     /// not the original).
     pub blend_flicker: bool,
@@ -990,6 +1048,7 @@ impl Default for Vip {
             peak: [1; 4],
             world_img: Vec::new(),
             marks: Vec::new(),
+            sprite_cache: SpriteCache::default(),
             blend_flicker: false,
             flicker: flicker::Flicker::default(),
             draw_time: std::time::Duration::ZERO,
@@ -2283,31 +2342,19 @@ impl Vip {
         let rows = layers.rows;
         let atlas = Arc::make_mut(&mut out.atlas);
         let colors = &self.colors;
-        // A texel's colour: the pack's, else (with a pack) its quad's colours for what the pack
-        // does not paint (`auto`), else the original's red.
-        let convert = |t: u32, code: u32, auto: Option<&[[u8; 3]; 4]>| -> u32 {
-            if t & tag::OPAQUE == 0 {
-                return 0;
-            }
-            let v = usize::from(tag::shade(t));
-            // At full brightness (most frames) the pack's colour is the code's bytes as they are.
-            if code & PAINTED != 0 && gains[v] == 1.0 {
-                return 0xff00_0000 | (code & 0x00ff_ffff);
-            }
-            match (painted(code), auto) {
-                (Some(rgb), _) => shaded(&gains, v as u8, rgb),
-                (None, Some(ramp)) if t & tag::CHAR != 0 => shaded(&gains, v as u8, ramp[v]),
-                _ => red[v],
-            }
-        };
+        // Gains of 1 (full brightness, most frames): the pack's colour is the code's bytes.
+        let unit = gains.map(|g| g == 1.0);
         // Only the quads' pictures (nothing else of the atlas is ever sampled). In right-only
         // quads an unpainted texel takes the colour it borrowed from the left eye before, or
         // waits for step 3 (`open`: quad, atlas offset).
         let loaded = colors.is_loaded();
         let mut open: Vec<(usize, usize)> = Vec::new();
         let mut unknown: Vec<(usize, usize)> = Vec::new();
-        // Texels of fills coloured by their fallback set ([`Colors::fallback_fill`]).
+        // Texels of fills coloured by their fallback set ([`Colors::fallback_fill`]), that set
+        // looked up once a frame per character (`u16::MAX`: not yet).
         let mut fills: Vec<(usize, usize)> = Vec::new();
+        let mut fill_sets = [u16::MAX; 0x800];
+        static NONE: [u32; ATLAS] = [0; ATLAS];
         for (qi, q) in layers.quads.iter().enumerate() {
             // The picture with its margin (smooth motion scrolls the content into it).
             let [u, v, w, h] = padded(q);
@@ -2319,6 +2366,8 @@ impl Vip {
             let right = loaded && q.eyes == eyes::RIGHT;
             let sprite = loaded && !right && layers.object[qi];
             let world = loaded && !layers.object[qi];
+            // A texel's colour: the pack's, else (with a pack) its quad's colours for what the
+            // pack does not paint (`auto`), else the original's red.
             let auto = loaded.then(|| {
                 if layers.object[qi] {
                     &crate::colors::AUTO_OBJECTS[usize::from(layers.palette[qi] & 3)]
@@ -2328,35 +2377,57 @@ impl Vip {
             });
             for y in v..v + h {
                 let o = y * ATLAS + u;
-                for (k, (dst, &t)) in atlas[o..o + w]
+                let codes = layers.paints.get(o..o + w).unwrap_or(&NONE[..w]);
+                for (k, ((dst, &t), &code)) in atlas[o..o + w]
                     .iter_mut()
                     .zip(&layers.tags[o..o + w])
+                    .zip(codes)
                     .enumerate()
                 {
-                    let code = layers.paint_at(o + k);
-                    *dst = convert(t, code, auto);
-                    if right && t & tag::OPAQUE != 0 {
-                        if let Some((ch, texel)) = tag::ch(t) {
-                            if code & PAINTED == 0 {
-                                match colors.borrowed(ch, texel) {
-                                    Borrowed::Color(rgb) => {
-                                        *dst = shaded(&gains, tag::shade(t), rgb)
-                                    }
-                                    Borrowed::Nothing => {}
-                                    // (The margin around a window: looked up only.)
-                                    Borrowed::Unknown if inside(o + k) => open.push((qi, o + k)),
-                                    Borrowed::Unknown => {}
-                                }
+                    if t & tag::OPAQUE == 0 {
+                        *dst = 0;
+                        continue;
+                    }
+                    let shade = tag::shade(t);
+                    let sv = usize::from(shade);
+                    let is_char = t & tag::CHAR != 0;
+                    if code & PAINTED != 0 {
+                        *dst = if unit[sv] {
+                            0xff00_0000 | (code & 0x00ff_ffff)
+                        } else {
+                            shaded(
+                                &gains,
+                                shade,
+                                [code as u8, (code >> 8) as u8, (code >> 16) as u8],
+                            )
+                        };
+                    } else {
+                        *dst = match auto {
+                            Some(ramp) if is_char => shaded(&gains, shade, ramp[sv]),
+                            _ => red[sv],
+                        };
+                        if is_char && right {
+                            let (ch, texel) = (((t >> 2) & 0x7ff) as u16, ((t >> 13) & 63) as u8);
+                            match colors.borrowed(ch, texel) {
+                                Borrowed::Color(rgb) => *dst = shaded(&gains, shade, rgb),
+                                Borrowed::Nothing => {}
+                                // (The margin around a window: looked up only.)
+                                Borrowed::Unknown if inside(o + k) => open.push((qi, o + k)),
+                                Borrowed::Unknown => {}
                             }
                         }
+                        if is_char && sprite {
+                            unknown.push((qi, o + k));
+                        }
                     }
-                    if sprite && t & tag::OPAQUE != 0 && tag::ch(t).is_some() && code & PAINTED == 0
-                    {
-                        unknown.push((qi, o + k));
-                    }
-                    if world && t & tag::OPAQUE != 0 && tag::set(t) != 0 {
-                        if let Some((ch, _)) = tag::ch(t) {
-                            if colors.fallback_fill(ch) == tag::set(t) {
+                    if world && is_char {
+                        let set = tag::set(t);
+                        if set != 0 {
+                            let ch = ((t >> 2) & 0x7ff) as usize;
+                            if fill_sets[ch] == u16::MAX {
+                                fill_sets[ch] = colors.fallback_fill(ch as u16);
+                            }
+                            if fill_sets[ch] == set {
                                 fills.push((qi, o + k));
                             }
                         }
@@ -2368,7 +2439,14 @@ impl Vip {
             right_from_left(layers, atlas, &mut self.colors, &gains, &open);
         }
         if !unknown.is_empty() {
-            from_the_sprite(layers, atlas, &gains, &peak, &unknown);
+            from_the_sprite(
+                layers,
+                atlas,
+                &gains,
+                &peak,
+                &unknown,
+                &mut self.sprite_cache,
+            );
         }
         if !fills.is_empty() {
             fills_among_unpainted(layers, atlas, &gains, &fills);
