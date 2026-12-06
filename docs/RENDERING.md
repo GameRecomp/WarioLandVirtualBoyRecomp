@@ -334,3 +334,14 @@ lens correction (side by side without it), `RC_WINDOW_SHOT`. Smooth motion is of
 (`interpolate = false`: its margins cost the Switch's cores). With `show_fps` the program writes every
 250 frames where the time went: `frames:` the game (its drawing), the colours, the window; `screen:` the
 atlas's upload, the drawing calls, presenting.
+
+## Only the eyes the view shows
+
+A view of one eye (`2d`, `right`) shows one eye's layers; the VIP draws only those (`Vip::eyes_shown`,
+set by the window and the page from the view): for every world in depth (about two in five in a level)
+the other eye's picture is neither drawn, coloured nor uploaded, nor its frame buffer written. The
+recorded session's level: drawing 1.6 → 1.0 ms a frame, colours 1.0 → 0.65 ms; the left eye's
+picture pixel for pixel the same. The 3d view keeps both (the depth of the pictures the game draws per
+eye comes from the right eye's); headless runs draw both, as the hardware (the frame hashes' reference;
+`RC_EYES=left` measures one). On the Switch the window's vsync is adaptive: a picture late for the
+display shows at once rather than at the next refresh.
